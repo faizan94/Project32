@@ -36,7 +36,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   process.exit(1);
 }
 
-const project = createProject(folder);
+const project = await createProject(folder);
 const server = serve({ fetch: createApp(project).fetch, port, hostname: '127.0.0.1' }, () => {
   const url = `http://localhost:${port}`;
   console.log(`Project 32: ${project.name}\n${folder}\n${url}`);

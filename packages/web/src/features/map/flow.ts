@@ -4,6 +4,7 @@ import type { Mark, Marks } from '../../plugins/types.ts';
 import type { Selection } from '../../state/place.ts';
 import type { Rect } from './geometry.ts';
 import { type LayoutInput, type LayoutResult, routeKey } from './layout.ts';
+import { type BoxRect, separate } from './placing.ts';
 import { type Slots, spreadLines } from './slots.ts';
 
 export type BoxNode = Node<{ box: Box; change?: BoxChange; marks: Mark[]; dim: boolean }, 'box'>;
@@ -16,14 +17,14 @@ export interface Route {
 }
 export type LineEdge = Edge<{ line: ViewLine; dim: boolean; slots: Slots; route?: Route }, 'line'>;
 
-export const BOX_WIDTH = 248;
-const BOX_HEIGHT = 74;
+export const BOX_WIDTH = 256;
+const BOX_HEIGHT = 76;
 const SUMMARY_HEIGHT = 36;
 /** Goals are sentences, so their title gets a second line. */
 const SECOND_TITLE_LINE = 20;
 export const boxHeight = (box: Box): number =>
   BOX_HEIGHT + (box.summary ? SUMMARY_HEIGHT : 0) + (box.kind === 'goal' ? SECOND_TITLE_LINE : 0);
-export const rectOf = ({ position, data }: Pick<BoxNode, 'position' | 'data'>): Rect => ({
+export const rectOf = ({ position, data }: { position: Point; data: { box: Box } }): Rect => ({
   ...position,
   width: BOX_WIDTH,
   height: boxHeight(data.box),
@@ -44,22 +45,35 @@ export const lineWidth = (weight: number): number =>
 
 interface FlowInput {
   view: MapView;
-  /** Later ones win: automatic layout first, then what the person dragged. */
-  positions: Record<string, Point>[];
+  /** Where the layout put the boxes. */
+  automatic: Record<string, Point>;
+  /** Where the person put them. These win. */
+  saved: Record<string, Point>;
   marks: Marks[];
   selection: Selection | null;
   diff?: MapDiff | undefined;
 }
 
-export function toNodes({ view, positions, marks, selection, diff }: FlowInput): BoxNode[] {
+/** Boxes the person placed keep their spot. A box that lies on one of them makes room. */
+function placeBoxes({ view, automatic, saved }: Pick<FlowInput, 'view' | 'automatic' | 'saved'>) {
+  const rects = view.boxes
+    .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+    .flatMap((box): BoxRect[] => {
+      const position = saved[box.id] ?? automatic[box.id];
+      // The layout for a new box can still be on its way.
+      return position ? [{ id: box.id, ...rectOf({ position, data: { box } }) }] : [];
+    });
+  const isSaved = ({ id }: BoxRect) => id in saved;
+  return separate([...rects.filter(isSaved), ...rects.filter((rect) => !isSaved(rect))]);
+}
+
+export function toNodes({ view, automatic, saved, marks, selection, diff }: FlowInput): BoxNode[] {
   const lists = marks.flatMap((entry) => entry.highlight ?? []);
   const highlighted = new Set(lists);
+  const places = placeBoxes({ view, automatic, saved });
   return view.boxes.flatMap((box): BoxNode[] => {
-    const position = positions.reduce<Point | undefined>(
-      (found, layer) => layer[box.id] ?? found,
-      undefined,
-    );
-    if (!position) return []; // the layout for a new box is still on its way
+    const position = places[box.id];
+    if (!position) return [];
     const change = diff?.boxes[box.id];
     return [
       {

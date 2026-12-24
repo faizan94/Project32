@@ -9,6 +9,7 @@ import { map } from '../features/map/index.ts';
 import { model } from '../features/model/index.ts';
 import { notes } from '../features/notes/index.ts';
 import { review } from '../features/review/index.ts';
+import { snapshots } from '../features/snapshots/index.ts';
 import { theme } from '../features/theme/index.ts';
 import { voice } from '../features/voice/index.ts';
 import type { Feature } from '../plugins/types.ts';
@@ -17,6 +18,7 @@ import type { Feature } from '../plugins/types.ts';
 export const features: Feature[] = [
   map,
   review,
+  snapshots,
   goals,
   code,
   changes,

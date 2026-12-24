@@ -1,0 +1,48 @@
+/* The round light of a call. Its movement says whose turn it is. */
+.call-orb {
+  position: relative;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin: 7px;
+}
+.call-orb::before,
+.call-orb::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+.call-orb::before {
+  inset: -7px;
+  opacity: 0.2;
+}
+.call-orb[data-phase='waiting'] {
+  filter: grayscale(1);
+}
+.call-orb[data-phase='listening']::before {
+  animation: call-breathe var(--motion-breathe) ease-in-out infinite;
+}
+.call-orb[data-phase='thinking']::after {
+  animation: call-breathe var(--motion-pulse) ease-in-out infinite;
+}
+.call-orb[data-phase='speaking']::before {
+  animation: call-ring var(--motion-pulse) var(--ease) infinite;
+}
+
+@keyframes call-breathe {
+  50% {
+    transform: scale(0.6);
+  }
+}
+@keyframes call-ring {
+  from {
+    opacity: 0.5;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}

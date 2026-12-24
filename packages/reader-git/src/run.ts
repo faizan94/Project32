@@ -8,10 +8,20 @@ export type Env = Record<string, string>;
 /** Variables that would point git somewhere else than the given folder. */
 const REDIRECTS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY'];
 
-function gitEnv(extra: Env): NodeJS.ProcessEnv {
+/** Folders whose history is kept somewhere else than in their own `.git`. */
+const historyDirs = new Map<string, string>();
+
+/** From now on, git for this folder uses the history in `dir`. */
+export function keepHistoryIn(root: string, dir: string): void {
+  historyDirs.set(root, dir);
+}
+
+function gitEnv(cwd: string, extra: Env): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of REDIRECTS) delete env[name];
-  return { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...extra };
+  const dir = historyDirs.get(cwd);
+  const own = dir ? { GIT_DIR: dir, GIT_WORK_TREE: cwd } : {};
+  return { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...own, ...extra };
 }
 
 export class GitError extends Error {
@@ -33,7 +43,7 @@ export function git(cwd: string, args: string[], options: RunOptions = {}): Prom
     const child = execFile(
       'git',
       [...BASE_ARGS, ...args],
-      { cwd, env: gitEnv(options.env ?? {}), maxBuffer: 512 * 1024 * 1024, windowsHide: true },
+      { cwd, env: gitEnv(cwd, options.env ?? {}), maxBuffer: 512 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         if (error) reject(new GitError(args, error.code ?? undefined, stderr));
         else resolve(stdout);
@@ -56,7 +66,7 @@ export async function gitMaybe(cwd: string, args: string[]): Promise<string | nu
 }
 
 export function spawnGit(cwd: string, args: string[]) {
-  return spawn('git', [...BASE_ARGS, ...args], { cwd, env: gitEnv({}), windowsHide: true });
+  return spawn('git', [...BASE_ARGS, ...args], { cwd, env: gitEnv(cwd, {}), windowsHide: true });
 }
 
 /** Splits -z output. */

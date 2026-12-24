@@ -99,7 +99,8 @@ export async function diffWorktree(root: string, base: string): Promise<FileChan
     await mkdir(join(temp, 'objects'));
     await copyIndex(index, join(temp, 'index'));
 
-    await git(root, ['add', '-u', '--', '.'], { env });
+    // No path here: with one, git fails when nothing is tracked yet.
+    await git(root, ['add', '-u'], { env });
     const untracked = fields(
       await git(root, ['ls-files', '-z', '--others', '--exclude-standard'], { env }),
     ).filter((path) => !path.endsWith('/')); // a folder here is another repo, not a file

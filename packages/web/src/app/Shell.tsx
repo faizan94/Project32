@@ -1,6 +1,8 @@
 import { useContext } from 'react';
 import { Failed, Loading } from '../design/States.tsx';
+import { ToastHost } from '../design/toast.tsx';
 import { Slot } from '../plugins/registry.tsx';
+import { useCoveredWidth } from '../state/narrow.ts';
 import { useTarget, WorkspaceContext } from '../state/workspace.ts';
 import { Inspector } from './Inspector.tsx';
 import { TopBar } from './TopBar.tsx';
@@ -9,6 +11,7 @@ import { TopBar } from './TopBar.tsx';
 export function Shell() {
   const state = useContext(WorkspaceContext);
   const target = useTarget();
+  const covered = useCoveredWidth();
   return (
     <div className="flex h-full flex-col">
       <TopBar />
@@ -34,6 +37,7 @@ export function Shell() {
         )}
       </div>
       <Slot name="overlay" props={{}} />
+      <ToastHost right={covered} />
     </div>
   );
 }

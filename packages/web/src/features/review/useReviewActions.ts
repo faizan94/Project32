@@ -29,6 +29,8 @@ export function useReviewActions(state: ReviewState | undefined): ReviewActions 
       queryClient.setQueryData(keys.review(id), next);
       void queryClient.invalidateQueries({ queryKey: keys.reviews });
       void queryClient.invalidateQueries({ queryKey: keys.record(id) });
+      // Closing a review in a plain folder also saves a snapshot.
+      if (next.review.approval) void queryClient.invalidateQueries({ queryKey: keys.refs });
     },
     onError: (error) => {
       toast(errorText(error), 'removed');

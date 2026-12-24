@@ -26,7 +26,8 @@ export function MapCanvas() {
   const nodes = layout
     ? toNodes({
         view,
-        positions: [layout.positions, overlay.positions[id] ?? {}],
+        automatic: layout.positions,
+        saved: overlay.positions[id] ?? {},
         marks,
         selection,
         diff: review?.diff,

@@ -13,14 +13,16 @@ import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { editOverlay } from '../../api/overlay.ts';
 import { ask } from '../../design/ask.tsx';
 import { enterGroup } from '../../state/navigate.ts';
+import { useCoveredWidth } from '../../state/narrow.ts';
 import { go } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 import { BoxNodeView } from './BoxNode.tsx';
-import { moveBox, putLink } from './edits.ts';
+import { putLink, savePositions } from './edits.ts';
 import { type BoxNode, type LineEdge, rectOf } from './flow.ts';
 import { type Direction, neighbor } from './geometry.ts';
 import { LineEdgeView } from './LineEdge.tsx';
-import { FIT, MIN_ZOOM, useViewport } from './useViewport.ts';
+import { separate } from './placing.ts';
+import { FIT, MAX_ZOOM, MIN_ZOOM, useViewport } from './useViewport.ts';
 
 const nodeTypes: NodeTypes = { box: BoxNodeView };
 const edgeTypes: EdgeTypes = { line: LineEdgeView };
@@ -40,6 +42,7 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<BoxNode>(given);
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => setNodes(given), [given, setNodes]);
+  const covered = useCoveredWidth();
   const { setMoved } = useViewport({ nodes: given, edges, fitKey, wrapper });
 
   const open = (id: string) => {
@@ -61,6 +64,14 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
         wrapper.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(next)}"]`)?.focus();
     } else return;
     event.preventDefault();
+  };
+
+  /** Saves every box in the view, so a later change of the layout cannot mix with a dragged box. */
+  const onDrop = (dropped: BoxNode) => {
+    const others = nodes.filter((node) => node.id !== dropped.id);
+    // The dropped box comes last, so it makes room and the others stay.
+    const places = separate([...others, dropped].map((node) => ({ id: node.id, ...rectOf(node) })));
+    editOverlay((overlay) => savePositions(overlay, viewId, places), SAVE_DELAY);
   };
 
   const onConnect = async ({ source, target }: Connection) => {
@@ -88,9 +99,7 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
         onNodeDoubleClick={(_event, node) => open(node.id)}
         onEdgeClick={(_event, edge) => go({ selection: { kind: 'line', id: edge.id } })}
         onPaneClick={() => go({ selection: null })}
-        onNodeDragStop={(_event, node) =>
-          editOverlay((overlay) => moveBox(overlay, viewId, node.id, node.position), SAVE_DELAY)
-        }
+        onNodeDragStop={(_event, node) => onDrop(node)}
         // Only a move by hand has an event.
         onMoveStart={(event) => event && setMoved(true)}
         onConnect={(connection) => void onConnect(connection)}
@@ -98,7 +107,7 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
         connectionMode={ConnectionMode.Loose}
         nodeDragThreshold={4}
         minZoom={MIN_ZOOM}
-        maxZoom={2}
+        maxZoom={MAX_ZOOM}
         zoomOnDoubleClick={false}
         deleteKeyCode={null}
         selectionKeyCode={null}
@@ -118,14 +127,16 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
               onZoomOut={() => setMoved(true)}
               onFitView={() => setMoved(false)}
             />
-            <MiniMap<BoxNode>
-              pannable
-              zoomable
-              nodeBorderRadius={12}
-              nodeColor={({ data }) =>
-                data.change ? `var(--${data.change.status})` : 'var(--edge-strong)'
-              }
-            />
+            {covered === 0 && (
+              <MiniMap<BoxNode>
+                pannable
+                zoomable
+                nodeBorderRadius={12}
+                nodeColor={({ data }) =>
+                  data.change ? `var(--${data.change.status})` : 'var(--edge-strong)'
+                }
+              />
+            )}
           </>
         )}
       </ReactFlow>

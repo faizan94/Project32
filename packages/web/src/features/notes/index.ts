@@ -18,6 +18,7 @@ function useNoteActions(): Action[] {
       group: 'Selected box',
       keywords: 'write decision',
       icon: StickyNote,
+      phrases: ['show the notes', 'add a note'],
       run: () => go({ tool: 'notes' }),
     },
   ];

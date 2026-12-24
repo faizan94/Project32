@@ -24,15 +24,24 @@ export function toast(text: string, tone: Tone = 'neutral'): void {
   if (tone !== 'removed') setTimeout(() => close(id), SHOW_MS);
 }
 
+/** Tells the listener about every new message. Returns a function that stops it. */
+export const onToast = (listener: (item: Toast) => void): (() => void) =>
+  useToasts.subscribe(({ toasts }, before) => {
+    const last = toasts.at(-1);
+    if (last && !before.toasts.includes(last)) listener(last);
+  });
+
 const close = (id: number): void =>
   useToasts.setState(({ toasts }) => ({ toasts: toasts.filter((item) => item.id !== id) }));
 
-export function ToastHost() {
+/** right keeps the messages clear of a panel on that side. */
+export function ToastHost({ right }: { right: number }) {
   const toasts = useToasts((state) => state.toasts);
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-15 z-50 flex flex-col items-center gap-2"
+      style={{ right }}
+      className="pointer-events-none fixed top-15 left-0 z-50 flex flex-col items-center gap-2 px-3"
     >
       {toasts.map((item) => (
         <div key={item.id} className="appear max-w-lg rounded-control bg-surface shadow-float">

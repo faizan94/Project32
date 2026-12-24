@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { create } from 'zustand';
 import { Button } from './Button.tsx';
 import { Dialog } from './Dialog.tsx';
@@ -14,6 +13,7 @@ interface Question {
 }
 
 interface Pending extends Question {
+  text: string;
   resolve: (answer: string | null) => void;
 }
 
@@ -22,7 +22,34 @@ const useAsk = create<{ pending: Pending | null }>(() => ({ pending: null }));
 /** Asks the person to confirm. Gives null on cancel, or the typed text ('' without an input). */
 export function ask(question: Question): Promise<string | null> {
   useAsk.getState().pending?.resolve(null);
-  return new Promise((resolve) => useAsk.setState({ pending: { ...question, resolve } }));
+  return new Promise((resolve) =>
+    useAsk.setState({
+      pending: { ...question, text: question.input?.initial ?? '', resolve },
+    }),
+  );
+}
+
+/** The question on screen, or null. */
+export const openQuestion = (): Pending | null => useAsk.getState().pending;
+
+export const typeAnswer = (text: string): void =>
+  useAsk.setState(({ pending }) => ({ pending: pending && { ...pending, text } }));
+
+const isReady = ({ input, text }: Pending): boolean => !input?.required || text.trim() !== '';
+
+/** Says yes to the question on screen. False when a needed text is missing. */
+export function confirmAnswer(): boolean {
+  const pending = openQuestion();
+  if (!pending || !isReady(pending)) return false;
+  useAsk.setState({ pending: null });
+  pending.resolve(pending.text.trim());
+  return true;
+}
+
+export function cancelAnswer(): void {
+  const pending = openQuestion();
+  useAsk.setState({ pending: null });
+  pending?.resolve(null);
 }
 
 export function AskHost() {
@@ -31,20 +58,14 @@ export function AskHost() {
 }
 
 function AskDialog({ question }: { question: Pending }) {
-  const { title, body, confirm, danger, input } = question;
-  const [text, setText] = useState(input?.initial ?? '');
-  const answer = (value: string | null) => {
-    useAsk.setState({ pending: null });
-    question.resolve(value);
-  };
-  const ready = !input?.required || text.trim() !== '';
+  const { title, body, confirm, danger, input, text } = question;
   return (
-    <Dialog title={title} onClose={() => answer(null)}>
+    <Dialog title={title} onClose={cancelAnswer}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready) answer(text.trim());
+          confirmAnswer();
         }}
       >
         {body && <p className="whitespace-pre-line text-soft [overflow-wrap:anywhere]">{body}</p>}
@@ -55,18 +76,18 @@ function AskDialog({ question }: { question: Pending }) {
               rows={3}
               value={text}
               placeholder={input.placeholder}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => typeAnswer(event.target.value)}
             />
           </Field>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => answer(null)}>
+          <Button variant="ghost" onClick={cancelAnswer}>
             Cancel
           </Button>
           <Button
             type="submit"
             variant={danger ? 'danger' : 'primary'}
-            disabled={!ready}
+            disabled={!isReady(question)}
             data-autofocus={input ? undefined : true}
           >
             {confirm}

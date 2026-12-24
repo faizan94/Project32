@@ -4,15 +4,11 @@ import { Markdown } from '../../adapters/Markdown.tsx';
 import { cancelAiTask, useAi, useAiTask } from '../../api/ai.ts';
 import { AiOff } from '../../design/AiOff.tsx';
 import { Button } from '../../design/Button.tsx';
-import { Segmented } from '../../design/Segmented.tsx';
 import { Notice, Working } from '../../design/States.tsx';
 import type { ToolProps } from '../../plugins/types.ts';
-import { explainKey, type Mode, runExplain, setMode, useMode } from './explain.ts';
+import { explainKey, runExplain, useMode } from './explain.ts';
 
-const modes: { value: Mode; label: string }[] = [
-  { value: 'explain', label: 'Explain' },
-  { value: 'challenge', label: 'Challenge' },
-];
+const heading = { explain: 'What it does', challenge: 'What to question' };
 
 const intro = {
   explain: {
@@ -37,8 +33,8 @@ export function ExplainTool({ target, workspace }: ToolProps) {
   const aboutChange = target.changed.length > 0;
   return (
     <div className="space-y-4 p-4">
-      <div className="flex items-center gap-3">
-        <Segmented label="Kind of answer" value={mode} options={modes} onChange={setMode} />
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <h3 className="font-semibold">{heading[mode]}</h3>
         {data && !running && (
           <Button variant="ghost" icon={RefreshCw} disabled={!ready} onClick={() => start(true)}>
             Ask again

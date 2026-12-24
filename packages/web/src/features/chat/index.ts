@@ -10,10 +10,11 @@ function useChatActions(): Action[] {
   return [
     {
       id: 'chat',
-      title: `Chat about ${target.box.title}`,
+      title: `Ask about ${target.box.title}`,
       group: 'Selected box',
-      keywords: 'talk ask ai open',
+      keywords: 'talk chat ai open',
       icon: MessageCircle,
+      phrases: ['open the chat', 'ask about this'],
       run: () => go({ tool: 'chat' }),
     },
   ];
@@ -24,7 +25,7 @@ export const chat: Feature = {
   tools: [
     {
       id: 'chat',
-      title: 'Chat',
+      title: 'Ask',
       icon: MessageCircle,
       order: 40,
       when: ({ target }) => target.kind === 'box',

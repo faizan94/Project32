@@ -1,6 +1,8 @@
 import { stat } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import { basename, join, resolve as resolvePath } from 'node:path';
 import {
+  EMPTY,
   ROOT_ID,
   WORKTREE,
   diffMaps,
@@ -14,7 +16,7 @@ import {
   type Worker,
 } from '@p32/core';
 import { createCodeReader, createDiskSource } from '@p32/reader-code';
-import { createGit, type Git } from '@p32/reader-git';
+import { createFolderHistory, createGit, type Git } from '@p32/reader-git';
 import { createClaudeWorker, type ClaudeCheck } from '@p32/worker-claude';
 import { HttpError, bad } from './errors.ts';
 import { createStore, hash, type Store } from './store.ts';
@@ -35,11 +37,12 @@ export interface Project {
   /** The change a review is about. Frozen at the approved commits once the review is closed. */
   reviewDiff(review: Review): Promise<MapDiff>;
   reviewState(review: Review): Promise<ReviewState>;
+  /** Saves the folder as it is now. Only in a plain folder. Answers with the snapshot's id. */
+  snapshot(note: string): Promise<string>;
   /** Forget what was looked up a moment ago. Call before saving a verdict or an approval. */
   refresh(): void;
 }
 
-const DISK_CACHE_MS = 2000;
 // Git lookups are reused for this long. One click causes several requests that ask the same thing.
 const BRIEF_MS = 700;
 const CHECK_CACHE_MS = 60_000;
@@ -110,10 +113,13 @@ export function withoutOwnFiles(changes: FileChange[]): FileChange[] {
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-export function createProject(folder: string): Project {
+export async function createProject(folder: string): Promise<Project> {
   const root = resolvePath(folder);
   const name = basename(root);
-  const git = createGit(root);
+  const repo = createGit(root);
+  // A folder without git gets its own history, so it can be reviewed the same way.
+  const plainFolder = !(await repo.isRepo());
+  const git = plainFolder ? await createFolderHistory(root, join(root, '.p32', 'history')) : repo;
   const store = createStore(root);
   const reader = createCodeReader();
   const claude = createClaudeWorker();
@@ -135,9 +141,6 @@ export function createProject(folder: string): Project {
     return value;
   }
   const shaOf = (ref: string): Promise<string> => brief(`sha:${ref}`, () => git.resolve(ref));
-  let repo = false;
-  // Only a yes is kept. The folder can become a repo while the tool runs.
-  const isRepo = async (): Promise<boolean> => (repo ||= await git.isRepo());
 
   const named = (map: MapDoc): MapDoc => ({
     ...map,
@@ -157,12 +160,11 @@ export function createProject(folder: string): Project {
    * A short text that changes whenever the files on disk change:
    * the commit they sit on, which files differ from it, and when those were last written.
    */
-  const diskState = (): Promise<string | null> => brief('disk', readDiskState);
+  const diskState = (): Promise<string> => brief('disk', readDiskState);
 
-  async function readDiskState(): Promise<string | null> {
-    if (!(await isRepo())) return null;
-    const head = await git.resolve('HEAD').catch(() => null);
-    if (!head) return null;
+  async function readDiskState(): Promise<string> {
+    // A new repo has no commit yet. Its files can still be read and reviewed.
+    const head = await git.resolve('HEAD').catch(() => 'none');
     // Saving a note or a verdict writes to .p32. That is not a code change.
     const paths = (await git.dirtyPaths()).filter((path) => !path.startsWith(OWN_FILES));
     const stamps = await pool(paths, 16, async (path) => {
@@ -174,14 +176,10 @@ export function createProject(folder: string): Project {
 
   async function diskMap(): Promise<MapDoc> {
     const read = (): Promise<MapDoc> => reader.read(createDiskSource(root)).then(named);
-    const state = await diskState();
-    // Without git there is no cheap way to see changes, so the map is only kept for a moment.
-    const key = state ?? `time:${Math.floor(Date.now() / DISK_CACHE_MS)}`;
-    return remember(diskMaps, key, read);
+    return remember(diskMaps, await diskState(), read);
   }
 
   async function commitMap(ref: string): Promise<MapDoc> {
-    if (!(await isRepo())) throw bad('This folder is not a git repository.');
     const sha = await shaOf(ref);
     return remember(commitMaps, sha, () => readCommit(sha));
   }
@@ -214,9 +212,12 @@ export function createProject(folder: string): Project {
 
   async function diff(base: string, head: string): Promise<MapDiff> {
     return asBad(async () => {
-      if (!(await isRepo())) throw bad('This folder is not a git repository.');
       const other = head === WORKTREE ? 'HEAD' : head;
-      const baseSha = await brief(`base:${base}:${other}`, () => git.mergeBase(base, other));
+      // From nothing there is no shared history to look for.
+      const baseSha =
+        base === EMPTY
+          ? await shaOf(EMPTY)
+          : await brief(`base:${base}:${other}`, () => git.mergeBase(base, other));
       const found = await diffExact(baseSha, head);
       // The saved result may have been asked for under other names. Answer with this call's names.
       return {
@@ -290,6 +291,7 @@ export function createProject(folder: string): Project {
         progress: reviewProgress(review, found.files, prints),
         fingerprints: prints,
         movedOn: false,
+        recordPath: store.recordPath(review.id),
       };
     }
     // A closed review shows what was approved, whatever happened to the code since.
@@ -302,7 +304,13 @@ export function createProject(folder: string): Project {
       const now = await fingerprints(await diff(review.base.ref, WORKTREE));
       return JSON.stringify(now) !== JSON.stringify(approved);
     }).catch(() => true); // the branch is gone or cannot be compared
-    return { review, progress, fingerprints: approved, movedOn };
+    return {
+      review,
+      progress,
+      fingerprints: approved,
+      movedOn,
+      recordPath: store.recordPath(review.id),
+    };
   }
 
   return {
@@ -317,6 +325,13 @@ export function createProject(folder: string): Project {
     reviewState,
     refresh: () => recent.clear(),
 
+    async snapshot(note) {
+      if (!plainFolder) throw bad('Snapshots are for folders without git. Here, commit instead.');
+      const sha = await asBad(() => git.snapshot(note, userInfo().username));
+      recent.clear();
+      return sha;
+    },
+
     workerCheck() {
       if (!check || Date.now() - check.at > CHECK_CACHE_MS) {
         check = { at: Date.now(), result: claude.check() };
@@ -325,10 +340,9 @@ export function createProject(folder: string): Project {
     },
 
     async info() {
-      if (!(await isRepo())) {
-        return { name, root, isGitRepo: false, branch: '', headSha: '', dirty: false, user: '' };
-      }
-      return { name, root, isGitRepo: true, ...(await git.info()) };
+      const found = await git.info();
+      // The name goes into the approval record, so it must never be empty.
+      return { name, root, plainFolder, ...found, user: found.user || userInfo().username };
     },
   };
 }

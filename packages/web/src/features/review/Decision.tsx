@@ -1,11 +1,12 @@
-import type { Approval, ReviewProgress, ReviewState } from '@p32/core';
+import { type Approval, type ReviewState, WORKTREE } from '@p32/core';
 import { FileCheck2, Stamp, Undo2 } from 'lucide-react';
 import { Button } from '../../design/Button.tsx';
-import { dateTime } from '../../design/format.ts';
+import { dateTime, shortSha } from '../../design/format.ts';
 import { Notice } from '../../design/States.tsx';
 import { askApprove, askReject, askReopen } from './questions.ts';
-import { refName } from './review.ts';
+import { whyNot } from './review.ts';
 import { openDialog } from './ui.ts';
+import { useRefContext } from './useRefContext.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
 interface DecisionProps {
@@ -47,13 +48,6 @@ export function Decision({ state, actions }: DecisionProps) {
   );
 }
 
-function whyNot({ total, open, concern }: ReviewProgress): string {
-  if (total === 0) return 'Nothing changed, so there is nothing to approve.';
-  if (open.length > 0)
-    return `Settle ${open.length === 1 ? 'the last open file' : `${open.length} more files`} to approve.`;
-  return concern === 1 ? 'One file has a concern.' : `${concern} files have a concern.`;
-}
-
 function Decided({
   approval,
   movedOn,
@@ -63,6 +57,7 @@ function Decided({
   movedOn: boolean;
   actions: ReviewActions;
 }) {
+  const { plainFolder } = useRefContext();
   const approved = approval.verdict === 'approved';
   return (
     <div className="appear space-y-3">
@@ -71,8 +66,12 @@ function Decided({
           {approved ? 'Approved' : 'Rejected'} by {approval.by || 'unknown'}
         </p>
         <p className="text-xs">
-          {dateTime(approval.at)}, commit{' '}
-          <span className="font-mono">{refName(approval.headSha)}</span>
+          {dateTime(approval.at)}
+          {!plainFolder && approval.headSha !== WORKTREE && (
+            <>
+              , commit <span className="font-mono">{shortSha(approval.headSha)}</span>
+            </>
+          )}
         </p>
         {approval.note && <p className="mt-1.5 text-ink">{approval.note}</p>}
       </Notice>

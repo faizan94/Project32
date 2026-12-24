@@ -8,7 +8,14 @@ import {
   ROOT_ID,
 } from '@p32/core';
 import { describe, expect, it } from 'vitest';
-import { findingsFor, groupByTopBox, refName } from './review.ts';
+import {
+  findingsFor,
+  groupByTopBox,
+  nextPath,
+  refName,
+  reviewScope,
+  type RefContext,
+} from './review.ts';
 
 const box = (id: string, parentId: string | null): Box => ({
   id,
@@ -78,8 +85,36 @@ it('puts the worst finding first', () => {
   expect(findingsFor(all, ['a', 'b', 'c']).map(({ path }) => path)).toEqual(['c', 'b', 'a']);
 });
 
-it('names refs for people', () => {
-  expect(refName('WORKTREE')).toBe('Working files');
-  expect(refName('refs/p32/pr-12')).toBe('PR #12');
-  expect(refName('feature/x')).toBe('feature/x');
+describe('names for people', () => {
+  const git: RefContext = { project: 'shop', plainFolder: false, commits: [] };
+  const sha = 'a'.repeat(40);
+  const folder: RefContext = {
+    project: 'shop',
+    plainFolder: true,
+    commits: [{ sha, subject: 'Before pricing', author: '', date: '' }],
+  };
+  it('names refs', () => {
+    expect(refName('WORKTREE', git)).toBe('Working files');
+    expect(refName('refs/p32/pr-12', git)).toBe('PR #12');
+    expect(refName('feature/x', git)).toBe('feature/x');
+  });
+  it('names what a review looks at', () => {
+    expect(reviewScope('main', 'WORKTREE', git)).toBe('Working files into main');
+    expect(reviewScope('EMPTY', 'WORKTREE', git)).toBe('Everything in shop');
+    expect(reviewScope('EMPTY', 'main', git)).toBe('Everything in main');
+  });
+  it('never shows a hash in a plain folder', () => {
+    expect(reviewScope(sha, 'WORKTREE', folder)).toContain('Changes since Before pricing');
+    expect(reviewScope('b'.repeat(40), 'WORKTREE', folder)).toBe(
+      'Changes since an earlier snapshot',
+    );
+  });
+});
+
+it('goes to the next file that is not settled', () => {
+  const paths = ['a', 'b', 'c'];
+  expect(nextPath(paths, undefined, ['b'])).toBe('b');
+  expect(nextPath(paths, 'b', ['a', 'b'])).toBe('a');
+  expect(nextPath(paths, 'a', [])).toBe('b');
+  expect(nextPath(paths, 'a', ['a'])).toBe('a');
 });

@@ -23,7 +23,7 @@ function ProjectName() {
   return (
     <div className="flex min-w-0 items-baseline gap-2" title={data.root}>
       <span className="truncate text-sm font-semibold">{data.name}</span>
-      {data.branch && (
+      {data.branch && !data.plainFolder && (
         <span className="hidden min-w-0 items-center gap-1 text-xs text-faint xl:flex">
           <GitBranch size={12} className="shrink-0" aria-hidden />
           <span className="truncate">{data.branch}</span>

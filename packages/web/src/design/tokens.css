@@ -8,6 +8,8 @@
 
   --motion-fast: 150ms;
   --motion-soft: 220ms;
+  --motion-pulse: 1100ms;
+  --motion-breathe: 2600ms;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   --bar-height: 48px;
@@ -72,5 +74,7 @@
   :root {
     --motion-fast: 0ms;
     --motion-soft: 0ms;
+    --motion-pulse: 0ms;
+    --motion-breathe: 0ms;
   }
 }

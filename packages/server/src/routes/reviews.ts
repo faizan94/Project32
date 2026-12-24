@@ -2,12 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
+  EMPTY,
   WORKTREE,
   reviewRecord,
   reviewState,
   type PullRequestRefs,
   type Review,
   type ReviewEvent,
+  type ReviewState,
   type ReviewSummary,
 } from '@p32/core';
 import { HttpError, bad, missing } from '../errors.ts';
@@ -73,8 +75,16 @@ export function reviewRoutes(project: Project): Hono {
   const change = (work: (review: Review, c: Context) => Promise<Review>) => (c: Context) =>
     store.lock(`review:${c.req.param('id')}`, async () => {
       const review = await work(await load(c.req.param('id') ?? ''), c);
-      return c.json(await project.reviewState(review));
+      return c.json(await keepRecord(review));
     });
+
+  /** Rewrites the readable copy of a review, so there is always a file to keep or send. */
+  async function keepRecord(review: Review): Promise<ReviewState> {
+    const state = await project.reviewState(review);
+    const files = review.approval?.files ?? (await project.reviewDiff(review)).files;
+    await store.writeRecord(review.id, reviewRecord(review, files, state.progress));
+    return state;
+  }
 
   app.get('/reviews', async (c) => {
     const list: ReviewSummary[] = (await store.listReviews()).map((review) => ({
@@ -92,13 +102,18 @@ export function reviewRoutes(project: Project): Hono {
     const body = parse(NewReviewBody, await c.req.json());
     // Fails with a clear message when a ref is unknown or nothing is shared.
     const diff = await project.diff(body.base, body.head);
+    const info = await project.info();
     const at = now();
     const review: Review = {
       schema: 1,
       id: `r-${at.slice(0, 19).replace(/[-:T]/g, '')}-${randomBytes(2).toString('hex')}`,
       title: body.title,
       intent: body.intent.trim(),
-      base: diff.base,
+      // A plain folder has one moving line of snapshots, so the review holds on to the exact one.
+      base:
+        info.plainFolder && body.base !== EMPTY
+          ? { ref: diff.base.sha, sha: diff.base.sha }
+          : diff.base,
       head: diff.head,
       author: await author(),
       createdAt: at,
@@ -106,7 +121,7 @@ export function reviewRoutes(project: Project): Hono {
       log: [],
     };
     await save(review, { type: 'created', detail: `${diff.files.length} changed files` });
-    return c.json(await project.reviewState(review));
+    return c.json(await keepRecord(review));
   });
 
   app.get('/reviews/:id', async (c) =>
@@ -217,13 +232,20 @@ export function reviewRoutes(project: Project): Hono {
         throw bad('Every changed file needs an OK before this can be approved.');
       }
       const onDisk = review.head.ref === WORKTREE;
-      const sha = onDisk ? await git.resolve('HEAD') : diff.head.sha;
+      const { plainFolder } = await project.info();
+      // A plain folder is saved at the moment of approval, so the record points at exact files.
+      const saved = onDisk && plainFolder && body.verdict === 'approved';
+      const sha = saved
+        ? await project.snapshot(`Approved: ${review.title}`)
+        : onDisk
+          ? await git.resolve('HEAD').catch(() => 'no commit yet')
+          : diff.head.sha;
       review.approval = {
         verdict: body.verdict,
         by: await author(),
         at: now(),
         // Files on disk have no commit of their own, so the record says what they sit on.
-        headSha: onDisk ? `${sha} plus uncommitted files` : sha,
+        headSha: onDisk && !saved ? `${sha} plus uncommitted files` : sha,
         baseSha: diff.base.sha,
         note: body.note.trim(),
         files: diff.files,

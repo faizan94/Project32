@@ -1,14 +1,17 @@
-import type { ReviewProgress } from '@p32/core';
+import { EMPTY, type ReviewProgress } from '@p32/core';
 import { PanelLeftClose, Pencil } from 'lucide-react';
 import { IconButton } from '../../design/Button.tsx';
 import { useWorkspace } from '../../state/workspace.ts';
+import { BriefSection } from './BriefSection.tsx';
 import { ChangedFiles } from './ChangedFiles.tsx';
 import { Decision } from './Decision.tsx';
 import { DriftSection } from './DriftSection.tsx';
 import { usePanelOpen } from './panelOpen.ts';
 import { askIntent, askTitle } from './questions.ts';
-import { refName } from './review.ts';
+import { RecordPath } from './RecordPath.tsx';
+import { reviewScope } from './review.ts';
 import { ReviewRail } from './ReviewRail.tsx';
+import { useRefContext } from './useRefContext.ts';
 import { useReviewActions } from './useReviewActions.ts';
 
 /** The left column during a review: intent, progress, changed files and the decision. */
@@ -16,10 +19,13 @@ export function ReviewPanel() {
   const { review: current } = useWorkspace();
   const actions = useReviewActions(current?.state);
   const [open, toggle] = usePanelOpen();
+  const context = useRefContext();
   if (!current) return null;
   const { review, progress } = current.state;
   if (!open) return <ReviewRail progress={progress} onOpen={toggle} />;
   const closed = review.approval !== undefined;
+  const whole = review.base.ref === EMPTY;
+  const scope = reviewScope(review.base.ref, review.head.ref, context);
   return (
     <aside
       aria-label="Review"
@@ -40,13 +46,11 @@ export function ReviewPanel() {
             )}
             <IconButton icon={PanelLeftClose} label="Hide review panel" onClick={toggle} />
           </div>
-          <p className="truncate text-xs text-faint">
-            {refName(review.base.ref)} to {refName(review.head.ref)}
-          </p>
+          {scope !== review.title && <p className="truncate text-xs text-faint">{scope}</p>}
           <div className="flex items-start gap-1 pt-1">
             <p className="min-w-0 flex-1 whitespace-pre-wrap text-soft [overflow-wrap:anywhere]">
               {review.intent ||
-                'Write what this change was meant to do, so you can check the code against it.'}
+                `Write what this ${whole ? 'code' : 'change'} was meant to do, so you can check the code against it.`}
             </p>
             {!closed && (
               <IconButton
@@ -58,8 +62,14 @@ export function ReviewPanel() {
           </div>
         </header>
         <Progress progress={progress} />
+        {progress.total > 0 && <BriefSection review={review} />}
         <DriftSection review={review} />
         <ChangedFiles current={current} />
+        {current.state.recordPath && (
+          <div className="border-t border-edge px-4 py-2">
+            <RecordPath path={current.state.recordPath} />
+          </div>
+        )}
       </div>
       <Decision state={current.state} actions={actions} />
     </aside>

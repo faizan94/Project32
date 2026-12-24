@@ -12,8 +12,8 @@ function useModelActions(): Action[] {
     group: 'AI model',
     keywords: `pick switch model ${id}`,
     icon: Sparkles,
-    ...(paid ? { hint: 'may cost extra' } : {}),
-    run: () => useSettings.setState({ model: id }),
+    ...(paid ? { hint: 'may cost extra', askFirst: `Use ${name}? It may cost extra.` } : {}),
+    run: () => void useSettings.setState({ model: id }),
   }));
 }
 

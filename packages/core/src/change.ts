@@ -6,6 +6,9 @@ export const RefInfoSchema = z.object({ ref: z.string(), sha: z.string() });
 export type RefInfo = z.infer<typeof RefInfoSchema>;
 export const WORKTREE = 'WORKTREE';
 
+/** Stands for 'nothing'. As the base of a review it makes every file count as new. */
+export const EMPTY = 'EMPTY';
+
 /** What git says happened to one file. */
 export const FileChangeSchema = z.object({
   path: z.string(),

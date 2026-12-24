@@ -3,11 +3,13 @@ import { type RefObject, useEffect, useRef } from 'react';
 import { useSize } from '../../design/useSize.ts';
 import { useCoveredWidth } from '../../state/narrow.ts';
 import { usePlace } from '../../state/place.ts';
-import { useFitRequests } from './fit.ts';
 import { type BoxNode, type LineEdge, rectOf } from './flow.ts';
-import { viewShowing } from './geometry.ts';
+import { viewShowing, zoomed } from './geometry.ts';
+import { useViewRequest } from './requests.ts';
 
 export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 2;
+const ZOOM_STEP = 1.4;
 export const FIT = { padding: '7%', maxZoom: 1.1, duration: 220 } as const;
 /** A new view is never shown smaller than this, so the names stay readable. */
 const READABLE_ZOOM = 0.5;
@@ -32,7 +34,7 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
   const { getViewport, setViewport, viewportInitialized } = useReactFlow();
   const { width, height } = useSize(wrapper);
   const covered = useCoveredWidth();
-  const requests = useFitRequests((state) => state.count);
+  const { count: requests, kind } = useViewRequest();
   const selection = usePlace((place) => place.selection);
   const last = useRef({ fitKey: '', requests, room: '', moved: false });
   const latest = useRef({ nodes, edges });
@@ -44,9 +46,20 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
   useEffect(() => {
     if (!ready) return;
     const before = last.current;
-    const isAsked = before.requests !== requests;
+    const wasAsked = before.requests !== requests;
+    const isAsked = wasAsked && kind === 'fit';
     const isNew = before.fitKey !== fitKey;
     const room = `${width} ${height} ${covered}`;
+    if (wasAsked && kind !== 'fit') {
+      Object.assign(before, { requests, moved: true });
+      const factor = kind === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP;
+      const view = zoomed(getViewport(), factor, { width: width - covered, height }, [
+        MIN_ZOOM,
+        MAX_ZOOM,
+      ]);
+      void setViewport(view, { duration: FIT.duration });
+      return;
+    }
     const update = () => {
       const { nodes: boxes, edges: lines } = latest.current;
       let view = getViewport();
@@ -72,7 +85,7 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
     if (isNew || isAsked) return update();
     const timer = setTimeout(update, DELAY);
     return () => clearTimeout(timer);
-  }, [ready, fitKey, requests, width, height, covered, selection, getViewport, setViewport]);
+  }, [ready, fitKey, requests, kind, width, height, covered, selection, getViewport, setViewport]);
 
   return {
     setMoved: (moved) => {

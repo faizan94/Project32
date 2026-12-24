@@ -27,22 +27,37 @@ const view: MapView = {
 const auto = { a: { x: 0, y: 0 }, b: { x: 1, y: 1 } };
 
 describe('flow', () => {
-  it('lets dragged positions win and waits for boxes without one', () => {
+  it('makes room for a box the person placed', () => {
     const nodes = toNodes({
       view,
-      positions: [auto, { b: { x: 9, y: 9 } }],
+      automatic: { a: { x: 0, y: 0 }, b: { x: 400, y: 0 }, c: { x: 800, y: 0 } },
+      saved: { c: { x: 10, y: 10 } },
+      marks: [],
+      selection: null,
+    });
+    const at = Object.fromEntries(nodes.map((node) => [node.id, node.position]));
+    expect(at.c).toEqual({ x: 10, y: 10 });
+    expect(at.b).toEqual({ x: 400, y: 0 });
+    expect(at.a).not.toEqual({ x: 0, y: 0 });
+  });
+  it('lets saved positions win and waits for boxes without one', () => {
+    const nodes = toNodes({
+      view,
+      automatic: auto,
+      saved: { b: { x: 900, y: 9 } },
       marks: [],
       selection: null,
     });
     expect(nodes.map((node) => [node.id, node.position.x])).toEqual([
       ['a', 0],
-      ['b', 9],
+      ['b', 900],
     ]);
   });
   it('dims boxes that are not pointed out', () => {
     const nodes = toNodes({
       view,
-      positions: [auto],
+      automatic: auto,
+      saved: {},
       marks: [{ signs: {}, highlight: ['b'] }],
       selection: null,
     });

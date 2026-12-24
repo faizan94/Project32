@@ -29,27 +29,27 @@ export function Inspector(props: ToolProps) {
     >
       <ResizeHandle />
       <Heading {...props} />
+      <div className="flex flex-wrap gap-1.5 px-4 pb-3 empty:hidden">
+        <Slot name="inspector-actions" props={props} />
+      </div>
       <div
         role="tablist"
         aria-label="Tools"
-        className="flex gap-0.5 border-b border-edge px-3 pb-2"
+        className="flex flex-wrap gap-0.5 border-b border-edge px-2.5 pb-2"
       >
-        {tools.map(({ id, title, icon: Icon }) => (
+        {tools.map(({ id, title }) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={id === open?.id}
-            aria-label={title}
-            title={title}
             onClick={() => go({ tool: id })}
             className={clsx(
-              'flex h-7 items-center gap-1.5 rounded-control px-2.5 font-medium transition-colors',
+              'h-7 rounded-control px-2 font-medium transition-colors',
               id === open?.id ? 'bg-hover text-ink' : 'text-faint hover:bg-hover hover:text-ink',
             )}
           >
-            <Icon size={14} aria-hidden />
-            {id === open?.id && title}
+            {title}
           </button>
         ))}
       </div>

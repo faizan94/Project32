@@ -10,6 +10,8 @@ import {
   RotateCcw,
   Target,
   Text,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { refreshAll } from '../../api/queries.ts';
 import { editOverlay } from '../../api/overlay.ts';
@@ -19,8 +21,8 @@ import { goUp, placeForFloor, revealBox } from '../../state/navigate.ts';
 import { go, usePlace } from '../../state/place.ts';
 import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
 import { BUSINESS_VIEW, resetPositions, setText } from './edits.ts';
-import { requestFit } from './fit.ts';
 import { floors } from './floors.ts';
+import { requestFit, requestView } from './requests.ts';
 
 const icons = { goal: Target, group: Folder, file: FileCode2 };
 
@@ -38,6 +40,7 @@ export function useMapActions(): Action[] {
       title: `Show ${label.toLowerCase()} floor`,
       group: 'Map',
       keywords: `switch ${hint}`,
+      phrases: [`${label} floor`, `${label} level`],
       icon: Layers,
       run: () => go(placeForFloor(index, value, usePlace.getState())),
     })),
@@ -47,7 +50,26 @@ export function useMapActions(): Action[] {
       group: 'Map',
       keywords: 'zoom view center',
       icon: Maximize,
+      phrases: ['fit the map', 'show everything', 'show the whole map'],
       run: requestFit,
+    },
+    {
+      id: 'zoom-in',
+      title: 'Zoom in',
+      group: 'Map',
+      keywords: 'bigger closer',
+      icon: ZoomIn,
+      phrases: ['closer', 'bigger'],
+      run: () => requestView('in'),
+    },
+    {
+      id: 'zoom-out',
+      title: 'Zoom out',
+      group: 'Map',
+      keywords: 'smaller',
+      icon: ZoomOut,
+      phrases: ['smaller'],
+      run: () => requestView('out'),
     },
     {
       id: 'refresh',
@@ -55,6 +77,7 @@ export function useMapActions(): Action[] {
       group: 'Map',
       keywords: 'refresh reload',
       icon: RefreshCw,
+      phrases: ['refresh', 'reload'],
       run: refreshAll,
     },
   ];
@@ -66,6 +89,7 @@ export function useMapActions(): Action[] {
       group: 'Map',
       keywords: 'back parent',
       hint: 'Backspace',
+      phrases: ['go up', 'go back up', 'up'],
       icon: ArrowUp,
       run,
     });
@@ -105,6 +129,7 @@ export function useMapActions(): Action[] {
   for (const box of map.boxes) {
     actions.push({
       id: `go-${box.id}`,
+      boxId: box.id,
       title: box.title,
       group: 'Go to',
       detail: box.path.includes('~') ? '' : box.path,

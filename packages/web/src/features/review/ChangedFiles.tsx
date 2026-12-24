@@ -56,15 +56,17 @@ function Group({
       : selection.id === ownerId && ownerId.startsWith('file:'));
   return (
     <div>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex h-7 w-full items-center gap-2 rounded-control px-2 text-left font-semibold transition-colors hover:bg-hover"
-      >
-        <SettleIcon state={settleState(paths, review, progress)} />
-        <span className="truncate">{group.box.title}</span>
-        <span className="font-normal text-faint">{paths.length}</span>
-      </button>
+      {group.box.kind !== 'file' && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex h-7 w-full items-center gap-2 rounded-control px-2 text-left font-semibold transition-colors hover:bg-hover"
+        >
+          <SettleIcon state={settleState(paths, review, progress)} />
+          <span className="truncate">{group.box.title}</span>
+          <span className="font-normal text-faint">{paths.length}</span>
+        </button>
+      )}
       <ul>
         {group.files.map(({ change, ownerId }) => (
           <li key={change.path}>

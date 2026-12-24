@@ -97,3 +97,20 @@ export function viewShowing(
   const dy = move(box.y * view.zoom + view.y, box.height * view.zoom, screen.height);
   return dx === 0 && dy === 0 ? null : { x: view.x + dx, y: view.y + dy, zoom: view.zoom };
 }
+
+/** Zooms around the middle of the screen, between the smallest and biggest zoom. */
+export function zoomed(
+  view: View,
+  factor: number,
+  screen: { width: number; height: number },
+  [min, max]: [number, number],
+): View {
+  const zoom = Math.min(max, Math.max(min, view.zoom * factor));
+  const ratio = zoom / view.zoom;
+  const middle = { x: screen.width / 2, y: screen.height / 2 };
+  return {
+    x: middle.x - (middle.x - view.x) * ratio,
+    y: middle.y - (middle.y - view.y) * ratio,
+    zoom,
+  };
+}

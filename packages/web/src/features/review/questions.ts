@@ -46,7 +46,7 @@ export async function askConcern(
 export async function askApprove(actions: ReviewActions, title: string): Promise<void> {
   const note = await ask({
     title: `Approve "${title}"?`,
-    body: 'The record keeps your name, the time and the exact commit.',
+    body: 'The record keeps your name, the time and the exact version of the code.',
     confirm: 'Approve',
     input: { label: 'Note for the record (optional)' },
   });

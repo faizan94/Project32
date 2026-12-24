@@ -55,9 +55,12 @@ export function mapRoutes(project: Project): Hono {
   app.get('/project', async (c) => c.json(await project.info()));
 
   app.get('/refs', async (c) => {
-    const info = await project.info();
-    if (!info.isGitRepo || !info.headSha)
-      return c.json({ branches: [], commits: [], defaultBase: '' });
+    return c.json(await git.refs());
+  });
+
+  app.post('/snapshots', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { note?: unknown };
+    await project.snapshot(typeof body.note === 'string' ? body.note.slice(0, 200) : '');
     return c.json(await git.refs());
   });
 

@@ -7,13 +7,14 @@ export const queryClient = new QueryClient({
 
 export const keys = {
   overlay: ['overlay'],
+  refs: ['refs'],
   reviews: ['reviews'],
   review: (id: string) => ['review', id],
   record: (id: string) => ['record', id],
 };
 
 export const useProject = () => useQuery({ queryKey: ['project'], queryFn: api.project });
-export const useRefs = () => useQuery({ queryKey: ['refs'], queryFn: api.refs });
+export const useRefs = () => useQuery({ queryKey: keys.refs, queryFn: api.refs });
 export const useModels = () =>
   useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 60_000 });
 export const useReviews = () => useQuery({ queryKey: keys.reviews, queryFn: api.reviews });

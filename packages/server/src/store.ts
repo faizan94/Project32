@@ -16,6 +16,9 @@ export interface Store {
   readReview(id: string): Promise<Review | null>;
   writeReview(review: Review): Promise<void>;
   deleteReview(id: string): Promise<void>;
+  /** Where the readable copy of a review is kept, relative to the project folder. */
+  recordPath(id: string): string;
+  writeRecord(id: string, markdown: string): Promise<void>;
   /** Saved AI answers, by a hash of what was asked. */
   cached<T>(kind: string, key: string): Promise<T | null>;
   cache(kind: string, key: string, value: unknown): Promise<void>;
@@ -75,10 +78,11 @@ export function createStore(root: string): Store {
   function writeText(path: string, text: string): Promise<void> {
     return file(path, async () => {
       await mkdir(dirname(path), { recursive: true });
-      // The cache is rebuilt on demand, so it stays out of git.
-      await writeFile(join(dir, '.gitignore'), 'cache/\n', { encoding: 'utf8', flag: 'wx' }).catch(
-        () => {},
-      );
+      // The cache is rebuilt on demand and history is only for folders without git.
+      await writeFile(join(dir, '.gitignore'), 'cache/\nhistory/\n', {
+        encoding: 'utf8',
+        flag: 'wx',
+      }).catch(() => {});
       const temp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
       await writeFile(temp, text, 'utf8');
       for (let attempt = 0; ; attempt += 1) {
@@ -104,6 +108,11 @@ export function createStore(root: string): Store {
   const reviewPath = (id: string): string => {
     if (!isSafeId(id)) throw new Error(`Bad review id: ${id}`);
     return join(dir, 'reviews', `${id}.json`);
+  };
+
+  const recordPath = (id: string): string => {
+    if (!isSafeId(id)) throw new Error(`Bad review id: ${id}`);
+    return `.p32/reviews/${id}.md`;
   };
 
   return {
@@ -132,7 +141,13 @@ export function createStore(root: string): Store {
       return data === null ? null : ReviewSchema.parse(data);
     },
     writeReview: (review) => writeJson(reviewPath(review.id), review),
-    deleteReview: (id) => file(reviewPath(id), () => rm(reviewPath(id), { force: true })),
+    deleteReview: (id) =>
+      file(reviewPath(id), async () => {
+        await rm(reviewPath(id), { force: true });
+        await rm(reviewPath(id).replace(/\.json$/, '.md'), { force: true });
+      }),
+    recordPath,
+    writeRecord: (id, markdown) => writeText(join(root, recordPath(id)), markdown),
 
     async cached<T>(kind: string, key: string) {
       return (await readJson(join(dir, 'cache', kind, `${key}.json`)).catch(

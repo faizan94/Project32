@@ -1,10 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { WORKTREE, type FileChange } from '@p32/core';
+import { EMPTY, WORKTREE, type FileChange } from '@p32/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createGit } from './index.ts';
+import { createFolderHistory, createGit } from './index.ts';
 
 const temps: string[] = [];
 afterEach(() => {
@@ -372,5 +380,66 @@ describe('patch', () => {
     repo.write('a.txt', 'three\n');
     expect(await repo.git.patch(base, WORKTREE, ['a.txt'])).toContain('+three');
     expect(await repo.git.patch(base, head, [])).toBe('');
+  });
+});
+
+describe('from nothing', () => {
+  it('counts every file as new, for a commit and for the files on disk', async () => {
+    const repo = makeRepo();
+    repo.write('a.ts', lines('a', 3));
+    repo.write('src/b.ts', lines('b', 2));
+    repo.commit();
+    repo.write('c.ts', lines('c', 1));
+
+    expect(await repo.git.changes(EMPTY, 'main')).toEqual([
+      change('a.ts', 'added', 3),
+      change('src/b.ts', 'added', 2),
+    ]);
+    expect((await repo.git.changes(EMPTY, WORKTREE)).map((file) => file.path)).toEqual([
+      'a.ts',
+      'c.ts',
+      'src/b.ts',
+    ]);
+    expect(await repo.git.mergeBase(EMPTY, 'main')).toBe(await repo.git.resolve(EMPTY));
+    expect(await repo.git.source(EMPTY).list()).toEqual([]);
+    expect(await repo.git.patch(EMPTY, 'main', ['a.ts'])).toContain('+a 0');
+  });
+});
+
+describe('a folder without git', () => {
+  it('keeps snapshots in its own place and reads changes since the last one', async () => {
+    const root = tempDir();
+    const write = (path: string, content: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    };
+    write('notes.md', 'one\n');
+    write('node_modules/lib/index.js', 'x\n');
+    const history = join(root, '.p32', 'history');
+    const git = await createFolderHistory(root, history);
+
+    // Before the first snapshot everything is new. The tool's own folder is never part of it.
+    expect((await git.changes('HEAD', WORKTREE)).map((file) => file.path)).toEqual(['notes.md']);
+
+    const first = await git.snapshot('', 'Tester');
+    expect(await git.changes('HEAD', WORKTREE)).toEqual([]);
+
+    write('notes.md', 'one\ntwo\n');
+    write('src/app.ts', 'export {};\n');
+    expect(await git.changes(first, WORKTREE)).toEqual([
+      change('notes.md', 'modified', 1),
+      change('src/app.ts', 'added', 1),
+    ]);
+    expect(await git.fileAt(first, 'notes.md')).toBe('one\n');
+
+    const refs = await git.refs();
+    expect(refs.commits.map((commit) => commit.subject)).toEqual(['Snapshot', 'Empty folder']);
+    expect(refs.defaultBase).toBe('snapshots');
+    // The folder itself did not become a repo.
+    expect(existsSync(join(root, '.git'))).toBe(false);
+
+    // Opening it again finds the same history.
+    const again = await createFolderHistory(root, history);
+    expect(await again.resolve('HEAD')).toBe(first);
   });
 });

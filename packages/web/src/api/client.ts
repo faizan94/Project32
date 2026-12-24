@@ -1,6 +1,9 @@
 import type {
   ApiError,
   ApprovalRequest,
+  BriefRequest,
+  CallReply,
+  CallRequest,
   ChatRequest,
   DriftRequest,
   DriftResult,
@@ -85,6 +88,7 @@ const review = (id: string): string => `/reviews/${encodeURIComponent(id)}`;
 export const api = {
   project: () => get<ProjectInfo>('/project'),
   refs: () => get<RefList>('/refs'),
+  saveSnapshot: (note: string) => write<RefList>('POST', '/snapshots', { note }),
   map: (ref?: string) => get<MapDoc>('/map', { ref }),
   file: (path: string, ref?: string) => get<FileContent>('/file', { path, ref }),
   diff: (base: string, head: string) => get<MapDiff>('/diff', { base, head }),
@@ -118,6 +122,10 @@ export const api = {
     write<DriftResult>('POST', '/ai/drift', body, signal),
   make: (body: MakeRequest, signal: AbortSignal) =>
     write<MakeResult>('POST', '/ai/make', body, signal),
+  brief: (body: BriefRequest, signal: AbortSignal) =>
+    write<ExplainResult>('POST', '/ai/brief', body, signal),
+  call: (body: CallRequest, signal: AbortSignal) =>
+    write<CallReply>('POST', '/ai/call', body, signal),
   async *chat(body: ChatRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
     const response = await send(url('/ai/chat'), withBody('POST', body, signal));
     if (response.body) yield* readEvents(response.body);

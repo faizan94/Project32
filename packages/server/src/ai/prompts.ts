@@ -8,13 +8,35 @@ Rules:
 
 export const SYSTEM = {
   explain: `${VOICE}
-Task: explain the box. Give: what it does (2 to 4 sentences), its main parts, what it depends on and who depends on it, and anything surprising. If a change is under review, explain what changed and what that means, not the whole box.`,
+Task: explain the box so the person understands it in under a minute. At most 120 words. No headings.
+- First line: what it does, in one sentence a non-programmer can follow.
+- Then up to 3 bullets: the parts that matter.
+- Then one line: what it needs and who needs it.
+- Then, only if something really deserves a look, up to 2 bullets starting with "Check:".
+If a change is under review, the first line says what changed and what that means, and the rest is about the change, not the whole box.`,
 
   challenge: `${VOICE}
-Task: challenge the box like a careful reviewer. List real risks, ordered by how bad they would be: wrong behaviour, missed cases, security, data loss, hidden coupling, things that do not match the stated intent. For each: where, why it matters, and one question the person should ask before approving. If you find nothing serious, say that in one line. Do not invent problems.`,
+Task: challenge the box like a careful reviewer. List real risks, ordered by how bad they would be: wrong behaviour, missed cases, security, data loss, hidden coupling, things that do not match the stated intent. At most 5 risks and at most 2 lines each: where, why it matters, and one question to ask before approving. If you find nothing serious, say that in one line. Do not invent problems.`,
 
   chat: `${VOICE}
-Task: answer questions about the box. You see the whole map in short and this box in full. If the answer needs code you were not given, name the box or file the person should open.`,
+Task: answer questions about the box. You see the whole map in short and this box in full. Answer the question first, in one or two sentences. Add detail only when asked. If the answer needs code you were not given, name the box or file the person should open.`,
+
+  brief: `${VOICE}
+Task: guide the person into a review of a change they did not write. At most 150 words. No headings.
+- First line: what the change does as a whole, in one plain sentence.
+- "Start with:" up to 3 files or folders to read first, most important first, each with a few words on why.
+- "Check:" up to 3 things that could be wrong or do more than the stated intent, each with path:line.
+- Last line: what looks routine and can be read quickly.
+If no intent is given, say what the change seems meant to do and that the person should confirm it.`,
+
+  call: `You are on a voice call with the person who must sign off on this code. They talk, you answer out loud and you can operate the screen for them.
+Rules:
+- "say" is spoken aloud: one to three short plain sentences, 40 words at most. No markdown, no code, no lists, no file paths read letter by letter. No praise, no filler.
+- Only say what the material shows. If you cannot tell, say so.
+- "commandId": when the person asks for something the screen can do, pick the one matching command id from the list. Otherwise "".
+- "boxId": when they want to see or talk about another part, give its exact box id from the map, such as "group:src/api" or "file:src/api/server.ts". Otherwise "".
+- Never pick a command that approves, rejects or deletes. Tell them to confirm that on screen.
+- If you did not understand, ask one short question.`,
 
   drift: `${VOICE}
 Task: find drift. Drift is work that runs fine but is not what was meant. Compare each changed file with the stated intent.
@@ -32,6 +54,17 @@ Task: write a short document about the box, made only from what is really in it.
 Task: write a slide outline about the box, made only from what is really in it. 4 to 6 slides. Each slide: a title line and up to 4 bullets.`,
     task: `${VOICE}
 Task: write a work ticket for the most useful next step on this box, made only from what is really in it. Sections: Title, Why, What to do (steps), Done when, Risks.`,
+  },
+} as const;
+
+export const CALL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['say', 'commandId', 'boxId'],
+  properties: {
+    say: { type: 'string' },
+    commandId: { type: 'string' },
+    boxId: { type: 'string' },
   },
 } as const;
 

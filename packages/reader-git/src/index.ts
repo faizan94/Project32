@@ -1,9 +1,11 @@
-import { WORKTREE, type FileChange, type RefList } from '@p32/core';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { EMPTY, WORKTREE, type FileChange, type RefList } from '@p32/core';
 import { diffCommits, diffWorktree } from './diff.ts';
 import { entryAt, hashDisk, hashDiskMany, readDisk } from './files.ts';
 import { lsTree } from './tree.ts';
 import { currentBranch, defaultBase, findCommit, listRefs } from './refs.ts';
-import { fields, git, gitMaybe } from './run.ts';
+import { fields, git, gitMaybe, keepHistoryIn } from './run.ts';
 import { commitSource, type GitFileSource } from './source.ts';
 
 export type { GitFileSource };
@@ -26,17 +28,56 @@ export interface Git {
   /** Unified diff text for the given files. Files that are new and untracked on disk are not in it. */
   patch(base: string, head: string, paths: string[]): Promise<string>;
   fetchPullRequest(number: number): Promise<{ base: string; head: string }>;
+  /** Commits every file as it is now. Only for a folder history made by createFolderHistory. */
+  snapshot(note: string, by: string): Promise<string>;
+}
+
+/** Left out of a plain folder's snapshots. The folder's own .gitignore files count too. */
+const NOT_SNAPSHOT = ['.p32/', 'node_modules/', '.venv/', '__pycache__/'];
+
+/**
+ * Git for a folder that is not a repo. Its history is kept in `dir`, away from the
+ * folder's own files, so the folder never becomes a repo. Each snapshot is one commit.
+ */
+export async function createFolderHistory(root: string, dir: string): Promise<Git> {
+  keepHistoryIn(root, dir);
+  if (!(await findCommit(root, 'HEAD').catch(() => null))) {
+    await mkdir(dir, { recursive: true });
+    await git(root, ['init', '--quiet', '--initial-branch=snapshots']);
+    // Files are stored exactly as they are on disk.
+    await git(root, ['config', 'core.autocrlf', 'false']);
+    await mkdir(join(dir, 'info'), { recursive: true });
+    await writeFile(join(dir, 'info', 'exclude'), `${NOT_SNAPSHOT.join('\n')}\n`, 'utf8');
+    await commit(root, 'Empty folder', 'p32');
+  }
+  return createGit(root);
+}
+
+function commit(root: string, note: string, by: string): Promise<string> {
+  const who = ['-c', `user.name=${by || 'p32'}`, '-c', 'user.email=p32@localhost'];
+  const flags = ['--allow-empty', '--no-verify', '--no-gpg-sign', '--quiet'];
+  return git(root, [...who, 'commit', ...flags, '-m', note]);
 }
 
 /** Git for one project folder. All paths are relative to it, with forward slashes. */
 export function createGit(root: string): Git {
+  let nothing: Promise<string> | undefined;
+  /** The id git gives to a tree with no files. Git knows it without it being stored. */
+  const emptyTree = (): Promise<string> =>
+    (nothing ??= git(root, ['hash-object', '-t', 'tree', '--stdin'], { input: '' }).then((out) =>
+      out.trim(),
+    ));
+
   async function resolve(ref: string): Promise<string> {
+    if (ref === EMPTY || ref === (await emptyTree())) return emptyTree();
     const sha = await findCommit(root, ref);
     if (!sha) throw new Error(`Unknown ref: ${ref}`);
     return sha;
   }
 
   async function mergeBase(a: string, b: string): Promise<string> {
+    // Nothing is the start of everything.
+    if ((await resolve(a)) === (await emptyTree())) return emptyTree();
     const output = await gitMaybe(root, ['merge-base', await resolve(a), await resolve(b)]);
     if (!output) throw new Error(`No common history between ${a} and ${b}`);
     return output.trim();
@@ -123,6 +164,12 @@ export function createGit(root: string): Git {
       const range =
         head === WORKTREE ? [await resolve(base)] : [await resolve(base), await resolve(head)];
       return git(root, ['diff', '-M', '--no-color', '--no-ext-diff', ...range, '--', ...paths]);
+    },
+
+    async snapshot(note, by) {
+      await git(root, ['add', '--all', '--', '.']);
+      await commit(root, note.trim() || 'Snapshot', by);
+      return resolve('HEAD');
     },
 
     async fetchPullRequest(number) {

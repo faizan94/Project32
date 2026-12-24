@@ -20,7 +20,7 @@ export interface Tool {
   Panel: ComponentType<ToolProps>;
 }
 
-/** Something the person can run from the command palette. */
+/** Something the person can run from the command palette or by voice. */
 export interface Action {
   id: string;
   title: string;
@@ -31,7 +31,14 @@ export interface Action {
   icon?: LucideIcon;
   /** Short text on the right, such as a key. */
   hint?: string;
-  run: () => void;
+  /** Other ways to say it on a call. One that ends in '...' passes on what is said after it. */
+  phrases?: string[];
+  /** Set when it goes to a box. */
+  boxId?: string;
+  /** Asked before it runs when the AI picked it, for steps that count or cost money. */
+  askFirst?: string;
+  /** May give the text to say on a call. Without it the title is said. */
+  run: (said?: string) => string | void;
 }
 
 /** A small sign on a box in the map. */
@@ -60,6 +67,8 @@ export interface SlotProps {
   main: object;
   /** On top of the map. Drawn when the map is loaded. */
   canvas: object;
+  /** Below the name of the selected box or line. */
+  'inspector-actions': ToolProps;
   /** Below the open inspector tab. */
   'inspector-footer': ToolProps;
   /** Next to the name of a changed file. */
@@ -80,7 +89,7 @@ export interface Feature {
   id: string;
   tools?: Tool[];
   parts?: Part[];
-  /** A hook. Runs while the command palette is open. */
+  /** A hook. Runs while the command palette is open or a call is on. */
   useActions?: () => Action[];
   /** A hook. Gets the boxes on screen. */
   useMarks?: (boxes: Box[]) => Marks;

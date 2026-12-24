@@ -1,10 +1,10 @@
 import { Lightbulb, ShieldQuestion } from 'lucide-react';
 import type { Action, Feature } from '../../plugins/types.ts';
 import { useAi } from '../../api/ai.ts';
-import { go } from '../../state/place.ts';
 import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
+import { ExplainButtons } from './ExplainButtons.tsx';
 import { ExplainTool } from './ExplainTool.tsx';
-import { type Mode, runExplain, setMode } from './explain.ts';
+import { type Mode, openExplain } from './explain.ts';
 
 function useExplainActions(): Action[] {
   const target = useTarget();
@@ -12,11 +12,7 @@ function useExplainActions(): Action[] {
   const { ready, model } = useAi();
   if (target?.kind !== 'box') return [];
   const { box } = target;
-  const start = (mode: Mode) => () => {
-    setMode(mode);
-    go({ tool: 'explain' });
-    if (ready) runExplain({ boxId: box.id, mode, reviewId, model });
-  };
+  const start = (mode: Mode) => () => openExplain({ boxId: box.id, mode, reviewId, model }, ready);
   const group = 'Selected box';
   return [
     {
@@ -25,6 +21,7 @@ function useExplainActions(): Action[] {
       group,
       keywords: 'ai what does it do',
       icon: Lightbulb,
+      phrases: ['explain this', 'explain this box', 'explain', 'what does this do'],
       run: start('explain'),
     },
     {
@@ -33,6 +30,7 @@ function useExplainActions(): Action[] {
       group,
       keywords: 'ai risks questions',
       icon: ShieldQuestion,
+      phrases: ['challenge this', 'challenge', 'what are the risks'],
       run: start('challenge'),
     },
   ];
@@ -50,5 +48,6 @@ export const explain: Feature = {
       Panel: ExplainTool,
     },
   ],
+  parts: [{ id: 'explain-buttons', slot: 'inspector-actions', Component: ExplainButtons }],
   useActions: useExplainActions,
 };

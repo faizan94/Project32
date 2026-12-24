@@ -13,7 +13,7 @@ import {
 } from '@p32/core';
 import { createApp } from './app.ts';
 import { createProject, withoutOwnFiles } from './project.ts';
-import { batches } from './routes/ai.ts';
+import { batches, findBox } from './routes/ai.ts';
 
 let root = '';
 let app: ReturnType<typeof createApp>;
@@ -46,7 +46,7 @@ async function call<T>(
 // Reads reuse git lookups for a moment. Verdicts and approvals never do.
 const settle = () => new Promise((done) => setTimeout(done, 800));
 
-beforeAll(() => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'p32 server test-'));
   run('init', '-q', '-b', 'main');
   run('config', 'user.name', 'Tester');
@@ -68,7 +68,7 @@ beforeAll(() => {
   write('src/pay/pay.ts', 'export const pay = () => 2;\n');
   rmSync(join(root, 'src/old/gone.ts'));
   commit('feature');
-  app = createApp(createProject(root), join(root, 'no-ui'));
+  app = createApp(await createProject(root), join(root, 'no-ui'));
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
@@ -309,5 +309,18 @@ describe('batches', () => {
     });
     const groups = batches([file('a', 900), file('b', 900), file('c', 5000), file('d', 1)], 1500);
     expect(groups.map((g) => g.map((f) => f.path))).toEqual([['a'], ['b'], ['c'], ['d']]);
+  });
+});
+
+describe('findBox', () => {
+  it('finds a box by id, path or title, and gives nothing for a guess', async () => {
+    const { data: map } = await call<MapDoc>('GET', '/map');
+    const id = fileId('src/db/query.ts');
+    expect(findBox(map, id)).toBe(id);
+    expect(findBox(map, 'src/db/query.ts')).toBe(id);
+    expect(findBox(map, 'Query.ts')).toBe(id);
+    expect(findBox(map, 'db/query.ts')).toBe(id);
+    expect(findBox(map, 'billing')).toBe('');
+    expect(findBox(map, undefined)).toBe('');
   });
 });

@@ -3,6 +3,7 @@
  *
  * GET    /project                      -> ProjectInfo
  * GET    /refs                         -> RefList
+ * POST   /snapshots          { note? }  -> RefList (plain folders only)
  * GET    /map?ref=                     -> MapDoc (read map, no overlay)
  * GET    /file?path=&ref=              -> FileContent
  * GET    /diff?base=&head=             -> MapDiff
@@ -27,6 +28,8 @@
  * POST   /ai/chat            ChatRequest -> text/event-stream of StreamEvent
  * POST   /ai/drift           DriftRequest -> DriftResult
  * POST   /ai/make            MakeRequest -> MakeResult
+ * POST   /ai/brief           BriefRequest -> ExplainResult
+ * POST   /ai/call            CallRequest -> CallReply
  *
  * Errors are JSON: ApiError, with a 4xx or 5xx status.
  */
@@ -40,7 +43,8 @@ export interface ApiError {
 export interface ProjectInfo {
   name: string;
   root: string;
-  isGitRepo: boolean;
+  /** True when the folder is not a git repo. The tool then keeps its own snapshots in .p32. */
+  plainFolder: boolean;
   /** Current branch, or '' when not on one. */
   branch: string;
   headSha: string;
@@ -92,12 +96,14 @@ export interface ReviewState {
   fingerprints: Record<string, string>;
   /** True when the review is closed and the code has changed since. */
   movedOn: boolean;
+  /** The readable copy of this review, kept up to date. Relative to the project folder. */
+  recordPath: string;
 }
 
 export interface NewReview {
   title: string;
   intent: string;
-  /** Branch, tag or commit. */
+  /** Branch, tag or commit. EMPTY reviews everything in head, not a comparison. */
   base: string;
   /** Branch, tag, commit, or 'WORKTREE' for files on disk. */
   head: string;
@@ -215,4 +221,34 @@ export interface MakeResult {
   /** Repo relative path where it was saved. */
   savedTo: string;
   model: string;
+}
+
+/** A short guide to a whole review: what changed, where to start, what to check. */
+export interface BriefRequest {
+  reviewId: string;
+  model?: string;
+  fresh?: boolean;
+}
+
+/** One spoken turn in call mode. */
+export interface CallRequest {
+  /** What the person said. */
+  text: string;
+  /** Earlier turns of this call, oldest first. */
+  history: { role: 'user' | 'assistant'; text: string }[];
+  /** The box that is open, if any. */
+  boxId?: string;
+  reviewId?: string;
+  /** What the UI can do right now. The answer may pick one. */
+  commands: { id: string; title: string }[];
+  model?: string;
+}
+
+export interface CallReply {
+  /** Said out loud. One to three plain sentences. */
+  say: string;
+  /** A command from the request to run, or ''. */
+  commandId: string;
+  /** A box to open, or ''. */
+  boxId: string;
 }

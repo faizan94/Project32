@@ -6,16 +6,24 @@ export const BUSINESS_VIEW = 'business';
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 
-export const moveBox = (overlay: Overlay, viewId: string, boxId: string, at: Point): Overlay => ({
-  ...overlay,
-  positions: {
-    ...overlay.positions,
-    [viewId]: {
-      ...overlay.positions[viewId],
-      [boxId]: { x: Math.round(at.x), y: Math.round(at.y) },
+/** Saves where boxes are. Boxes that are not on screen now keep their old place. */
+export const savePositions = (
+  overlay: Overlay,
+  viewId: string,
+  positions: Record<string, Point>,
+): Overlay => {
+  const rounded = Object.entries(positions).map(([id, { x, y }]): [string, Point] => [
+    id,
+    { x: Math.round(x), y: Math.round(y) },
+  ]);
+  return {
+    ...overlay,
+    positions: {
+      ...overlay.positions,
+      [viewId]: { ...overlay.positions[viewId], ...Object.fromEntries(rounded) },
     },
-  },
-});
+  };
+};
 
 export const resetPositions = (overlay: Overlay, viewId: string): Overlay => ({
   ...overlay,

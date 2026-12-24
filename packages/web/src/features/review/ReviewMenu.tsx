@@ -5,13 +5,15 @@ import { keys, queryClient, useReviews } from '../../api/queries.ts';
 import { ask } from '../../design/ask.tsx';
 import { Badge } from '../../design/Badge.tsx';
 import { Button, IconButton } from '../../design/Button.tsx';
+import { dateTime } from '../../design/format.ts';
 import { Popover } from '../../design/Popover.tsx';
 import { Failed, Loading } from '../../design/States.tsx';
 import { toast } from '../../design/toast.tsx';
 import type { Tone } from '../../design/tone.ts';
 import { openReview, usePlace } from '../../state/place.ts';
-import { refName } from './review.ts';
+import { reviewScope } from './review.ts';
 import { openDialog } from './ui.ts';
+import { useRefContext } from './useRefContext.ts';
 
 const stateTone: Record<ReviewSummary['state'], Tone> = {
   open: 'neutral',
@@ -30,9 +32,7 @@ export function ReviewMenu() {
         trigger={({ open, toggle }) => (
           <Button variant={reviewId ? 'ghost' : 'soft'} aria-expanded={open} onClick={toggle}>
             <GitPullRequestArrow size={14} aria-hidden />
-            <span className="max-w-40 truncate">
-              {reviewId ? (current?.title ?? 'Review') : 'Review changes'}
-            </span>
+            <span className="max-w-40 truncate">{current?.title ?? 'Review'}</span>
             <ChevronDown size={13} aria-hidden />
           </Button>
         )}
@@ -58,6 +58,8 @@ export function ReviewMenu() {
 function ReviewList({ onStart, onOpen }: { onStart: () => void; onOpen: (id: string) => void }) {
   const { data, error, refetch } = useReviews();
   const reviewId = usePlace((place) => place.reviewId);
+  const context = useRefContext();
+  const scopeOf = ({ base, head }: ReviewSummary) => reviewScope(base, head, context);
   return (
     <div className="space-y-1">
       <Button icon={Plus} variant="primary" className="w-full" onClick={onStart}>
@@ -79,7 +81,8 @@ function ReviewList({ onStart, onOpen }: { onStart: () => void; onOpen: (id: str
           >
             <span className="block truncate">{review.title}</span>
             <span className="block truncate text-xs text-faint">
-              {refName(review.base)} to {refName(review.head)}
+              {dateTime(review.createdAt)}
+              {review.title !== scopeOf(review) && `, ${scopeOf(review)}`}
             </span>
           </button>
           <Badge tone={stateTone[review.state]}>{review.state}</Badge>

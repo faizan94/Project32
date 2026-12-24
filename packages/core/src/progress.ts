@@ -1,4 +1,4 @@
-import { WORKTREE, type FileChange, type RefInfo } from './change.ts';
+import { EMPTY, WORKTREE, type FileChange, type RefInfo } from './change.ts';
 import type { Review, ReviewProgress } from './review.ts';
 
 /**
@@ -59,7 +59,11 @@ export function reviewState(review: Review): 'open' | 'approved' | 'rejected' {
 const short = (sha: string): string => sha.replace(/^[0-9a-f]{40}/, (full) => full.slice(0, 10));
 
 const point = (ref: RefInfo): string =>
-  ref.sha === WORKTREE ? 'files on disk, not committed' : `${ref.ref} (${short(ref.sha)})`;
+  ref.sha === WORKTREE
+    ? 'the files on disk'
+    : ref.ref === ref.sha
+      ? short(ref.sha)
+      : `${ref.ref} (${short(ref.sha)})`;
 
 /** The approval record as a document the person can keep or share. */
 export function reviewRecord(
@@ -70,7 +74,11 @@ export function reviewRecord(
   const out: string[] = [];
   out.push(`# Review record: ${review.title}`, '');
   out.push(`- State: ${reviewState(review)}`);
-  out.push(`- Compared: ${point(review.base)} to ${point(review.head)}`);
+  out.push(
+    review.base.ref === EMPTY
+      ? `- Reviewed: everything in ${point(review.head)}`
+      : `- Compared: ${point(review.base)} to ${point(review.head)}`,
+  );
   out.push(`- Started by ${review.author || 'unknown'} on ${review.createdAt}`);
   if (review.approval) {
     const a = review.approval;
