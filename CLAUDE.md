@@ -67,7 +67,7 @@ A map of boxes and lines for reviewing and approving AI work. First job: code re
 30. When a plan item is built, remove it from `plans/` and describe the result in `docs/` in the same change.
 31. Both are short. One fact lives in one place. Link to it, never copy it.
 32. No doc that repeats what the code or git history already says.
-33. A decision gets one line in `DECISIONS.md`: date, choice, reason. Create the file with the first decision.
+33. A decision gets one line in `DECISIONS.md`: date, choice, reason. The file stays on this computer and is not in git.
 34. If a doc and the code disagree, fix or delete the doc in the same change.
 
 ## Skills

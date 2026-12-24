@@ -50,7 +50,7 @@ claude auth login
 - Your notes, reviews and box positions live in `.p32` inside the project. Git ignores them unless you choose to share them.
 - When you use an AI feature, the code it needs is sent to Claude through Claude Code. Nothing else leaves your machine.
 
-More detail: [docs/overview.md](docs/overview.md). Why things are the way they are: [DECISIONS.md](DECISIONS.md).
+More detail: [docs/overview.md](docs/overview.md).
 
 ## Limits today
 
@@ -68,13 +68,13 @@ pnpm check    # types, lint and tests
 
 The code is a pnpm workspace:
 
-| Folder | What it is |
-| --- | --- |
-| `packages/core` | The map, the review model and the plug-in contracts. No I/O. |
-| `packages/reader-code` | Reads code into boxes and lines. |
-| `packages/reader-git` | Reads git changes and plain folders. |
-| `packages/worker-claude` | Runs the AI through Claude Code. |
-| `packages/server` | The local API and the `p32` command. |
-| `packages/web` | The UI. One folder per feature. |
+| Folder                   | What it is                                                   |
+| ------------------------ | ------------------------------------------------------------ |
+| `packages/core`          | The map, the review model and the plug-in contracts. No I/O. |
+| `packages/reader-code`   | Reads code into boxes and lines.                             |
+| `packages/reader-git`    | Reads git changes and plain folders.                         |
+| `packages/worker-claude` | Runs the AI through Claude Code.                             |
+| `packages/server`        | The local API and the `p32` command.                         |
+| `packages/web`           | The UI. One folder per feature.                              |
 
 Rules for working on it are in [CLAUDE.md](CLAUDE.md).
