@@ -6,6 +6,7 @@ interface PopoverProps {
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: 'left' | 'right';
+  side?: 'top' | 'bottom';
   /** Give both to open it from somewhere else too. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -15,6 +16,7 @@ export function Popover({
   trigger,
   children,
   align = 'left',
+  side = 'bottom',
   open: given,
   onOpenChange,
 }: PopoverProps) {
@@ -49,7 +51,8 @@ export function Popover({
       {open && (
         <div
           className={clsx(
-            'appear absolute top-full z-40 mt-2 max-h-[70vh] w-80 overflow-auto rounded-panel border border-edge bg-surface p-1.5 shadow-float',
+            'appear absolute z-40 max-h-[70vh] w-80 overflow-auto rounded-panel border border-edge bg-surface p-1.5 shadow-float',
+            side === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2',
             align === 'left' ? 'left-0' : 'right-0',
           )}
         >

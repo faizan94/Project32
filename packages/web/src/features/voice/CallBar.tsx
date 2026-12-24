@@ -11,8 +11,10 @@ import { Segmented } from '../../design/Segmented.tsx';
 import { useCoveredWidth } from '../../state/narrow.ts';
 import { useSettings } from '../../state/settings.ts';
 import { MAX_TEXT, type Phase } from './call.ts';
-import { canDictate, useOnDevice } from './recognition.ts';
+import { browserEars, canDictate, useOnDevice } from './recognition.ts';
+import { browserVoice } from './speech.ts';
 import { hangUp, setOpenMic, talkTo, useCall } from './store.ts';
+import { VoiceChoice } from './VoiceChoice.tsx';
 
 /** The bar on the map. Gives way to the one in a dialog when a dialog is open. */
 export function MapCallBar() {
@@ -97,6 +99,7 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
           <TypeIt inDialog={inDialog} onSend={(text) => call?.hear(text)} />
         </div>
         <MicChoice />
+        {browserEars && browserVoice && !noMic && <VoiceChoice />}
       </section>
     </div>
   );

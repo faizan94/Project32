@@ -1,5 +1,5 @@
 import { PRODUCT } from '@p32/core';
-import { AudioLines, Mic, X } from 'lucide-react';
+import { AudioLines, Mic, Volume2, X } from 'lucide-react';
 import { useSettings } from '../../state/settings.ts';
 import type { Action, Feature } from '../../plugins/types.ts';
 import './call.css';
@@ -8,19 +8,38 @@ import { CallButton } from './CallButton.tsx';
 import { CallSession } from './CallSession.tsx';
 import { MicButton } from './MicButton.tsx';
 import { nameAsOneWord } from './match.ts';
-import { canDictate } from './recognition.ts';
-import { hangUp, setOpenMic, startCall, talkTo, useCall } from './store.ts';
+import { browserEars, canDictate } from './recognition.ts';
+import { browserVoice } from './speech.ts';
+import { hangUp, setChoosingVoice, setOpenMic, startCall, talkTo, useCall } from './store.ts';
 
 const group = 'App';
 
 function useCallActions(): Action[] {
   const on = useCall((store) => store.on);
   const openMic = useSettings((settings) => settings.openMic);
+  // The list is in the bar of a talk, because a talk can also play the voice.
+  const chooseVoice: Action = {
+    id: 'choose-voice',
+    title: 'Choose voice',
+    group,
+    keywords: 'sound speed slower faster robotic natural speak talk',
+    icon: Volume2,
+    phrases: ['change the voice', 'change your voice'],
+    run: () => {
+      if (!on) startCall();
+      setChoosingVoice(true);
+    },
+  };
+  const voiceActions = browserEars && browserVoice ? [chooseVoice] : [];
   if (!on) {
     const keywords = `hey hello start talking voice speak ai call ${nameAsOneWord}`;
-    return [{ id: 'call', title: talkTo, group, keywords, icon: AudioLines, run: startCall }];
+    return [
+      { id: 'call', title: talkTo, group, keywords, icon: AudioLines, run: startCall },
+      ...voiceActions,
+    ];
   }
   const actions: Action[] = [
+    ...voiceActions,
     {
       id: 'hang-up',
       title: 'End the talk',

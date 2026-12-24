@@ -86,6 +86,7 @@ All AI calls go through the `Worker` contract. Each request gets the whole map i
 - When the base branch moved, the panel says so above the decision, with a button to compare with the new state. What the tool knows is missing from a review is listed there too.
 - Start review: branches are listed by where they are, with the current one marked, and a filter when there are many. It says when they were last updated and gets new ones only when asked. Two sides that are the same commit cannot be compared. A note about a pull request is shown before the review starts.
 - Talk: talk to the product instead of clicking. The code folder is still named `voice`. Hold Space or the button to talk, or keep the microphone open. While a talk is on, Space does not press buttons, Enter does. Simple commands ("open billing", "next file") run on the spot, anything else goes to the AI. Its words are shown and spoken sentence by sentence as they come, then it acts. Talking, typing or Stop ends the voice and the request. The bar says where the sound goes: on this device when the browser has the language installed, otherwise to its speech service. Without a microphone the same bar takes typing. A question during a talk never takes the focus. Only a click or "yes, confirm" accepts it. Any other line cancels it and is then handled as usual.
+- The voice of a talk: the most natural one the browser has for the person's English, one on this device first when it is natural too. The person can pick another one and a speed. The bar says when the spoken text goes to Microsoft or Google. Paths, code names and ids are turned into words before they are spoken. The voice sits behind the `Voice` interface, so another engine can replace it.
 - When reading the code again fails, a bar says the page may be old. An edit that could not be saved stays and is tried again.
 - Text from the AI cannot load anything from other sites: images are not shown, and the server sends a content security policy.
 - Boxes never overlap. Dropping a box saves the place of every box in that view.
@@ -94,5 +95,5 @@ All AI calls go through the `Worker` contract. Each request gets the whole map i
 ## Not verified yet
 
 - A real GitHub pull request. Tested against a local remote only.
-- Speech in and out in a talk. The test browser has no microphone, so talks were tested by typing.
+- Speech in and out in a talk. The test browser has no microphone, so talks were tested by typing. Nobody has judged by ear which voice sounds best: the order comes from the names of the voices.
 - The UI in a normal browser window. It was tested in an embedded pane that draws slowly.

@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { storageKey } from './storageKey.ts';
 
 export type Theme = 'dark' | 'light';
+export type VoiceSpeed = 'slow' | 'normal' | 'fast';
 
 interface Settings {
   theme: Theme;
@@ -13,6 +14,9 @@ interface Settings {
   reviewPanelOpen: boolean | null;
   /** A talk listens all the time, not only while a button is held. */
   openMic: boolean;
+  /** The voice that speaks. null takes the best one there is. */
+  voice: { name: string; lang: string } | null;
+  voiceSpeed: VoiceSpeed;
   /** Long lines in a diff go on below instead of off the screen. */
   wrapLines: boolean;
   /** Opens the next file after a verdict. */
@@ -28,6 +32,8 @@ export const useSettings = create<Settings>()(
       inspectorWidth: 460,
       reviewPanelOpen: null,
       openMic: false,
+      voice: null,
+      voiceSpeed: 'normal',
       wrapLines: true,
       moveOn: true,
     }),

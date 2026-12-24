@@ -1,5 +1,5 @@
 import { PRODUCT } from '@p32/core';
-import { X } from 'lucide-react';
+import { AudioLines, type LucideIcon, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -15,13 +15,13 @@ export const useHint = create<{ closed: boolean }>()(
 /** Longer than a double click, so the page does not move between the two clicks. */
 const DELAY = 400;
 
-const steps = [
+const steps: { icon?: LucideIcon; what: string; does: string }[] = [
   { what: 'The project name', does: 'opens any folder on this computer' },
   { what: 'Click a box', does: 'opens it' },
   { what: 'The arrow', does: 'looks inside' },
   { what: 'Ctrl+K', does: 'reaches everything' },
   { what: 'Review', does: 'starts a review' },
-  { what: 'Talk', does: `lets you speak with ${PRODUCT.name}` },
+  { icon: AudioLines, what: 'Talk', does: `lets you speak with ${PRODUCT.name}` },
 ];
 
 /** The first steps in one row, until the person closes it. */
@@ -41,8 +41,9 @@ export function HintRow() {
       className="flex shrink-0 items-center justify-center gap-2 border-b border-edge bg-surface px-3 py-0.5"
     >
       <ul className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-soft">
-        {steps.map(({ what, does }) => (
+        {steps.map(({ icon: Icon, what, does }) => (
           <li key={what}>
+            {Icon && <Icon size={13} className="mr-1 inline text-ink" aria-hidden />}
             <span className="font-medium text-ink">{what}</span> {does}
           </li>
         ))}

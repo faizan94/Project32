@@ -12,6 +12,8 @@ interface CallStore {
   call: Call | null;
   /** The person types. Then the box to type in gets the focus back after a dialog. */
   typing: boolean;
+  /** The list of voices is open. */
+  choosingVoice: boolean;
 }
 
 export const useCall = create<CallStore>(() => ({
@@ -19,10 +21,13 @@ export const useCall = create<CallStore>(() => ({
   state: startState,
   call: null,
   typing: false,
+  choosingVoice: false,
 }));
 
 export const startCall = (): void =>
-  useCall.setState({ on: true, state: startState, typing: false });
+  useCall.setState({ on: true, state: startState, typing: false, choosingVoice: false });
+export const setChoosingVoice = (choosingVoice: boolean): void =>
+  useCall.setState({ choosingVoice });
 /** The choice is kept for the next call. */
 export function setOpenMic(openMic: boolean): void {
   useSettings.setState({ openMic });

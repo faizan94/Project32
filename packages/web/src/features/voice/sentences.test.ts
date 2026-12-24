@@ -40,3 +40,8 @@ it('keeps the number of a list with its text', () => {
 it('gives nothing for empty text', () => {
   expect(cut('', ' \n ')).toEqual([]);
 });
+
+it('never cuts inside a sentence', () => {
+  const text = 'It is new; it checks the role, then the price: both have tests.';
+  expect(cut(...text)).toEqual([text]);
+});
