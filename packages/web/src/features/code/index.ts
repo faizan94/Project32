@@ -6,7 +6,7 @@ import { CodeTool } from './CodeTool.tsx';
 
 function useCodeActions(): Action[] {
   const target = useTarget();
-  if (target?.kind !== 'box' || target.box.kind === 'goal' || target.path) return [];
+  if (target?.kind !== 'box') return [];
   return [
     {
       id: 'show-code',
@@ -27,7 +27,7 @@ export const code: Feature = {
       title: 'Code',
       icon: Braces,
       order: 20,
-      when: ({ target }) => target.kind === 'box' && target.box.kind !== 'goal' && !target.path,
+      when: ({ target }) => target.kind === 'box',
       Panel: CodeTool,
     },
   ],

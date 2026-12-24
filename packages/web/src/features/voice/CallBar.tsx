@@ -9,6 +9,7 @@ import { useTopDialog } from '../../design/Dialog.tsx';
 import { Input } from '../../design/Field.tsx';
 import { Segmented } from '../../design/Segmented.tsx';
 import { useCoveredWidth } from '../../state/narrow.ts';
+import { usePlace } from '../../state/place.ts';
 import { useSettings } from '../../state/settings.ts';
 import { MAX_TEXT, type Phase } from './call.ts';
 import { browserEars, canDictate, useOnDevice } from './recognition.ts';
@@ -77,6 +78,7 @@ const MOVING_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta']);
 
 function TalkPanel({ children }: { children?: ReactNode }) {
   const { live, heard, reply, problem, noMic } = useCall((store) => store.state);
+  const inReview = usePlace((place) => place.reviewId !== null);
   const said = live || heard;
   return (
     <section
@@ -85,7 +87,9 @@ function TalkPanel({ children }: { children?: ReactNode }) {
     >
       {!said && !reply && !problem && (
         <p className="text-soft">
-          Try &quot;open billing&quot;, &quot;what needs me?&quot; or &quot;what changed here?&quot;
+          {inReview
+            ? 'Try "next point", "show the code" or "what changed here?"'
+            : 'Try "open billing", "start a change" or "what does this do?"'}
         </p>
       )}
       {said && (

@@ -1,29 +1,12 @@
-import { type Box, lineId, type MapView, type ViewLine } from '@p32/core';
+import { lineId, type MapView, type ViewLine } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import type { FloorView } from './codeFloor.ts';
 import { layoutInput, lineWidth, rectOf, toEdges, toNodes } from './flow.ts';
+import { box, line } from '../../test/boxes.ts';
 
-const box = (id: string): Box => ({
-  id,
-  floor: 'architecture',
-  kind: 'group',
-  parentId: null,
-  title: id,
-  summary: '',
-  path: id,
-  fileCount: 1,
-  lineCount: 1,
-});
-const line = (from: string, to: string, kind: ViewLine['kind'] = 'import'): ViewLine => ({
-  id: lineId(from, to, kind),
-  from,
-  to,
-  kind,
-  weight: 1,
-});
 const view: MapView = {
   boxes: [box('a'), box('b'), box('c')],
-  lines: [line('a', 'b'), line('b', 'c', 'link')],
+  lines: [line('a', 'b'), line('b', 'c', { kind: 'link' })],
 };
 const auto = { a: { x: 0, y: 0 }, b: { x: 1, y: 1 } };
 
@@ -99,9 +82,9 @@ describe('flow', () => {
     expect(edges.map(({ id }) => id)).toEqual([lineId('a', 'b', 'import')]);
   });
   it('places the parts the same with a change and without it', () => {
-    const parts = view.boxes.map((part) => ({ ...part, kind: 'part' as const }));
+    const parts = ['a', 'b', 'c'].map((id) => box(id, null, { kind: 'part' }));
     const now = [line('a', 'b')];
-    const gone = { ...line('b', 'c'), change: 'removed' as const };
+    const gone = line('b', 'c', { change: 'removed' });
     const input = (lines: ViewLine[]) =>
       layoutInput({ boxes: parts, lines }, 'wide').lines.map(({ from, to }) => `${from}${to}`);
     expect(input([...now, gone])).toEqual(input(now));

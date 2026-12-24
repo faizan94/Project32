@@ -5,7 +5,6 @@ import type { Action, Feature } from '../../plugins/types.ts';
 import './call.css';
 import { TalkBar } from './CallBar.tsx';
 import { CallSession } from './CallSession.tsx';
-import { MicButton } from './MicButton.tsx';
 import { nameAsOneWord } from './match.ts';
 import { browserEars, canDictate } from './recognition.ts';
 import { browserVoice } from './speech.ts';
@@ -77,7 +76,6 @@ function useCallActions(): Action[] {
 export const voice: Feature = {
   id: 'voice',
   parts: [
-    { id: 'mic', slot: 'dictation', Component: MicButton },
     { id: 'talk-bar', slot: 'talk', Component: TalkBar },
     { id: 'call-session', slot: 'overlay', Component: CallSession },
   ],

@@ -165,7 +165,7 @@ function openCommands(
       keywords: 'reject',
       icon: CornerUpLeft,
       ...byHand,
-      run: () => void askSendBack(actions, review),
+      run: () => void askSendBack(actions, state),
     },
     ...(ai.ready
       ? [

@@ -22,10 +22,6 @@ it('works when the browser says it is offline', async () => {
   stop();
 });
 
-it('reads a file again when its version in the review is another one', () => {
-  expect(keys.file('a.ts', 'main', 'v1')).not.toEqual(keys.file('a.ts', 'main', 'v2'));
-});
-
 it('forgets everything about a deleted review and nothing else', () => {
   queryClient.setQueryData(keys.review('a'), 1);
   queryClient.setQueryData([...keys.reviewDiff('a'), 'stamp'], 1);

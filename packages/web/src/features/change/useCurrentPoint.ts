@@ -11,7 +11,7 @@ import { errorText } from '../../api/client.ts';
 import { useEvidence } from '../../api/queries.ts';
 import { toast } from '../../design/toast.tsx';
 import { go, usePlace } from '../../state/place.ts';
-import { nextOpen, orderedPoints, pickPoint, whyNoDecision } from './points.ts';
+import { nextOpen, orderedPoints, pickPoint, whyNoDecision, withDecision } from './points.ts';
 import { askNote } from './questions.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
@@ -52,7 +52,7 @@ export function useCurrentPoint(
     id,
     state && id !== null ? ownValue(state.evidence, id) : undefined,
   );
-  const shown = data?.point.id === id ? data : undefined;
+  const shown = data && point && data.point.id === id ? withDecision(data, point) : undefined;
   const blocked = (verdict: PointVerdict) =>
     state ? whyNoDecision(verdict, shown, state) : 'No change is open.';
 

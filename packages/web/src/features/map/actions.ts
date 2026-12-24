@@ -1,3 +1,4 @@
+import type { Floor } from '@p32/core';
 import {
   ArrowUp,
   FileCode2,
@@ -21,11 +22,15 @@ import { go, usePlace } from '../../state/place.ts';
 import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
 import { askText } from './askText.ts';
 import { resetPositions } from './edits.ts';
-import { floors } from './floors.ts';
 import { lineActions } from './lineActions.ts';
 import { requestFit, requestView } from './requests.ts';
 import { useViewOrNull } from './useView.ts';
 
+const floors: { value: Floor; label: string; title: string }[] = [
+  { value: 'business', label: 'Business', title: 'Show the parts of the product' },
+  { value: 'architecture', label: 'Architecture', title: 'Show the folders' },
+  { value: 'code', label: 'Code', title: 'Show the files' },
+];
 const icons = { goal: Shapes, part: Shapes, group: Folder, file: FileCode2 };
 
 export function useMapActions(): Action[] {
@@ -33,7 +38,8 @@ export function useMapActions(): Action[] {
   const place = usePlace();
   const target = useTarget();
   const open = useViewOrNull();
-  if (!workspace || !open) return [];
+  // A change has its own page, so there is no map to move on.
+  if (!workspace || !open || place.reviewId) return [];
   const { index, map, overlay } = workspace;
 
   const actions: Action[] = [

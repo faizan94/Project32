@@ -1,36 +1,9 @@
-import {
-  type Box,
-  fileId,
-  groupId,
-  indexMap,
-  lineId,
-  type MapDoc,
-  type Part,
-  ROOT_ID,
-  viewAt,
-} from '@p32/core';
+import { fileId, groupId, indexMap, type MapDoc, type Part, ROOT_ID, viewAt } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import { withParts } from '../../state/parts.ts';
-import { connectionsOf, outsideOf } from './connections.ts';
+import { connectionsOf, outsideOf, underlyingLines } from './connections.ts';
+import { box, line } from '../../test/boxes.ts';
 
-const box = (id: string, parentId: string | null): Box => ({
-  id,
-  parentId,
-  lineCount: 1,
-  floor: id.startsWith('file') ? 'code' : 'architecture',
-  kind: id.startsWith('file') ? 'file' : 'group',
-  title: id,
-  summary: '',
-  path: id.slice(id.indexOf(':') + 1),
-  fileCount: 1,
-});
-const line = (from: string, to: string) => ({
-  id: lineId(fileId(from), fileId(to)),
-  from: fileId(from),
-  to: fileId(to),
-  kind: 'import' as const,
-  weight: 1,
-});
 const map: MapDoc = {
   schema: 1,
   boxes: [
@@ -43,10 +16,10 @@ const map: MapDoc = {
     box(fileId('api/server.ts'), groupId('api')),
   ],
   lines: [
-    line('orders/create.ts', 'db/client.ts'),
-    line('orders/create.ts', 'db/users.ts'),
-    line('orders/refund.ts', 'orders/create.ts'),
-    line('api/server.ts', 'orders/create.ts'),
+    line(fileId('orders/create.ts'), fileId('db/client.ts')),
+    line(fileId('orders/create.ts'), fileId('db/users.ts')),
+    line(fileId('orders/refund.ts'), fileId('orders/create.ts')),
+    line(fileId('api/server.ts'), fileId('orders/create.ts')),
   ],
 };
 const index = indexMap(map);
@@ -59,7 +32,8 @@ const part = (id: string, covers: string[]): Part => ({
   by: 'ai',
 });
 const workspace = withParts(map, [part('part:sales', ['orders', 'api']), part('part:db', ['db'])]);
-const names = (list: { box: Box; count: number }[]) => list.map((one) => [one.box.path, one.count]);
+const names = (list: { box: { path: string }; count: number }[]) =>
+  list.map((one) => [one.box.path, one.count]);
 
 describe('connections', () => {
   it('lists the files a file uses and is used by, in any folder', () => {
@@ -85,6 +59,12 @@ describe('connections', () => {
     };
     expect(list('part:sales')).toEqual([[['part:db', 2]], []]);
     expect(list('part:db')).toEqual([[], [['part:sales', 2]]]);
+  });
+  it('finds the imports between two folders, in one direction', () => {
+    const between = (from: string, to: string) =>
+      underlyingLines(map, index, { kind: 'import', from: groupId(from), to: groupId(to) });
+    expect(between('orders', 'db')).toEqual(map.lines.slice(0, 2));
+    expect(between('db', 'orders')).toEqual([]);
   });
   it('counts the lines that leave the map', () => {
     const outside = outsideOf(map, index, viewAt(map, groupId('orders')));

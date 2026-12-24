@@ -1,12 +1,12 @@
 import { Command } from 'cmdk';
 import { useEffect, useState } from 'react';
 import { Dialog } from '../../design/Dialog.tsx';
-import { Slot, useAllActions } from '../../plugins/registry.tsx';
+import { useAllActions } from '../../plugins/registry.tsx';
 import type { Action } from '../../plugins/types.ts';
 import { searchActions } from './search.ts';
 import { setPalette, usePalette } from './store.ts';
 
-/** Every action in the app, by typing or speaking. Opens with Ctrl K or Cmd K. */
+/** Every action in the app, by typing. Opens with Ctrl K or Cmd K. */
 export function Palette() {
   const open = usePalette((state) => state.open);
   useEffect(() => {
@@ -33,16 +33,13 @@ function PaletteDialog() {
   return (
     <Dialog bare title="Search or run a command" onClose={() => setPalette(false)}>
       <Command shouldFilter={false} loop label="Commands" className="flex max-h-[60vh] flex-col">
-        <div className="flex items-center gap-2 border-b border-edge px-4">
-          <Command.Input
-            data-autofocus
-            value={text}
-            onValueChange={setText}
-            placeholder="Go to a box, or run a command"
-            className="h-12 flex-1 bg-transparent text-title outline-none placeholder:text-faint"
-          />
-          <Slot name="dictation" props={{ onText: setText }} />
-        </div>
+        <Command.Input
+          data-autofocus
+          value={text}
+          onValueChange={setText}
+          placeholder="Go to a box, or run a command"
+          className="h-12 shrink-0 border-b border-edge bg-transparent px-4 text-title outline-none placeholder:text-faint"
+        />
         <Command.List className="min-h-0 flex-1 overflow-auto p-1.5">
           <Command.Empty className="p-8 text-center text-faint">
             Nothing fits that text.

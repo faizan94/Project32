@@ -1,7 +1,6 @@
 import {
   applyOverlay,
   type Box,
-  type FileChange,
   type MapDiff,
   type MapDoc,
   type MapIndex,
@@ -15,7 +14,7 @@ import { errorText, ServerError } from '../api/client.ts';
 import { refreshAll, useMapDoc, useOverlay, useReview, useReviewDiff } from '../api/queries.ts';
 import { inReadingOrder } from './changes.ts';
 import { parseLineId } from './lines.ts';
-import { changedByBox, shownParts, withPartChanges, withParts } from './parts.ts';
+import { shownParts, withPartChanges, withParts } from './parts.ts';
 import { type Selection, usePlace } from './place.ts';
 
 /** Everything known about the version of the map on screen. */
@@ -34,14 +33,7 @@ export interface Workspace {
 export interface CurrentReview {
   state: ReviewState;
   diff: MapDiff;
-  /** Changed files by box id. */
-  changed: Map<string, FileChange[]>;
-  /** Differs when the code or the intent is different. An AI answer belongs to one version. */
-  version: string;
 }
-
-export const versionOf = ({ fingerprints, review }: ReviewState): string =>
-  JSON.stringify([fingerprints, review.intent]);
 
 export type WorkspaceState =
   | { status: 'loading' }
@@ -83,18 +75,13 @@ export function useLoadWorkspace(): WorkspaceState {
     const parts = shownParts(code, overlay);
     return { overlay, parts, ...withParts(code, parts, reviewId ? diff : undefined) };
   }, [read, overlay, reviewId, diff]);
-  const version = useMemo(() => state && versionOf(state), [state]);
   const error = overlayError ?? (reviewId ? (reviewError ?? diffError) : plainError);
 
   const workspace = useMemo((): Workspace | undefined => {
     if (!base || !reviewId) return base;
-    if (!state || !diff || version === undefined) return undefined;
-    const changed = changedByBox(diff, base.index, base.parts);
-    return {
-      ...base,
-      review: { state, diff: withPartChanges(diff, base.parts), changed, version },
-    };
-  }, [base, reviewId, state, diff, version]);
+    if (!state || !diff) return undefined;
+    return { ...base, review: { state, diff: withPartChanges(diff, base.parts) } };
+  }, [base, reviewId, state, diff]);
 
   return useMemo(() => {
     const retry = () => {
@@ -121,10 +108,8 @@ export function useWorkspace(): Workspace {
   return workspace;
 }
 
-/** What the person selected, looked up in the map. changed holds the changed files it stands for. */
-export type Target =
-  | { kind: 'box'; box: Box; path?: string; changed: FileChange[] }
-  | { kind: 'line'; id: string; from: Box; to: Box };
+/** What the person selected, looked up in the map. */
+export type Target = { kind: 'box'; box: Box } | { kind: 'line'; id: string; from: Box; to: Box };
 
 export function findTarget(workspace: Workspace, selection: Selection | null): Target | null {
   if (!selection) return null;
@@ -135,11 +120,7 @@ export function findTarget(workspace: Workspace, selection: Selection | null): T
     return from && to ? { kind: 'line', id: selection.id, from, to } : null;
   }
   const box = workspace.index.byId.get(selection.id);
-  if (!box) return null;
-  const { path } = selection;
-  const under = workspace.review?.changed.get(box.id) ?? [];
-  if (!path) return { kind: 'box', box, changed: under };
-  return { kind: 'box', box, path, changed: under.filter((file) => file.path === path) };
+  return box ? { kind: 'box', box } : null;
 }
 
 export function useTarget(): Target | null {

@@ -24,7 +24,6 @@ export function NotesTool({ target, workspace }: ToolProps) {
   const targetId = target.kind === 'box' ? target.box.id : target.id;
   const notes = notesOn(workspace.overlay, targetId);
   const add = (kind: Kind, text: string) => {
-    const reviewId = workspace.review?.state.review.id;
     const note: Note = {
       id: crypto.randomUUID(),
       targetId,
@@ -33,7 +32,6 @@ export function NotesTool({ target, workspace }: ToolProps) {
       text,
       author: project?.user ?? '',
       createdAt: new Date().toISOString(),
-      ...(reviewId ? { reviewId } : {}),
     };
     editOverlay((overlay) => addNote(overlay, note));
   };

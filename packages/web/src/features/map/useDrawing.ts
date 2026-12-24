@@ -15,18 +15,16 @@ interface Input {
   /** The key of the saved places. */
   id: string;
   view: FloorView;
-  /** The map is fitted to the window when this changes. */
-  fitKey: string;
   marks: Marks[];
   selection: Selection | null;
   outside?: ReadonlyMap<string, Outside>;
 }
 
 /** Turns a view into what Canvas draws. */
-export function useDrawing({ id, view, fitKey, marks, selection, outside }: Input) {
+export function useDrawing({ id, view, marks, selection, outside }: Input) {
   const workspace = useWorkspace();
   const { overlay, review } = workspace;
-  const { result: layout, error, retry } = useLayout(view, useShape(), fitKey);
+  const { result: layout, error, retry } = useLayout(view, useShape(), id);
   const saved = view.frames ? {} : (overlay.positions[id] ?? {});
   const aiTexts = new Set(
     view.boxes.filter((box) => isAiText(workspace, box)).map((box) => box.id),

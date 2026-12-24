@@ -2,23 +2,13 @@ import type {
   ApiError,
   ApprovalRequest,
   BaseRequest,
-  BriefRequest,
   CallRequest,
-  ChatRequest,
   DecisionRequest,
-  DescribeRequest,
-  DescribeResult,
   DraftRequest,
-  DriftRequest,
-  DriftResult,
   ExampleEdit,
-  ExplainRequest,
-  ExplainResult,
   FetchResult,
   FileContent,
   FilePatch,
-  MakeRequest,
-  MakeResult,
   MapDiff,
   MapDoc,
   ModelList,
@@ -36,9 +26,7 @@ import type {
   ReviewState,
   ReviewSummary,
   RunsRequest,
-  SeenRequest,
   StreamEvent,
-  VerdictRequest,
 } from '@p32/core';
 import { PROJECT_HEADER } from '@p32/core';
 import { readEvents } from './sse.ts';
@@ -140,8 +128,8 @@ export const api = {
   /** Uses the network. The server gives up after a minute. */
   fetchRefs: () => write<FetchResult>('POST', '/refs/fetch', {}),
   saveSnapshot: (note: string) => write<RefList>('POST', '/snapshots', { note }),
-  map: (ref?: string) => get<MapDoc>('/map', { ref }),
-  file: (path: string, ref?: string) => get<FileContent>('/file', { path, ref }),
+  map: () => get<MapDoc>('/map'),
+  file: (path: string) => get<FileContent>('/file', { path }),
 
   overlay: () => get<Overlay>('/overlay'),
   saveOverlay: (overlay: Overlay) => write<Overlay>('PUT', '/overlay', overlay),
@@ -151,10 +139,6 @@ export const api = {
   review: (id: string) => get<ReviewState>(review(id)),
   editReview: (id: string, body: ReviewEdit) => write<ReviewState>('PATCH', review(id), body),
   deleteReview: (id: string) => remove<{ ok: true }>(review(id)),
-  setVerdict: (id: string, body: VerdictRequest) =>
-    write<ReviewState>('PUT', `${review(id)}/files`, body),
-  markSeen: (id: string, body: SeenRequest) =>
-    write<ReviewState>('POST', `${review(id)}/events`, body),
   settle: (id: string, body: ApprovalRequest) =>
     write<ReviewState>('POST', `${review(id)}/approval`, body),
   moveBase: (id: string, body: BaseRequest) =>
@@ -186,21 +170,7 @@ export const api = {
   /** Not saved. The person corrects it first. */
   draftParts: (body: { model?: string }, signal: AbortSignal) =>
     write<PartsDraft>('POST', '/ai/parts', body, signal),
-  explain: (body: ExplainRequest, signal: AbortSignal) =>
-    write<ExplainResult>('POST', '/ai/explain', body, signal),
-  drift: (body: DriftRequest, signal: AbortSignal) =>
-    write<DriftResult>('POST', '/ai/drift', body, signal),
-  make: (body: MakeRequest, signal: AbortSignal) =>
-    write<MakeResult>('POST', '/ai/make', body, signal),
-  brief: (body: BriefRequest, signal: AbortSignal) =>
-    write<ExplainResult>('POST', '/ai/brief', body, signal),
-  /** The guide made before for this exact change, or null. Never asks the AI. */
-  savedBrief: (reviewId: string, signal: AbortSignal) =>
-    write<ExplainResult | null>('POST', '/ai/brief', { reviewId, saved: true }, signal),
-  describe: (body: DescribeRequest, signal: AbortSignal) =>
-    write<DescribeResult>('POST', '/ai/describe', body, signal),
   call: (body: CallRequest, signal: AbortSignal) => ask('/ai/call', body, signal),
-  chat: (body: ChatRequest, signal: AbortSignal) => ask('/ai/chat', body, signal),
 };
 
 export const errorText = (error: unknown): string =>

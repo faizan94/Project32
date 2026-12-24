@@ -42,7 +42,3 @@ export function ago(iso: string, now = Date.now()): string {
 export function shortSha(text: string): string {
   return text.replace(/\b([0-9a-f]{8})[0-9a-f]{4,}\b/, '$1');
 }
-
-export function fileName(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
-}

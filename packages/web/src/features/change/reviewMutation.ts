@@ -1,6 +1,6 @@
-import type { ReviewState } from '@p32/core';
+import type { ApprovalRequest, ReviewState } from '@p32/core';
 import type { UseMutationOptions } from '@tanstack/react-query';
-import { errorText } from '../../api/client.ts';
+import { api, errorText } from '../../api/client.ts';
 import { keys, queryClient } from '../../api/queries.ts';
 import { dismiss, toast } from '../../design/toast.tsx';
 
@@ -25,6 +25,18 @@ export function sendOnce(
   if (running.has(step)) return null;
   running.add(step);
   return () => send().finally(() => running.delete(step));
+}
+
+/** Signs or sends back the version that was on screen. A newer one is shown first, not signed. */
+export async function closeAsSeen(
+  id: string,
+  version: string,
+  request: ApprovalRequest,
+): Promise<ReviewState> {
+  const now = await api.review(id);
+  if (now.version !== version)
+    throw new Error('The code changed while you looked. Look at the new version first.');
+  return api.settle(id, request);
 }
 
 /** Puts an answer of the server on screen. */

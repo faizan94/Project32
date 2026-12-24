@@ -1,13 +1,13 @@
 import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EMPTY, ROOT_ID, WORKTREE, fileId, type ExplainResult } from '@p32/core';
+import { EMPTY, WORKTREE, fileId } from '@p32/core';
 import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from '../test-folder.ts';
 
 describe('a call', () => {
   const turn = (extra: object) => ({ text: 'do it', history: [], commands: [], ...extra });
 
-  it('opens a box that is only on the reviewed branch, or that the person added', async () => {
+  it('opens a box that is only on the reviewed branch', async () => {
     const root = tempFolder();
     makeRepo(root);
     writeIn(root, 'a.ts', 'a\n');
@@ -16,7 +16,7 @@ describe('a call', () => {
     writeIn(root, 'new.ts', 'n\n');
     commitAll(root);
     git(root, 'checkout', '-q', 'main');
-    const { start, call, fakeAi, events } = await openApp(root);
+    const { start, fakeAi, events } = await openApp(root);
     const reviewId = (await start('main', 'topic')).data.review.id;
 
     fakeAi('Here.\n@open new.ts');
@@ -25,17 +25,42 @@ describe('a call', () => {
       commandId: '',
       boxId: fileId('new.ts'),
     });
+  });
 
+  it('knows the parts of the product and the point on screen', async () => {
+    const root = tempFolder();
+    makeRepo(root);
+    writeIn(root, 'src/billing/a.ts', 'a\n');
+    writeIn(root, 'src/auth/b.ts', 'secret of auth\n');
+    commitAll(root);
+    git(root, 'checkout', '-q', '-b', 'topic');
+    writeIn(root, 'src/billing/a.ts', 'new\n');
+    commitAll(root);
+    const { start, call, project, fakeAi, events } = await openApp(root);
     const { data: overlay } = await call<object>('GET', '/overlay');
-    const goal = { id: 'goal:1', floor: 'business', kind: 'goal', parentId: null, title: 'Sell' };
-    const goals = [{ ...goal, summary: '', path: '', fileCount: 0, lineCount: 0 }];
-    expect((await call('PUT', '/overlay', { ...overlay, goals })).status).toBe(200);
-    fakeAi('Here.\n@open goal:1');
-    expect(await events('/ai/call', turn({}))).toContainEqual({
-      type: 'action',
-      commandId: '',
-      boxId: 'goal:1',
+    const billing = { id: 'part:1', title: 'Billing', summary: 'Sends bills', risky: true };
+    await call('PUT', '/overlay', {
+      ...overlay,
+      parts: [{ ...billing, covers: ['src/billing'], by: 'person' }],
     });
+    const { id } = (await start('main', 'topic', 'Charge less')).data.review;
+    const review = (await project.store.readReview(id))!;
+    const point = { id: 'p-1', kind: 'asked' as const, worry: 'Twice?', by: 'ai' as const };
+    await project.saveReview({
+      ...review,
+      points: [{ ...point, text: 'Bills are lower', files: ['src/billing/a.ts'] }],
+    });
+    const asked = fakeAi('Here.\n@open billing');
+    const spoken = await events(
+      '/ai/call',
+      turn({ reviewId: id, pointId: 'p-1', boxId: 'part:1' }),
+    );
+    expect(spoken).toContainEqual({ type: 'action', commandId: '', boxId: 'part:1' });
+    const prompt = asked[0]?.prompt ?? '';
+    expect(prompt).toContain('The point on screen now: Bills are lower');
+    expect(prompt).toContain('Sends bills');
+    expect(prompt).toContain('+new');
+    expect(prompt).not.toContain('secret of auth');
   });
 
   it('never passes on a step that only the person may take', async () => {
@@ -44,9 +69,10 @@ describe('a call', () => {
     const { fakeAi, events } = await openApp(root);
     const commands = [
       { id: 'next-file', title: 'Next file' },
-      ...['approve', 'reject', 'reopen', 'delete-r-1', 'review:Delete', 'remove-note'].map(
-        (id) => ({ id, title: id }),
-      ),
+      ...[
+        ...['approve', 'reject', 'reopen', 'delete-r-1', 'review:Delete', 'remove-note'],
+        ...['accept', 'send-back', 'change:sendBack', 'engineer', 'sign', 'run-examples'],
+      ].map((id) => ({ id, title: id })),
       { id: 'finish', title: 'Finish', danger: true },
     ];
     for (const { id } of commands) {
@@ -68,10 +94,9 @@ describe('questions about a change', () => {
     for (let i = 0; i < 260; i += 1) writeIn(root, `src/part-${i % 10}/${long}${i}.ts`, `x${i}\n`);
     const { start, call, fakeAi, events } = await openApp(root);
     const reviewId = (await start(EMPTY, WORKTREE)).data.review.id;
-    fakeAi('ok');
-    const ask = { boxId: ROOT_ID, mode: 'explain', reviewId };
-    expect((await call('POST', '/ai/explain', ask)).status).toBe(200);
-    expect((await call('POST', '/ai/brief', { reviewId })).status).toBe(200);
+    const one = { text: 'New files', kind: 'extra', files: ['src/nope.ts'], worry: '' };
+    fakeAi('ok', { points: [{ ...one, files: [`src/part-0/${long}0.ts`] }] });
+    expect((await call('POST', '/ai/points', { reviewId })).status).toBe(200);
     const spoken = await events('/ai/call', { text: 'hi', history: [], commands: [], reviewId });
     expect(spoken.at(-1)).toEqual({ type: 'done' });
   });
@@ -88,30 +113,26 @@ describe('questions about a change', () => {
     const { start, call, fakeAi } = await openApp(root);
     const { data } = await start('HEAD', WORKTREE);
     const asked = fakeAi('ok');
-    await call('POST', '/ai/brief', { reviewId: data.review.id });
+    await call('POST', '/ai/points', { reviewId: data.review.id });
     expect(asked[0]?.prompt).toContain('+BRAND NEW');
     expect(asked[0]?.prompt).toContain('rename from b.ts');
   });
 
-  it('are saved per model', async () => {
-    const root = tempFolder();
-    writeIn(root, 'a.ts', 'a\n');
-    const { call, fakeAi } = await openApp(root);
-    fakeAi('ok');
-    const ask = (model: string) =>
-      call<ExplainResult>('POST', '/ai/explain', { boxId: ROOT_ID, mode: 'explain', model });
-    expect((await ask('haiku')).data).toMatchObject({ model: 'haiku', cached: false });
-    expect((await ask('opus')).data).toMatchObject({ model: 'opus', cached: false });
-    expect((await ask('haiku')).data).toMatchObject({ model: 'haiku', cached: true });
-  });
-
-  it('put a drift check in the readable record too', async () => {
+  it('put a draft in the readable record too', async () => {
     const root = tempFolder();
     writeIn(root, 'a.ts', 'a\n');
     const { start, call, fakeAi } = await openApp(root);
     const { data } = await start(EMPTY, WORKTREE, 'Add a');
-    fakeAi('', { summary: 'ok', findings: [] });
-    expect((await call('POST', '/ai/drift', { reviewId: data.review.id })).status).toBe(200);
-    expect(readFileSync(join(root, data.recordPath), 'utf8')).toContain('drift check');
+    fakeAi('', { points: [{ text: 'There is an a', kind: 'asked', files: ['a.ts'], worry: '' }] });
+    expect((await call('POST', '/ai/points', { reviewId: data.review.id })).status).toBe(200);
+    expect(readFileSync(join(root, data.recordPath), 'utf8')).toContain('drafted by AI');
+  });
+
+  it('are the only ones left: the old AI routes are gone', async () => {
+    const root = tempFolder();
+    writeIn(root, 'a.ts', 'a\n');
+    const { call } = await openApp(root);
+    for (const old of ['explain', 'chat', 'drift', 'brief', 'describe', 'make'])
+      expect((await call('POST', `/ai/${old}`, {})).status, old).toBe(404);
   });
 });

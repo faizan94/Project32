@@ -10,7 +10,7 @@ import { isBoxKey } from './keys.ts';
 /** A folder on the code floor, drawn around its files. */
 export const FrameNodeView = memo(function FrameNodeView({ data }: NodeProps<FrameNode>) {
   const { index } = useWorkspace();
-  const { id, title, canOpen, shown, total, hiddenChanges } = data.section;
+  const { id, title, canOpen, shown, total } = data.section;
   const name = (
     <>
       <span className="flex items-center gap-2">
@@ -20,9 +20,6 @@ export const FrameNodeView = memo(function FrameNodeView({ data }: NodeProps<Fra
       </span>
       <span className="block truncate pl-5.5 text-xs text-faint">
         {shown === total ? plural(total, 'file') : `${shown} of ${plural(total, 'file')}`}
-        {hiddenChanges > 0 && (
-          <span className="text-changed">, {hiddenChanges} more changed inside</span>
-        )}
       </span>
     </>
   );

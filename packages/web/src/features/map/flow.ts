@@ -215,7 +215,7 @@ export function toEdges({ view, selection, marks, nodes, layout }: EdgeInput): L
   const lit = litBoxes(marks);
   const isDrawn = (line: ViewLine) =>
     lit ? lit.has(line.from) && lit.has(line.to) : isAsked(line);
-  const lines = view.lines.filter((line) => line.kind !== 'realizes' && isDrawn(line));
+  const lines = view.lines.filter(isDrawn);
   const slots = spreadLines(lines, new Map(nodes.map((node) => [node.id, rectOf(node)])));
   return lines.map((line) => {
     const selected = isPicked(line);

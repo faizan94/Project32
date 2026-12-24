@@ -6,21 +6,10 @@ import { useFile } from '../../api/queries.ts';
 import { CodeText } from '../../design/CodeLines.tsx';
 import { Select } from '../../design/Field.tsx';
 import { softMotion } from '../../design/motion.ts';
-import { Empty, Failed, Loading, Notice } from '../../design/States.tsx';
+import { Empty, Failed, Loading } from '../../design/States.tsx';
 
-export function FileView({
-  box,
-  gitRef,
-  fingerprint,
-  removed,
-}: {
-  box: Box;
-  gitRef: string | undefined;
-  /** Set for a changed file in a review. */
-  fingerprint: string | undefined;
-  removed: boolean;
-}) {
-  const { data, error, refetch } = useFile(box.path, gitRef, fingerprint);
+export function FileView({ box }: { box: Box }) {
+  const { data, error, refetch } = useFile(box.path);
   const lines = useRef<HTMLDivElement>(null);
   if (error) return <Failed error={errorText(error)} onRetry={() => void refetch()} />;
   if (!data) return <Loading />;
@@ -34,11 +23,6 @@ export function FileView({
     });
   return (
     <div>
-      {removed && (
-        <div className="p-3 pb-0">
-          <Notice tone="removed">This change removes the file. You see the last version.</Notice>
-        </div>
-      )}
       {symbols.length > 0 && (
         <div className="sticky top-0 z-10 border-b border-edge bg-surface px-4 py-2">
           <Select

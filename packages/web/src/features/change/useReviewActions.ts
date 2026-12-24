@@ -8,7 +8,7 @@ import type {
 } from '@p32/core';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api/client.ts';
-import { reviewMutation, sendOnce } from './reviewMutation.ts';
+import { closeAsSeen, reviewMutation, sendOnce } from './reviewMutation.ts';
 
 export interface ReviewActions {
   /** onTaken runs when the server took the decision. A double click is sent once. */
@@ -22,7 +22,8 @@ export interface ReviewActions {
   setRight: (exampleId: string, expected: Value) => void;
   /** Gives whether the server took it, so the next step can build on it. */
   edit: (edit: ReviewEdit) => Promise<boolean>;
-  close: (request: ApprovalRequest) => void;
+  /** version: the one on screen when the person was asked. */
+  close: (version: string, request: ApprovalRequest) => void;
   reopen: () => void;
   /** Compares with another commit of the base branch. */
   moveBase: (sha: string) => void;
@@ -53,7 +54,8 @@ export function useReviewActions(id: string): ReviewActions {
         () => true,
         () => false,
       ),
-    close: (request) => mutate({ id, kind: 'decision', send: () => api.settle(id, request) }),
+    close: (version, request) =>
+      mutate({ id, kind: 'decision', send: () => closeAsSeen(id, version, request) }),
     moveBase: (sha) => run(() => api.moveBase(id, { sha })),
     reopen: () => run(() => api.reopen(id)),
     busy: isPending,

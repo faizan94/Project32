@@ -131,15 +131,9 @@
     background: none;
     padding: 0;
   }
-  .prose-answer :is(a, button) {
+  .prose-answer a {
     color: var(--accent);
     text-decoration: underline;
-  }
-  .prose-answer button {
-    /* A path over two lines keeps its bullet on the first. */
-    vertical-align: top;
-    text-align: left;
-    overflow-wrap: anywhere;
   }
   .prose-answer blockquote {
     color: var(--text-soft);

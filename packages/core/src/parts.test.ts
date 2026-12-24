@@ -275,4 +275,59 @@ describe('an overlay from before parts', () => {
     const { parts, ...old } = emptyOverlay();
     expect(OverlaySchema.parse(old)).toEqual({ ...old, parts });
   });
+
+  it('turns goals into parts of the person, with their notes', () => {
+    const tie = (to: string, kind = 'realizes') => ({
+      id: `${kind}:goal:1->${to}`,
+      from: 'goal:1',
+      to,
+      kind,
+      weight: 1,
+    });
+    const note = (targetId: string, targetKind: string) => ({
+      id: targetId,
+      targetId,
+      targetKind,
+      kind: 'note',
+      text: '',
+      author: '',
+      createdAt: '',
+    });
+    const box = { floor: 'business', kind: 'goal', parentId: null, path: '' };
+    const links = [tie('group:src/billing'), tie('file:a.ts'), tie('group:src/~files')];
+    const drawn = tie('group:src', 'link');
+    const mine = part('mine', ['web'], { by: 'person' });
+    const old = {
+      ...emptyOverlay(),
+      parts: [mine],
+      goals: [
+        { ...box, id: 'goal:1', title: 'Sell', summary: 'Why', fileCount: 0, lineCount: 0 },
+        { ...box, id: 'goal:2', title: 'Later', summary: '', fileCount: 0, lineCount: 0 },
+      ],
+      links: [...links, drawn],
+      notes: [note('goal:1', 'box'), note(links[0]!.id, 'line'), note('group:src', 'box')],
+    };
+    const read = OverlaySchema.parse(old);
+    expect(read.parts).toEqual([
+      mine,
+      {
+        id: 'goal:1',
+        title: 'Sell',
+        summary: 'Why',
+        covers: ['src/billing', 'a.ts', 'src'],
+        risky: false,
+        by: 'person',
+      },
+      { id: 'goal:2', title: 'Later', summary: '', covers: [], risky: false, by: 'person' },
+    ]);
+    expect(read.goals).toEqual([]);
+    expect(read.links).toEqual([drawn]);
+    expect(read.notes.map(({ targetId, targetKind }) => [targetId, targetKind])).toEqual([
+      ['goal:1', 'box'],
+      ['goal:1', 'box'],
+      ['group:src', 'box'],
+    ]);
+    expect(OverlaySchema.parse(read)).toEqual(read);
+    expect(OverlaySchema.safeParse({ ...old, notes: [{}] }).success).toBe(false);
+  });
 });

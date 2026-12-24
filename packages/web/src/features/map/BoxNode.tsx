@@ -172,7 +172,7 @@ function OutsideCount({ uses, usedBy }: Outside) {
 
 /** Says there is more inside, and goes there with one click. */
 function LookInside({ id, title, isPart }: { id: string; title: string; isPart: boolean }) {
-  const { index, parts } = useWorkspace();
+  const workspace = useWorkspace();
   return (
     <button
       type="button"
@@ -180,15 +180,8 @@ function LookInside({ id, title, isPart }: { id: string; title: string; isPart: 
       title="Look inside"
       onClick={(event) => {
         event.stopPropagation();
-        if (isPart)
-          go(
-            placeOfPart(
-              index,
-              id,
-              parts.find((part) => part.id === id),
-            ),
-          );
-        else enterGroup(index, id);
+        if (isPart) go(placeOfPart(workspace, id));
+        else enterGroup(workspace.index, id);
       }}
       onKeyDown={(event) => isBoxKey(event.key) && event.stopPropagation()}
       className="nodrag grid w-8 shrink-0 place-items-center rounded-r-[inherit] border-l border-inherit text-faint transition-colors hover:bg-hover hover:text-ink"

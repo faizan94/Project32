@@ -60,12 +60,11 @@ if (Recognizer)
     useOnDevice.setState({ onDevice }),
   );
 
-function make(Recognizer: RecognitionClass, lang: string): Recognition {
+function make(Recognizer: RecognitionClass): Recognition {
   const recognition = new Recognizer();
-  recognition.lang = lang;
+  recognition.lang = spokenLanguage();
   recognition.interimResults = true;
-  if (useOnDevice.getState().onDevice && lang === spokenLanguage())
-    recognition.processLocally = true;
+  if (useOnDevice.getState().onDevice) recognition.processLocally = true;
   return recognition;
 }
 
@@ -75,27 +74,6 @@ const messages: Record<string, string> = {
   'audio-capture': 'No microphone found.',
   network: 'The browser could not reach its speech service.',
 };
-
-interface Listener {
-  onText: (text: string) => void;
-  onError: (message: string) => void;
-  onEnd: () => void;
-}
-
-/** Listens for one phrase. Gives the text as it grows. Returns a function that stops it. */
-export function listen({ onText, onError, onEnd }: Listener): () => void {
-  if (!Recognizer) return () => undefined;
-  const recognition = make(Recognizer, navigator.language);
-  recognition.onresult = ({ results }) =>
-    onText(Array.from(results, (result) => result[0]?.transcript ?? '').join(''));
-  recognition.onerror = ({ error }) => {
-    if (error !== 'aborted' && error !== 'no-speech')
-      onError(messages[error] ?? `Voice input failed: ${error}`);
-  };
-  recognition.onend = onEnd;
-  recognition.start();
-  return () => recognition.abort();
-}
 
 /** Browsers stop listening after a pause. A short wait keeps a broken one from spinning. */
 const RESTART_DELAY = 250;
@@ -107,7 +85,7 @@ export function createEars(Recognizer: RecognitionClass): Ears {
       let on = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let finishing = false;
-      const recognition = make(Recognizer, spokenLanguage());
+      const recognition = make(Recognizer);
       recognition.continuous = true;
       recognition.onresult = ({ results, resultIndex }) => {
         let live = '';

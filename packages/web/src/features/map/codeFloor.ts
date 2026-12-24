@@ -1,11 +1,4 @@
-import {
-  type Box,
-  filesUnder,
-  type MapDoc,
-  type MapIndex,
-  type MapView,
-  type ViewLine,
-} from '@p32/core';
+import { type Box, filesUnder, type MapDoc, type MapIndex, type MapView } from '@p32/core';
 import { insideOf, isMadeUp, MOST_LOOSE_FILES } from '../../state/folders.ts';
 
 /** The files of one folder, inside a frame. */
@@ -17,8 +10,6 @@ export interface Section {
   canOpen: boolean;
   shown: number;
   total: number;
-  /** Changed files that are not shown. */
-  hiddenChanges: number;
 }
 export interface FilePlace {
   sectionId: string;
@@ -38,16 +29,8 @@ const MOST_IN_GRAPH = 16;
 const MOST_IN_FRAMES = 36;
 const LEAST_PER_FOLDER = 4;
 
-type LineStatus = Record<string, 'added' | 'removed'>;
-
 /** The files of a folder and its subfolders, with the lines between them. */
-export function codeFloor(
-  map: MapDoc,
-  index: MapIndex,
-  viewId: string,
-  changed: ReadonlySet<string> = new Set(),
-  lineStatus: LineStatus = {},
-): FloorView {
+export function codeFloor(map: MapDoc, index: MapIndex, viewId: string): FloorView {
   const { folders, files: loose } = insideOf(index, viewId);
   const groups = [
     { id: viewId, title: 'Other files', canOpen: false, files: loose },
@@ -61,7 +44,7 @@ export function codeFloor(
   const [first] = groups;
   const uses = importance(map);
   const isGraph = !first || (groups.length === 1 && first.files.length <= MOST_IN_GRAPH);
-  if (isGraph) return withLines(map, first?.files ?? [], lineStatus);
+  if (isGraph) return withLines(map, first?.files ?? []);
 
   const limit = limitPerFolder(
     folders.map(({ id }) => filesUnder(index, id).length),
@@ -69,17 +52,16 @@ export function codeFloor(
   );
   const shown = groups.map((group) => ({
     group,
-    files: pick(group.files, group.canOpen ? limit : MOST_LOOSE_FILES, changed, uses),
+    files: pick(group.files, group.canOpen ? limit : MOST_LOOSE_FILES, uses),
   }));
   const all = shown.flatMap(({ files }) => files);
   return {
-    ...withLines(map, all, lineStatus),
+    ...withLines(map, all),
     frames: {
       sections: shown.map(({ group: { files: every, ...section }, files }) => ({
         ...section,
         shown: files.length,
         total: every.length,
-        hiddenChanges: countIn(every, changed) - countIn(files, changed),
       })),
       files: Object.fromEntries(
         shown.flatMap(({ group, files }) =>
@@ -97,9 +79,6 @@ export function codeFloor(
     },
   };
 }
-
-const countIn = (files: Box[], ids: ReadonlySet<string>): number =>
-  files.filter(({ id }) => ids.has(id)).length;
 
 /** The highest number of files per folder that keeps the whole view readable. */
 export function limitPerFolder(sizes: number[], loose: number): number {
@@ -121,20 +100,10 @@ function importance({ lines }: MapDoc): Map<string, number> {
 
 const byPath = (a: Box, b: Box): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
-/** Changed files first, then those with the most lines. Shown in the order of their paths. */
-function pick(
-  files: Box[],
-  limit: number,
-  changed: ReadonlySet<string>,
-  uses: Map<string, number>,
-): Box[] {
+/** The files with the most lines. Shown in the order of their paths. */
+function pick(files: Box[], limit: number, uses: Map<string, number>): Box[] {
   return files
-    .toSorted(
-      (a, b) =>
-        Number(changed.has(b.id)) - Number(changed.has(a.id)) ||
-        (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) ||
-        byPath(a, b),
-    )
+    .toSorted((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || byPath(a, b))
     .slice(0, limit)
     .toSorted(byPath);
 }
@@ -151,14 +120,11 @@ function folderFrom(base: string, path: string): string {
   return inside.slice(0, Math.max(0, inside.lastIndexOf('/')));
 }
 
-/** Lines between files need no rolling up. They only get what the review says about them. */
-function withLines(map: MapDoc, boxes: Box[], lineStatus: LineStatus): MapView {
+/** Lines between files need no rolling up. */
+function withLines({ lines }: MapDoc, boxes: Box[]): MapView {
   const ids = new Set(boxes.map(({ id }) => id));
-  const lines = map.lines
-    .filter(({ from, to }) => from !== to && ids.has(from) && ids.has(to))
-    .map((line): ViewLine => {
-      const change = lineStatus[line.id];
-      return change ? { ...line, change } : line;
-    });
-  return { boxes, lines };
+  return {
+    boxes,
+    lines: lines.filter(({ from, to }) => from !== to && ids.has(from) && ids.has(to)),
+  };
 }

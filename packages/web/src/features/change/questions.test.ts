@@ -45,7 +45,10 @@ it('sends the change back when a point was sent back, and never signs it', async
   expect(dialog.openQuestion()?.text).toContain('Wrong');
   dialog.confirmAnswer();
   await asked;
-  expect(close).toHaveBeenCalledWith({ verdict: 'rejected', note: '- Point a\n  Wrong' });
+  expect(close).toHaveBeenCalledWith(state.version, {
+    verdict: 'rejected',
+    note: '- Point a\n  Wrong',
+  });
 });
 
 it('says what running means before it runs from the palette', async () => {

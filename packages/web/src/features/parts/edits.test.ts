@@ -1,7 +1,8 @@
-import { type Box, emptyOverlay, type MapDoc, type Note, type Part } from '@p32/core';
+import { emptyOverlay, fileId, type MapDoc, type Note, type Part } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import { BUSINESS_VIEW, shownParts } from '../../state/parts.ts';
 import { keepDraft, putPart, removePart } from './edits.ts';
+import { box } from '../../test/boxes.ts';
 
 const part = (title: string, covers: string[], by: Part['by'] = 'ai'): Part => ({
   id: `part:${title}`,
@@ -11,18 +12,11 @@ const part = (title: string, covers: string[], by: Part['by'] = 'ai'): Part => (
   risky: false,
   by,
 });
-const file = (path: string): Box => ({
-  id: `file:${path}`,
-  floor: 'code',
-  kind: 'file',
-  parentId: null,
-  title: path,
-  summary: '',
-  path,
-  fileCount: 1,
-  lineCount: 1,
-});
-const map: MapDoc = { schema: 1, boxes: ['a/x.ts', 'b/y.ts', 'c/z.ts'].map(file), lines: [] };
+const map: MapDoc = {
+  schema: 1,
+  boxes: ['a/x.ts', 'b/y.ts', 'c/z.ts'].map((path) => box(fileId(path))),
+  lines: [],
+};
 const at = { x: 1, y: 2 };
 
 describe('parts of the product', () => {

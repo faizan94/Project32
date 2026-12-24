@@ -68,8 +68,6 @@ export interface Marks {
 export interface SlotProps {
   'top-left': object;
   'top-right': object;
-  /** A row between the top bar and the page. */
-  banner: object;
   /** Left of the map while no change is open. Drawn when the map is loaded. */
   home: object;
   /** The whole page while a change is open. Drawn when its map is loaded. */
@@ -83,20 +81,12 @@ export interface SlotProps {
    * Fills the closest positioned element.
    */
   'parts-map': { partIds: string[]; failed: string[] };
-  /** Left column of the old review screen. */
-  side: object;
   /** Center of the page. Drawn when the map is loaded. */
   main: object;
   /** On top of the map. Drawn when the map is loaded. */
   canvas: object;
   /** Below the name of the selected box or line. */
   'inspector-actions': ToolProps;
-  /** Below the open inspector tab. */
-  'inspector-footer': ToolProps;
-  /** Next to the name of a changed file. */
-  'file-actions': { path: string };
-  /** Next to a text box. Gives spoken text. */
-  dictation: { onText: (text: string) => void };
   /** Dialogs, key listeners and other parts without a fixed place. */
   overlay: object;
 }

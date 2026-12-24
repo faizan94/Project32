@@ -47,7 +47,7 @@ export async function askNote(
 /** Closes the change. Every point has a decision by now, and the server checks it again. */
 export async function askSign(actions: ReviewActions, state: ReviewState): Promise<void> {
   const { standing, review } = state;
-  if (signStep(state).verdict === 'rejected') return askSendBack(actions, review);
+  if (signStep(state).verdict === 'rejected') return askSendBack(actions, state);
   const note = await ask({
     title: `Sign "${review.title}"?`,
     body: [
@@ -61,11 +61,14 @@ export async function askSign(actions: ReviewActions, state: ReviewState): Promi
     confirm: 'Sign',
     input: { label: 'Note for the record (optional)', maxLength: MAX_TEXT },
   });
-  if (note !== null) actions.close({ verdict: 'approved', note });
+  if (note !== null) actions.close(state.version, { verdict: 'approved', note });
 }
 
 /** Can be done before every point is decided. */
-export async function askSendBack(actions: ReviewActions, review: Review): Promise<void> {
+export async function askSendBack(
+  actions: ReviewActions,
+  { review, version }: ReviewState,
+): Promise<void> {
   const note = await ask({
     title: `Send "${review.title}" back?`,
     confirm: 'Send back',
@@ -77,7 +80,7 @@ export async function askSendBack(actions: ReviewActions, review: Review): Promi
       maxLength: MAX_TEXT,
     },
   });
-  if (note !== null) actions.close({ verdict: 'rejected', note });
+  if (note !== null) actions.close(version, { verdict: 'rejected', note });
 }
 
 /** For the command palette, where the note does not stand next to the button. */

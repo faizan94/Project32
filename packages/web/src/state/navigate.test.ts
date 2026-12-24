@@ -1,29 +1,18 @@
-import { type Box, fileId, groupId, indexMap, ROOT_ID } from '@p32/core';
+import { fileId, groupId, indexMap, ROOT_ID } from '@p32/core';
 import type * as Navigate from './navigate.ts';
 import type { Place } from './url.ts';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-
-const box = (id: string, parentId: string | null, lineCount: number): Box => ({
-  id,
-  parentId,
-  lineCount,
-  floor: id.startsWith('file') ? 'code' : 'architecture',
-  kind: id.startsWith('file') ? 'file' : 'group',
-  title: id,
-  summary: '',
-  path: id.slice(id.indexOf(':') + 1),
-  fileCount: 1,
-});
+import { box } from '../test/boxes.ts';
 
 const index = indexMap({
   schema: 1,
   lines: [],
   boxes: [
-    box(ROOT_ID, null, 30),
-    box(groupId('a'), ROOT_ID, 10),
-    box(groupId('b'), ROOT_ID, 20),
-    box(fileId('a/x.ts'), groupId('a'), 10),
-    box(fileId('b/y.ts'), groupId('b'), 20),
+    box(ROOT_ID, null),
+    box(groupId('a'), ROOT_ID),
+    box(groupId('b'), ROOT_ID),
+    box(fileId('a/x.ts'), groupId('a')),
+    box(fileId('b/y.ts'), groupId('b')),
   ],
 });
 
@@ -69,7 +58,7 @@ describe('moving between floors', () => {
     const flat = indexMap({
       schema: 1,
       lines: [],
-      boxes: [box(ROOT_ID, null, 10), box(fileId('x.ts'), ROOT_ID, 10)],
+      boxes: [box(ROOT_ID, null), box(fileId('x.ts'), ROOT_ID)],
     });
     const start: Place = {
       floor: 'architecture',
@@ -87,14 +76,13 @@ describe('moving between floors', () => {
   });
   it('opens a part at its folder, at its file, or around all of them', () => {
     const at = (...covers: string[]) =>
-      nav.placeOfPart(index, 'part:p', {
-        id: 'part:p',
-        title: '',
-        summary: '',
-        covers,
-        risky: false,
-        by: 'ai',
-      });
+      nav.placeOfPart(
+        {
+          index,
+          parts: [{ id: 'part:p', title: '', summary: '', covers, risky: false, by: 'ai' }],
+        },
+        'part:p',
+      );
     expect(at('a')).toEqual({ floor: 'code', viewId: groupId('a'), selection: null });
     expect(at('b/y.ts')).toMatchObject({
       viewId: groupId('b'),

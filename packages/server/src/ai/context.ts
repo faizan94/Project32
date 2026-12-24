@@ -1,4 +1,5 @@
 import {
+  REST_PART,
   ROOT_ID,
   WORKTREE,
   ancestors,
@@ -6,7 +7,9 @@ import {
   changedFilesUnder,
   filesUnder,
   indexMap,
-  realizedBy,
+  kindOf,
+  partOf,
+  partsView,
   viewAt,
   type Box,
   type FileChange,
@@ -127,13 +130,64 @@ async function code(project: Project, files: Box[], ref: string): Promise<string
 }
 
 /** The files a review changed under one box. */
-export async function changedUnder(
+async function changedUnder(
   project: Project,
   review: Review,
   boxId: string,
 ): Promise<FileChange[]> {
   const diff = await project.reviewDiff(review);
   return changedFilesUnder(diff, indexMap(diff.map), boxId);
+}
+
+/** What a part of the product is, what it uses, and which files are in it. */
+async function partContext(project: Project, map: MapDoc, box: Box) {
+  const parts = await project.homeParts();
+  const inPart = (path: string): boolean => (partOf(parts, path)?.id ?? REST_PART) === box.id;
+  const { boxes, lines } = partsView(map, parts);
+  const title = new Map(boxes.map(({ id, title }) => [id, title]));
+  const uses = lines.flatMap(({ from, to }) => [
+    ...(from === box.id ? [`- uses ${title.get(to)}`] : []),
+    ...(to === box.id ? [`- is used by ${title.get(from)}`] : []),
+  ]);
+  return {
+    inPart,
+    text: ['### All parts of the product', ...boxes.map(describe), '### This part', ...uses].join(
+      '\n',
+    ),
+  };
+}
+
+/** The points of a change and how they stand. The one that is open comes with its examples. */
+export async function pointsContext(
+  project: Project,
+  review: Review,
+  pointId: string | undefined,
+): Promise<string> {
+  const { points = [], outcomes, standing } = await project.reviewChange(review);
+  if (points.length === 0) return '';
+  const { examples = [] } = review;
+  const rows = points.map((point) => {
+    const results = examples
+      .filter((example) => example.pointId === point.id)
+      .map(({ id }) => outcomes[id]?.result ?? 'not tried');
+    const decided = standing.open.includes(point.id) ? 'open' : point.decision?.verdict;
+    return `- ${point.text} (${decided}; examples: ${results.join(', ') || 'none'})`;
+  });
+  const out = ['## Points of this change', ...rows];
+  const open = points.find((point) => point.id === pointId);
+  if (!open) return out.join('\n');
+  out.push('', `## The point on screen now: ${open.text}`);
+  out.push(`- Kind: ${kindOf(open)}`, `- Files: ${open.files.join(', ')}`);
+  if (open.worry) out.push(`- An AI guessed this may be wrong: ${open.worry}`);
+  for (const example of examples.filter((item) => item.pointId === open.id)) {
+    const { result, why, base, head } = outcomes[example.id] ?? {};
+    const side = (run: typeof head): string =>
+      run ? (run.problem ?? JSON.stringify(run.actual)) : 'not run';
+    out.push(
+      `- Example: ${example.given} Measured: ${example.measure}. Before: ${side(base)} Now: ${side(head)} Result: ${result}. ${why ?? ''}`,
+    );
+  }
+  return out.join('\n');
 }
 
 /** Keeps a long new file from pushing the rest of the diff out. */
@@ -196,7 +250,9 @@ export async function contextMap(
   review: Review | null,
 ): Promise<MapDoc> {
   const read = review ? (await project.reviewDiff(review)).map : await project.mapAt(ref);
-  return applyOverlay(read, await project.store.readOverlay());
+  const map = applyOverlay(read, await project.store.readOverlay());
+  const { boxes } = partsView(map, await project.homeParts());
+  return { ...map, boxes: [...boxes, ...map.boxes] };
 }
 
 /**
@@ -221,24 +277,19 @@ export async function boxContext(
     `## This box: ${box.title}\nWhere: ${path}\nKind: ${box.kind}, floor: ${box.floor}\n${describe(box)}`,
   );
 
-  if (box.kind === 'goal') {
-    const targets = realizedBy(map, box.id).flatMap((id) => index.byId.get(id) ?? []);
-    parts.push(
-      [
-        '### Carried out by',
-        ...(targets.length ? targets.map(describe) : ['(not linked to any box yet)']),
-      ].join('\n'),
-    );
-  } else {
-    const near = neighbours(map, box);
-    if (near) parts.push(near);
-    // The exact point, so a closed review is answered from the code that was approved.
-    const codeRef = review ? (await project.reviewDiff(review)).head.sha : ref || WORKTREE;
-    const inside = filesUnder(index, box.id);
-    parts.push(`## Code\n${await code(project, inside, codeRef)}`);
-    const connected = await connectedFiles(project, map, inside, codeRef);
-    if (connected) parts.push(connected);
-  }
+  const part = box.kind === 'part' ? await partContext(project, map, box) : null;
+  if (part) parts.push(part.text);
+
+  const near = neighbours(map, box);
+  if (near) parts.push(near);
+  // The exact point, so a closed review is answered from the code that was approved.
+  const codeRef = review ? (await project.reviewDiff(review)).head.sha : ref || WORKTREE;
+  const inside = part
+    ? map.boxes.filter((item) => item.kind === 'file' && part.inPart(item.path))
+    : filesUnder(index, box.id);
+  parts.push(`## Code\n${await code(project, inside, codeRef)}`);
+  const connected = await connectedFiles(project, map, inside, codeRef);
+  if (connected) parts.push(connected);
 
   const notes = overlay.notes.filter((note) => note.targetId === box.id);
   if (notes.length) {
@@ -253,8 +304,12 @@ export async function boxContext(
     parts.push(
       `## Change under review: ${review.title}\nIntent given by the reviewer: ${review.intent || '(none)'}`,
     );
-    if (box.kind !== 'goal')
-      parts.push(await changeText(project, review, await changedUnder(project, review, box.id)));
+    const changed = part
+      ? (await project.reviewDiff(review)).files.filter(({ path, oldPath }) =>
+          [path, oldPath].some((at) => at !== undefined && part.inPart(at)),
+        )
+      : await changedUnder(project, review, box.id);
+    parts.push(await changeText(project, review, changed));
   }
   return parts.join('\n\n');
 }

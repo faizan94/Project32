@@ -86,7 +86,7 @@ export async function draftExamples(
 }
 
 /** The sentences and lines a person wrote, each once. */
-export const sentencesOf = (intent: string): string[] => [
+const sentencesOf = (intent: string): string[] => [
   ...new Set(
     intent
       .split(/(?<=[.!?])\s+|\s*\n\s*/)

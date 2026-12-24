@@ -1,15 +1,8 @@
-import {
-  ancestors,
-  type Box,
-  filesUnder,
-  type Floor,
-  type MapIndex,
-  type Part,
-  ROOT_ID,
-} from '@p32/core';
+import { ancestors, type Box, filesUnder, type Floor, type MapIndex, ROOT_ID } from '@p32/core';
 import { holderIn, holdsFolders, isMadeUp, wholeFolder } from './folders.ts';
 import { go, type Place, usePlace } from './place.ts';
 import { startPlace } from './url.ts';
+import type { Workspace } from './workspace.ts';
 
 type View = Pick<Place, 'floor' | 'viewId'>;
 
@@ -90,8 +83,11 @@ export function enterGroup(index: MapIndex, id: string): void {
  * Where the code of a part is: inside its folder, or at its file. With several of them it is the
  * folder around them all, and the part stays selected, so its boxes light up there.
  */
-export function placeOfPart(index: MapIndex, id: string, part: Part | undefined): Partial<Place> {
-  const covers = new Set(part?.covers);
+export function placeOfPart(
+  { index, parts }: Pick<Workspace, 'index' | 'parts'>,
+  id: string,
+): Partial<Place> {
+  const covers = new Set(parts.find((part) => part.id === id)?.covers);
   const boxes = [...index.byId.values()].filter(
     (box) => box.id !== ROOT_ID && box.kind !== 'part' && !isMadeUp(box) && covers.has(box.path),
   );
@@ -123,18 +119,10 @@ export function goUp(index: MapIndex, place: Place): void {
 }
 
 /** Moves the map to where a box can be seen and selects it. */
-export function revealBox(
-  index: MapIndex,
-  id: string,
-  extra: { path?: string; tool?: string } = {},
-): void {
+export function revealBox(index: MapIndex, id: string, extra: Pick<Partial<Place>, 'tool'> = {}) {
   const box = index.byId.get(id);
   if (!box) return;
-  const { path, tool } = extra;
-  const place: Partial<Place> = {
-    selection: { kind: 'box', id, ...(path ? { path } : {}) },
-    ...(tool ? { tool } : {}),
-  };
-  if (box.kind === 'part') return go({ ...place, floor: 'business', viewId: ROOT_ID });
-  go({ ...place, ...viewHolding(index, box) });
+  const view: View =
+    box.kind === 'part' ? { floor: 'business', viewId: ROOT_ID } : viewHolding(index, box);
+  go({ selection: { kind: 'box', id }, ...extra, ...view });
 }

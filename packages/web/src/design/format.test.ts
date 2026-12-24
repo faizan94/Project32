@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, fileName, plural, shortNumber, shortSha } from './format.ts';
+import { ago, plural, shortNumber, shortSha } from './format.ts';
 
 describe('format', () => {
   it('shortens numbers', () => {
@@ -15,10 +15,6 @@ describe('format', () => {
       '01234567 plus uncommitted files',
     );
     expect(shortSha('WORKTREE')).toBe('WORKTREE');
-  });
-  it('takes the last part of a path', () => {
-    expect(fileName('a/b/c.ts')).toBe('c.ts');
-    expect(fileName('c.ts')).toBe('c.ts');
   });
 });
 

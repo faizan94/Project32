@@ -1,18 +1,7 @@
-import { type Box, fileId, groupId, indexMap, ROOT_ID } from '@p32/core';
+import { fileId, groupId, indexMap, ROOT_ID } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import { holderIn, insideOf, wholeFolder } from './folders.ts';
-
-const box = (id: string, parentId: string | null): Box => ({
-  id,
-  parentId,
-  lineCount: 1,
-  floor: id.startsWith('file') ? 'code' : 'architecture',
-  kind: id.startsWith('file') ? 'file' : 'group',
-  title: id,
-  summary: '',
-  path: id.slice(id.indexOf(':') + 1),
-  fileCount: 1,
-});
+import { box } from '../test/boxes.ts';
 
 const index = indexMap({
   schema: 1,

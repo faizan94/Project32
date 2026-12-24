@@ -2,7 +2,7 @@ import { useContext } from 'react';
 import { Button } from '../design/Button.tsx';
 import { Failed, Loading } from '../design/States.tsx';
 import { ToastHost } from '../design/toast.tsx';
-import { isFilled, Slot } from '../plugins/registry.tsx';
+import { Slot } from '../plugins/registry.tsx';
 import { useCoveredWidth } from '../state/narrow.ts';
 import { usePlace } from '../state/place.ts';
 import { useTarget, WorkspaceContext } from '../state/workspace.ts';
@@ -15,13 +15,10 @@ export function Shell() {
   const target = useTarget();
   const covered = useCoveredWidth();
   const inReview = usePlace((place) => place.reviewId !== null);
-  // Until a feature fills `change`, a review shows on the map as before.
-  const isChange = inReview && isFilled('change');
   return (
     <div className="flex h-full flex-col">
       <TopBar />
       {state.status === 'ready' && state.problem && <Stale {...state.problem} />}
-      {state.status === 'ready' && <Slot name="banner" props={{}} />}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {state.status === 'loading' && (
           <div className="flex-1 pt-[20vh]">
@@ -33,10 +30,10 @@ export function Shell() {
             <Failed error={state.error} onRetry={state.retry} />
           </div>
         )}
-        {state.status === 'ready' && isChange && <Slot name="change" props={{}} />}
-        {state.status === 'ready' && !isChange && (
+        {state.status === 'ready' && inReview && <Slot name="change" props={{}} />}
+        {state.status === 'ready' && !inReview && (
           <>
-            <Slot name={inReview ? 'side' : 'home'} props={{}} />
+            <Slot name="home" props={{}} />
             <main className="relative isolate min-w-0 flex-1 basis-0 xl:min-w-90">
               <Slot name="main" props={{}} />
             </main>

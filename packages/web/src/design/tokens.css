@@ -20,7 +20,6 @@
 
   --bar-height: 48px;
   --talk-height: 56px;
-  --side-width: 320px;
 }
 
 :root[data-theme='dark'] {

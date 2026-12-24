@@ -27,7 +27,7 @@ export const map: Feature = {
       title: 'Uses',
       icon: ArrowLeftRight,
       order: 25,
-      when: ({ target }) => target.kind === 'box' && !target.path,
+      when: ({ target }) => target.kind === 'box',
       Panel: UsesTool,
     },
   ],

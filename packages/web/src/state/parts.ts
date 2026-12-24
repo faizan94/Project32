@@ -9,10 +9,8 @@ import {
   type Overlay,
   type Part,
   partChanges,
-  partsOfChange,
   partsView,
 } from '@p32/core';
-import { filesByBox } from './changes.ts';
 
 /** The key under which places on the business floor are saved. */
 export const BUSINESS_VIEW = 'business';
@@ -40,14 +38,6 @@ export const withPartChanges = (diff: MapDiff, parts: Part[]): MapDiff => ({
   ...diff,
   boxes: { ...diff.boxes, ...partChanges(diff, parts) },
 });
-
-/** Changed files by box id, for parts, folders and files. */
-export function changedByBox({ files }: MapDiff, index: MapIndex, parts: Part[]) {
-  const found = filesByBox(files, index);
-  for (const file of files)
-    for (const id of partsOfChange([file], parts)) found.set(id, [...(found.get(id) ?? []), file]);
-  return found;
-}
 
 /** True when the AI wrote the text on the box and the person did not change it. */
 export const isAiText = (

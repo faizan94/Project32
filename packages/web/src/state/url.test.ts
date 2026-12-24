@@ -16,7 +16,7 @@ describe('place in the URL', () => {
         reviewId: 'r1',
         pointId: 'p2',
       },
-      { ...startPlace, selection: { kind: 'box', id: 'group:img', path: 'img/a&b.png' } },
+      { ...startPlace, selection: { kind: 'box', id: 'group:img/a&b' } },
     ];
     for (const place of places) expect(fromQuery(toQuery(place))).toEqual(place);
   });

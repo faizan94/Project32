@@ -32,7 +32,6 @@ export function MapCanvas() {
   const { nodes, edges, frames, isPlacing, error, retry } = useDrawing({
     id,
     view,
-    fitKey: id,
     marks,
     selection,
     // Every file is in a part, so nothing is outside that floor.
@@ -80,7 +79,7 @@ export function MapCanvas() {
           </Empty>
         </div>
       )}
-      <Canvas nodes={nodes} frames={frames} edges={edges} viewId={id} fitKey={id} />
+      <Canvas nodes={nodes} frames={frames} edges={edges} viewId={id} />
       <div
         style={{ right: covered }}
         className="pointer-events-none absolute top-0 left-0 z-10 flex p-3 *:pointer-events-auto"

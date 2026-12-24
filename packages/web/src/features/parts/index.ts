@@ -13,6 +13,8 @@ const PART_TOOL = 'part';
 
 function usePartActions(): Action[] {
   const target = useTarget();
+  const inReview = usePlace((place) => place.reviewId !== null);
+  if (inReview) return [];
   const actions: Action[] = [
     {
       id: 'draft-parts',

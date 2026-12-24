@@ -20,20 +20,12 @@ export function PartsMap({ partIds, failed }: SlotProps['parts-map']) {
   const { nodes, edges } = useDrawing({
     id: BUSINESS_VIEW,
     view,
-    fitKey: BUSINESS_VIEW,
     marks,
     selection: null,
   });
   return (
     <ReactFlowProvider>
-      <Canvas
-        nodes={nodes}
-        frames={[]}
-        edges={edges}
-        viewId={BUSINESS_VIEW}
-        fitKey={BUSINESS_VIEW}
-        readOnly
-      />
+      <Canvas nodes={nodes} frames={[]} edges={edges} viewId={BUSINESS_VIEW} readOnly />
     </ReactFlowProvider>
   );
 }

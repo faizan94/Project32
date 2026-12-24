@@ -8,6 +8,7 @@ import {
   sentBackNote,
   whyNoDecision,
   whyNote,
+  withDecision,
   worstFirst,
 } from './points.ts';
 
@@ -100,4 +101,12 @@ it('shows the failed example of a point first, and keeps the order of the others
     'x',
     'y',
   ]);
+});
+
+it('shows the decision of now on evidence that was read before it', () => {
+  const decision = { verdict: 'accepted', note: '', by: '', at: '', evidence: 'e1' } as const;
+  const before = evidence(point('a'));
+  expect(withDecision(before, point('a', { decision })).point.decision).toEqual(decision);
+  const decided = evidence(point('a', { decision }));
+  expect(withDecision(decided, point('a')).point.decision).toBeUndefined();
 });

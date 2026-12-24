@@ -3,21 +3,20 @@ import { ArrowRight, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { editOverlay } from '../../api/overlay.ts';
 import { ask } from '../../design/ask.tsx';
-import { Badge } from '../../design/Badge.tsx';
 import { Button } from '../../design/Button.tsx';
 import { plural } from '../../design/format.ts';
 import type { ToolProps } from '../../plugins/types.ts';
 import { parseLineId } from '../../state/lines.ts';
 import { revealBox } from '../../state/navigate.ts';
 import { go } from '../../state/place.ts';
+import { underlyingLines } from './connections.ts';
 import { removeLink } from './edits.ts';
-import { underlyingLines } from './underlying.ts';
 
 const SHOWN = 200;
 
 /** Shows why two boxes are connected and which files make the connection. */
 export function ConnectionTool({ target, workspace }: ToolProps) {
-  const { map, index, overlay, review } = workspace;
+  const { map, index, overlay } = workspace;
   const lines = useMemo(() => {
     const ends = target.kind === 'line' ? parseLineId(target.id) : null;
     return ends ? underlyingLines(map, index, ends) : [];
@@ -35,18 +34,14 @@ export function ConnectionTool({ target, workspace }: ToolProps) {
       )}
       {!own && (
         <ul className="space-y-1">
-          {lines.slice(0, SHOWN).map((line) => {
-            const change = review?.diff.lines[line.id];
-            return (
-              <li key={line.id} className="flex items-center gap-1.5">
-                <BoxLink id={line.from} index={index} />
-                <ArrowRight size={12} className="shrink-0 text-faint" aria-label="uses" />
-                <BoxLink id={line.to} index={index} />
-                {change && <Badge tone={change}>{change === 'added' ? 'New' : 'Removed'}</Badge>}
-                {line.reason && <span className="text-soft">{line.reason}</span>}
-              </li>
-            );
-          })}
+          {lines.slice(0, SHOWN).map((line) => (
+            <li key={line.id} className="flex items-center gap-1.5">
+              <BoxLink id={line.from} index={index} />
+              <ArrowRight size={12} className="shrink-0 text-faint" aria-label="uses" />
+              <BoxLink id={line.to} index={index} />
+              {line.reason && <span className="text-soft">{line.reason}</span>}
+            </li>
+          ))}
           {lines.length > SHOWN && <li className="text-faint">and {lines.length - SHOWN} more</li>}
         </ul>
       )}

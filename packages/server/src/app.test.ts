@@ -22,7 +22,8 @@ import {
 } from '@p32/core';
 import { createApp } from './app.ts';
 import { createProject, withoutOwnFiles } from './project.ts';
-import { batches, findBox, findPath } from './routes/ai.ts';
+import { batches, findPath } from './ai/files.ts';
+import { findBox } from './routes/ai.ts';
 import { whyNot } from './routes/reviews.ts';
 
 let root = '';

@@ -74,7 +74,7 @@ function List({ title, none, list, index }: ListProps) {
 
 /** The numbers in one line, so they are seen without opening the tab. */
 export function UsesLine({ target, workspace }: ToolProps) {
-  if (target.kind !== 'box' || target.path) return null;
+  if (target.kind !== 'box') return null;
   const { uses, usedBy } = connectionsOf(workspace, target.box.id);
   if (uses.length + usedBy.length === 0) return null;
   return (

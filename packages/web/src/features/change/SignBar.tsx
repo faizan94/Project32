@@ -33,7 +33,7 @@ export function SignBar({ state, actions }: SignBarProps) {
       <Button
         icon={verdict === 'rejected' ? CornerUpLeft : Stamp}
         variant={verdict === 'rejected' ? 'danger' : 'primary'}
-        className="w-full"
+        className="h-auto! min-h-8 w-full py-1 whitespace-normal!"
         disabled={verdict === null || actions.busy}
         onClick={() => void askSign(actions, state)}
       >

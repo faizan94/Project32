@@ -20,12 +20,6 @@ export const keys = {
   /** All that was read on the points of a review. */
   evidence: (id: string) => ['evidence', id],
   reviewDiff: (id: string | null) => ['review-diff', id],
-  file: (path: string, ref: string | undefined, fingerprint: string | undefined) => [
-    'file',
-    path,
-    ref,
-    fingerprint,
-  ],
 };
 
 export const useProject = () => useQuery({ queryKey: keys.project, queryFn: api.project });
@@ -40,7 +34,7 @@ export const useFreshReviews = () =>
   useQuery({ queryKey: keys.reviews, queryFn: api.reviews, staleTime: 0 });
 
 export const useMapDoc = (enabled: boolean) =>
-  useQuery({ queryKey: ['map'], queryFn: () => api.map(), enabled });
+  useQuery({ queryKey: ['map'], queryFn: api.map, enabled });
 
 // Edits are kept in this query until they are saved, so it is never refetched on its own.
 export const useOverlay = () =>
@@ -82,12 +76,8 @@ export const useReviewDiff = (id: string | null, stamp: string | undefined) =>
     placeholderData: (old, query) => (query?.queryKey[1] === id ? old : undefined),
   });
 
-/** In a review the fingerprint is part of the key, so changed code is read again. */
-export const useFile = (path: string, ref?: string, fingerprint?: string) =>
-  useQuery({
-    queryKey: keys.file(path, ref, fingerprint),
-    queryFn: () => api.file(path, ref),
-  });
+export const useFile = (path: string) =>
+  useQuery({ queryKey: ['file', path], queryFn: () => api.file(path) });
 
 /**
  * The fingerprint is part of the key, so changed code is read again. The text can be newer than
@@ -110,14 +100,6 @@ export const useEvidence = (id: string, pointId: string | null, hash: string | u
     queryFn: () => api.evidence(id, pointId ?? ''),
     enabled: pointId !== null && hash !== undefined,
     staleTime: 0,
-  });
-
-/** version changes with the code and the intent. A guide only holds for one of them. */
-export const useSavedBrief = (reviewId: string, version: string) =>
-  useQuery({
-    queryKey: ['saved-brief', reviewId, version],
-    queryFn: ({ signal }) => api.savedBrief(reviewId, signal),
-    staleTime: Infinity,
   });
 
 export const useRecord = (id: string) =>

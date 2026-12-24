@@ -1,21 +1,18 @@
+import type { Box } from '@p32/core';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { AiMark } from '../design/AiMark.tsx';
-import { Badge } from '../design/Badge.tsx';
 import { IconButton } from '../design/Button.tsx';
 import { ErrorBoundary } from '../design/ErrorBoundary.tsx';
 import { onRovingKey, rovingTab } from '../design/roving.ts';
 import { plural } from '../design/format.ts';
-import { statusLabel, statusTone } from '../design/tone.ts';
 import { allTools, Slot } from '../plugins/registry.tsx';
 import type { ToolProps } from '../plugins/types.ts';
 import { go, usePlace } from '../state/place.ts';
 import { useInspectorWidth } from '../state/narrow.ts';
 import { isAiText } from '../state/parts.ts';
-import type { Target, Workspace } from '../state/workspace.ts';
+import type { Workspace } from '../state/workspace.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
-
-type BoxTarget = Extract<Target, { kind: 'box' }>;
 
 export function Inspector(props: ToolProps) {
   const width = useInspectorWidth();
@@ -23,7 +20,7 @@ export function Inspector(props: ToolProps) {
   const tools = allTools().filter((tool) => tool.when(props));
   const open = tools.find((tool) => tool.id === wanted) ?? tools[0];
   const { target } = props;
-  const targetKey = target.kind === 'box' ? `${target.box.id}|${target.path ?? ''}` : target.id;
+  const targetId = target.kind === 'box' ? target.box.id : target.id;
   return (
     <aside
       aria-label="Inspector"
@@ -60,12 +57,11 @@ export function Inspector(props: ToolProps) {
       </div>
       <div role="tabpanel" aria-label={open?.title} className="min-h-0 flex-1 overflow-auto">
         {open && (
-          <ErrorBoundary key={`${open.id}|${targetKey}`}>
+          <ErrorBoundary key={`${open.id}|${targetId}`}>
             <open.Panel {...props} />
           </ErrorBoundary>
         )}
       </div>
-      <Slot name="inspector-footer" props={props} />
     </aside>
   );
 }
@@ -79,7 +75,7 @@ function Heading({ target, workspace }: ToolProps) {
             {target.from.title} <span className="text-faint">to</span> {target.to.title}
           </h2>
         ) : (
-          <BoxHeading target={target} workspace={workspace} />
+          <BoxHeading box={target.box} workspace={workspace} />
         )}
       </div>
       <IconButton icon={X} label="Close" onClick={() => go({ selection: null })} />
@@ -87,30 +83,24 @@ function Heading({ target, workspace }: ToolProps) {
   );
 }
 
-function BoxHeading({ target, workspace }: { target: BoxTarget; workspace: Workspace }) {
-  const { box, path, changed } = target;
-  const status = path ? undefined : workspace.review?.diff.boxes[box.id]?.status;
+function BoxHeading({ box, workspace }: { box: Box; workspace: Workspace }) {
   // Made-up groups such as "Files" and "Other" have no real folder to show.
-  const shown = path ?? (box.path.includes('~') ? '' : box.path);
+  const shown = box.path.includes('~') || box.path === box.title ? '' : box.path;
   return (
     <>
-      <div className="flex items-center gap-2">
-        <h2 className="truncate text-title font-semibold" title={box.title}>
-          {path ? path.slice(path.lastIndexOf('/') + 1) : box.title}
-        </h2>
-        {status && <Badge tone={statusTone[status]}>{statusLabel[status]}</Badge>}
-      </div>
+      <h2 className="truncate text-title font-semibold" title={box.title}>
+        {box.title}
+      </h2>
       <p className="truncate text-xs text-faint" title={shown}>
         {[
-          shown !== box.title && shown,
-          box.kind !== 'file' && !path && plural(box.fileCount, 'file'),
-          !path && plural(box.lineCount, 'line'),
-          changed.length > 0 && box.kind !== 'file' && !path && `${changed.length} changed`,
+          shown,
+          box.kind !== 'file' && plural(box.fileCount, 'file'),
+          plural(box.lineCount, 'line'),
         ]
           .filter(Boolean)
           .join(', ')}
       </p>
-      {box.summary && !path && (
+      {box.summary && (
         <p className="mt-1 text-soft">
           {isAiText(workspace, box) && <AiMark />}
           {box.summary}

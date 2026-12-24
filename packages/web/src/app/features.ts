@@ -1,12 +1,8 @@
 import { change } from '../features/change/index.ts';
-import { chat } from '../features/chat/index.ts';
 import { code } from '../features/code/index.ts';
 import { commandPalette } from '../features/command-palette/index.ts';
 import { diff } from '../features/diff/index.ts';
-import { explain } from '../features/explain/index.ts';
-import { firstRun } from '../features/first-run/index.ts';
 import { home } from '../features/home/index.ts';
-import { make } from '../features/make/index.ts';
 import { map } from '../features/map/index.ts';
 import { model } from '../features/model/index.ts';
 import { notes } from '../features/notes/index.ts';
@@ -27,13 +23,9 @@ export const features: Feature[] = [
   parts,
   code,
   diff,
-  explain,
-  chat,
   notes,
-  make,
   model,
   theme,
   voice,
   commandPalette,
-  firstRun,
 ];

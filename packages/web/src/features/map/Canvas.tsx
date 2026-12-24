@@ -41,23 +41,16 @@ interface CanvasProps {
   /** With frames, boxes stay where the layout puts them. */
   frames: FrameNode[];
   edges: LineEdge[];
+  /** The key of the saved places. The map is fitted to the window when it changes. */
   viewId: string;
-  /** The map is fitted to the window when this changes. */
-  fitKey: string;
   /** Only to look at: no selecting, opening or moving. */
   readOnly?: boolean;
 }
 
-export function Canvas({
-  nodes: boxes,
-  frames,
-  edges,
-  viewId,
-  fitKey,
-  readOnly = false,
-}: CanvasProps) {
+export function Canvas({ nodes: boxes, frames, edges, viewId, readOnly = false }: CanvasProps) {
   const given = useMemo((): MapNode[] => [...frames, ...boxes], [frames, boxes]);
-  const { index, parts } = useWorkspace();
+  const workspace = useWorkspace();
+  const { index } = workspace;
   const [nodes, setNodes, onNodesChange] = useNodesState<MapNode>(given);
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => setNodes(given), [given, setNodes]);
@@ -66,21 +59,14 @@ export function Canvas({
   const { setMoved } = useViewport({
     nodes: lit.length > 0 ? lit : given,
     edges,
-    fitKey,
+    fitKey: viewId,
     wrapper,
   });
 
   const open = (id: string) => {
     const kind = index.byId.get(id)?.kind;
     if (kind === 'group') enterGroup(index, id);
-    else if (kind === 'part')
-      go(
-        placeOfPart(
-          index,
-          id,
-          parts.find((part) => part.id === id),
-        ),
-      );
+    else if (kind === 'part') go(placeOfPart(workspace, id));
     else go({ selection: { kind: 'box', id }, tool: kind === 'file' ? 'code' : null });
   };
 

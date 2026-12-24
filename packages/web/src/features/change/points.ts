@@ -74,3 +74,9 @@ const WORST_FIRST = { failed: 0, 'not tried': 1, passed: 2 };
 /** A failed example must not stand below the ones that passed. */
 export const worstFirst = ({ examples }: PointEvidence): PointEvidence['examples'] =>
   examples.toSorted((a, b) => WORST_FIRST[a.outcome.result] - WORST_FIRST[b.outcome.result]);
+
+/** Evidence is kept by its hash, and a decision or a label does not change the hash. */
+export const withDecision = (
+  shown: PointEvidence,
+  { decision, label }: ChangePoint,
+): PointEvidence => ({ ...shown, point: { ...shown.point, decision, label } });

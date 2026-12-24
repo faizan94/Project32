@@ -1,6 +1,5 @@
 import type { Point } from '@p32/core';
-import { touches } from './fit.ts';
-import type { Anchor, Rect } from './geometry.ts';
+import type { Anchor } from './geometry.ts';
 
 const RADIUS = 10;
 const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
@@ -25,48 +24,6 @@ export function roundedPath(points: Point[]): string {
       return `L${start.x},${start.y} Q${point.x},${point.y} ${end.x},${end.y}`;
     })
     .join(' ');
-}
-
-/** The point at a share of the line, from 0 to 1. */
-function pointAt(points: Point[], share: number): Point {
-  const steps = points.slice(1).map((to, i) => ({ from: points[i] ?? to, to }));
-  let left = steps.reduce((sum, { from, to }) => sum + distance(from, to), 0) * share;
-  for (const { from, to } of steps) {
-    const length = distance(from, to);
-    if (left <= length) return towards(from, to, left);
-    left -= length;
-  }
-  return points[0] ?? { x: 0, y: 0 };
-}
-
-/** Tried in this order, so the label is as close to the middle as it can be. */
-const SHARES = Array.from(
-  { length: 41 },
-  (_, i) => 0.5 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.02,
-);
-
-/** The middle of the label where it touches no box. null when there is no room for it. */
-export function freeSpot(
-  points: Point[],
-  size: { width: number; height: number },
-  boxes: Rect[],
-): Point | null {
-  const isFree = ({ x, y }: Point) => {
-    const label = { x: x - size.width / 2, y: y - size.height / 2, ...size };
-    return !boxes.some((box) => touches(label, box));
-  };
-  return SHARES.map((share) => pointAt(points, share)).find(isFree) ?? null;
-}
-
-/** Points along a curve with two control points, close enough to place a label. */
-export function curvePoints([a, b, c, d]: [Point, Point, Point, Point]): Point[] {
-  return Array.from({ length: 21 }, (_, i) => {
-    const t = i / 20;
-    const u = 1 - t;
-    const at = (key: 'x' | 'y') =>
-      u ** 3 * a[key] + 3 * u * u * t * b[key] + 3 * u * t * t * c[key] + t ** 3 * d[key];
-    return { x: at('x'), y: at('y') };
-  });
 }
 
 /** Where the line ends and which side of the box it reaches. */

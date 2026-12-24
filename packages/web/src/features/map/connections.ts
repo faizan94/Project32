@@ -2,10 +2,12 @@ import {
   ancestors,
   type Box,
   filesUnder,
+  type Line,
   type MapDoc,
   type MapIndex,
   type MapView,
 } from '@p32/core';
+import type { LineEnds } from '../../state/lines.ts';
 import type { Workspace } from '../../state/workspace.ts';
 
 export interface Connection {
@@ -18,11 +20,9 @@ export interface Connections {
   usedBy: Connection[];
 }
 
-const isUse = ({ kind }: { kind: string }): boolean => kind !== 'realizes';
-
 /** Between parts the lines are already rolled up. */
 function betweenParts({ index, partsView }: PartsMap, id: string): Connections {
-  const lines = partsView.lines.filter((line) => line.change !== 'removed');
+  const { lines } = partsView;
   const named = (other: string, count: number): Connection[] => {
     const box = index.byId.get(other);
     return box ? [{ box, count }] : [];
@@ -56,7 +56,7 @@ export function connectionsOf(workspace: PartsMap, id: string): Connections {
     const name = nameFor(other);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   };
-  for (const line of map.lines.filter(isUse)) {
+  for (const line of map.lines) {
     const [from, to] = [inside.has(line.from), inside.has(line.to)];
     if (from && !to) add(uses, line.to);
     if (to && !from) add(usedBy, line.from);
@@ -94,12 +94,22 @@ export function outsideOf(map: MapDoc, index: MapIndex, view: MapView): Map<stri
     sets[way].add(other);
     found.set(id, sets);
   };
-  for (const line of map.lines.filter(isUse)) {
+  for (const line of map.lines) {
     const [from, to] = [holder(line.from), holder(line.to)];
     if (from && !to) add(from, 'uses', line.to);
     if (to && !from) add(to, 'usedBy', line.from);
   }
   return new Map(
     [...found].map(([id, { uses, usedBy }]) => [id, { uses: uses.size, usedBy: usedBy.size }]),
+  );
+}
+
+/** The real lines a drawn line stands for: those between anything inside its two ends. */
+export function underlyingLines(map: MapDoc, index: MapIndex, ends: LineEnds): Line[] {
+  const inside = (id: string) => new Set([id, ...filesUnder(index, id).map((box) => box.id)]);
+  const from = inside(ends.from);
+  const to = inside(ends.to);
+  return map.lines.filter(
+    (line) => line.kind === ends.kind && from.has(line.from) && to.has(line.to),
   );
 }

@@ -183,7 +183,7 @@ describe('what a person writes', () => {
 
 describe('signing', () => {
   it('needs every point accepted, and freezes what was signed', async () => {
-    const { project, close, accept, call, commit, state, look, id, at } = await reviewed([
+    const { project, close, accept, call, commit, state, look, patch, id, at } = await reviewed([
       point('p', ['b.ts', 'c.ts', 'pay/a.ts']),
     ]);
     const pay = { id: 'part:pay', title: 'Billing', summary: '', covers: ['pay'] };
@@ -216,6 +216,7 @@ describe('signing', () => {
     });
     const saved = await project.store.readReview(id);
     expect((await look('p')).status).toBe(200);
+    expect((await patch('b.ts')).status).toBe(200);
     expect(await project.store.readReview(id)).toEqual(saved);
     expect((await call('POST', `${at}/points`)).status).toBe(409);
     // Opened again, it shows the code of today.
