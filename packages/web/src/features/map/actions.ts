@@ -152,5 +152,6 @@ async function askReset(viewId: string): Promise<void> {
   });
   if (yes === null) return;
   editOverlay((overlay) => resetPositions(overlay, viewId));
-  requestFit();
+  // The boxes move in the next step.
+  setTimeout(requestFit);
 }

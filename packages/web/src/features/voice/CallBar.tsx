@@ -1,7 +1,7 @@
 import { PRODUCT } from '@p32/core';
 import clsx from 'clsx';
 import { ArrowUp, Mic, Square, X } from 'lucide-react';
-import { type SubmitEvent, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type SubmitEvent, useEffect, useRef, useState } from 'react';
 import { Markdown } from '../../adapters/Markdown.tsx';
 import { Button, IconButton } from '../../design/Button.tsx';
 import { openQuestion } from '../../design/ask.tsx';
@@ -13,14 +13,49 @@ import { useSettings } from '../../state/settings.ts';
 import { MAX_TEXT, type Phase } from './call.ts';
 import { browserEars, canDictate, useOnDevice } from './recognition.ts';
 import { browserVoice } from './speech.ts';
-import { hangUp, setOpenMic, talkTo, useCall } from './store.ts';
+import { holdWithSpace } from './space.ts';
+import { hangUp, setOpenMic, talk, talkTo, useCall } from './store.ts';
 import { VoiceChoice } from './VoiceChoice.tsx';
 
-/** The bar on the map. Gives way to the one in a dialog when a dialog is open. */
-export function MapCallBar() {
+/** Always at the bottom of the page. While the talk is on, what is said stands above it. */
+export function TalkBar() {
   const on = useCall((store) => store.on);
   const dialog = useTopDialog();
-  return on && !dialog && <CallBar />;
+  const covered = useCoveredWidth();
+  // Only a browser that can listen needs the key.
+  useEffect(() => (browserEars ? holdWithSpace(talk) : undefined), []);
+  // In a dialog the talk goes on there.
+  const isElsewhere = on && dialog !== null;
+  return (
+    <div className="relative z-20 flex h-(--talk-height) shrink-0 items-center border-t border-edge bg-surface px-3">
+      {!isElsewhere && (
+        <>
+          {on && (
+            <div
+              style={{ right: covered }}
+              className="pointer-events-none absolute bottom-full left-0 flex justify-center px-3 pb-3"
+            >
+              <TalkPanel />
+            </div>
+          )}
+          <div className="mx-auto w-full max-w-2xl">
+            <TalkRow />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The same in a dialog, which blocks the rest of the page. */
+export function DialogTalk() {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-3">
+      <TalkPanel>
+        <TalkRow inDialog />
+      </TalkPanel>
+    </div>
+  );
 }
 
 const byTyping = `${talkTo} by typing`;
@@ -40,87 +75,91 @@ const silent: Partial<Record<Phase, string>> = {
 /** Keys that only move around must not cut an answer off. */
 const MOVING_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta']);
 
-export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
-  const { state, call } = useCall();
-  const covered = useCoveredWidth();
-  const { phase, status, live, heard, reply, problem, noMic } = state;
+function TalkPanel({ children }: { children?: ReactNode }) {
+  const { live, heard, reply, problem, noMic } = useCall((store) => store.state);
   const said = live || heard;
+  return (
+    <section
+      aria-label={talkTo}
+      className="appear pointer-events-auto w-full max-w-md space-y-2.5 rounded-panel border border-edge-strong bg-surface p-3 shadow-float"
+    >
+      {!said && !reply && !problem && (
+        <p className="text-soft">
+          Try &quot;open billing&quot;, &quot;what needs me?&quot; or &quot;what changed here?&quot;
+        </p>
+      )}
+      {said && (
+        <p className={clsx('[overflow-wrap:anywhere]', live ? 'text-faint' : 'text-soft')}>
+          <span className="text-faint">You: </span>
+          {said}
+        </p>
+      )}
+      {reply && (
+        <div aria-live="polite" className="max-h-48 overflow-auto">
+          <p className="text-faint">{PRODUCT.name}:</p>
+          <Markdown text={reply} />
+        </div>
+      )}
+      {problem && <p className="text-removed [overflow-wrap:anywhere]">{problem}</p>}
+      <MicChoice />
+      {browserEars && browserVoice && !noMic && <VoiceChoice />}
+      {children}
+    </section>
+  );
+}
+
+function TalkRow({ inDialog = false }: { inDialog?: boolean }) {
+  const { on, state, call } = useCall();
+  const { phase, status, noMic } = state;
   const busy = phase === 'thinking' || phase === 'answering';
   return (
     <div
-      style={{ right: inDialog ? 0 : covered }}
-      className={clsx(
-        'pointer-events-none bottom-4 left-0 z-20 flex justify-center pr-3',
-        inDialog ? 'fixed pl-3' : 'absolute pl-14',
-      )}
+      className="flex items-center gap-2"
+      onKeyDown={(event) => !MOVING_KEYS.has(event.key) && call?.interrupt()}
     >
-      <section
-        aria-label={talkTo}
-        onKeyDown={(event) => !MOVING_KEYS.has(event.key) && call?.interrupt()}
-        className="appear pointer-events-auto w-full max-w-md space-y-2.5 rounded-panel border border-edge-strong bg-surface p-3 shadow-float"
-      >
-        <div className="flex items-center gap-2.5">
+      {on && (
+        <>
           <span aria-hidden className="call-orb" data-phase={phase} />
-          <p role="status" className="min-w-0 flex-1 truncate font-semibold">
+          <p role="status" className="max-w-52 shrink-0 truncate font-semibold">
             {status || ((noMic || !canDictate) && silent[phase]) || labels[phase]}
           </p>
-          {busy && (
-            <Button icon={Square} onClick={() => call?.interrupt()}>
-              Stop
-            </Button>
-          )}
-          <IconButton
-            icon={X}
-            label="End the talk"
-            onClick={hangUp}
-            className="bg-removed/15 text-removed hover:bg-removed/25 hover:text-removed"
-          />
-        </div>
-        {!said && !reply && !problem && (
-          <p className="text-soft">
-            Try &quot;open billing&quot;, &quot;next file&quot; or &quot;what is risky here?&quot;
-          </p>
-        )}
-        {said && (
-          <p className={clsx('[overflow-wrap:anywhere]', live ? 'text-faint' : 'text-soft')}>
-            <span className="text-faint">You: </span>
-            {said}
-          </p>
-        )}
-        {reply && (
-          <div aria-live="polite" className="max-h-32 overflow-auto">
-            <p className="text-faint">{PRODUCT.name}:</p>
-            <Markdown text={reply} />
-          </div>
-        )}
-        {problem && <p className="text-removed [overflow-wrap:anywhere]">{problem}</p>}
-        <div className="flex items-center gap-1.5">
-          {canDictate && <HoldButton />}
-          <TypeIt inDialog={inDialog} onSend={(text) => call?.hear(text)} />
-        </div>
-        <MicChoice />
-        {browserEars && browserVoice && !noMic && <VoiceChoice />}
-      </section>
+        </>
+      )}
+      {canDictate && <HoldButton />}
+      <TypeIt inDialog={inDialog} />
+      {busy && (
+        <Button icon={Square} onClick={() => call?.interrupt()}>
+          Stop
+        </Button>
+      )}
+      {on && (
+        <IconButton
+          icon={X}
+          label="End the talk"
+          onClick={hangUp}
+          className="bg-removed/15 text-removed hover:bg-removed/25 hover:text-removed"
+        />
+      )}
     </div>
   );
 }
 
 function HoldButton() {
-  const { state, call } = useCall();
+  const held = useCall((store) => store.state.held);
   // The bar can go away while the button is down.
-  useEffect(() => () => call?.release(), [call]);
+  useEffect(() => talk.release, []);
   return (
     <IconButton
       icon={Mic}
       label="Hold to talk"
-      aria-pressed={state.held}
+      aria-pressed={held}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
-        call?.hold();
+        talk.hold();
       }}
-      onPointerUp={() => call?.release()}
-      onPointerCancel={() => call?.release()}
-      className={clsx('size-8 bg-hover', state.held && 'bg-removed/15 text-removed')}
+      onPointerUp={talk.release}
+      onPointerCancel={talk.release}
+      className={clsx('size-8 bg-hover', held && 'bg-removed/15 text-removed')}
     />
   );
 }
@@ -155,18 +194,18 @@ function MicChoice() {
   );
 }
 
-function TypeIt({ inDialog, onSend }: { inDialog: boolean; onSend: (text: string) => void }) {
+function TypeIt({ inDialog }: { inDialog: boolean }) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   // The bar moves into a dialog and back. A dialog with its own fields keeps the focus.
   useEffect(() => {
     const { typing } = useCall.getState();
-    if (inDialog ? typing && openQuestion() : typing || !canDictate) input.current?.focus();
+    if (typing && (!inDialog || openQuestion())) input.current?.focus();
   }, [inDialog]);
   const send = (event: SubmitEvent) => {
     event.preventDefault();
     if (text.trim() === '') return;
-    onSend(text);
+    talk.hear(text);
     setText('');
   };
   return (
@@ -174,8 +213,10 @@ function TypeIt({ inDialog, onSend }: { inDialog: boolean; onSend: (text: string
       <Input
         ref={input}
         data-call-input
-        aria-label="Type instead of talking"
-        placeholder={canDictate ? 'Or type it' : 'Type what you want'}
+        aria-label={talkTo}
+        placeholder={
+          canDictate ? 'Ask or say what to do. Hold Space to talk.' : 'Ask or say what to do'
+        }
         maxLength={MAX_TEXT}
         value={text}
         onChange={(event) => setText(event.target.value)}

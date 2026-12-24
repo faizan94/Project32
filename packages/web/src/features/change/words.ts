@@ -27,11 +27,11 @@ export function readValue(text: string, like: Value | undefined): Value {
   return typed === 'nothing' || typed === 'null' ? null : typed;
 }
 
-/** What one side of the comparison gave, in a few words. */
-export function runText(run: Run | undefined): string {
-  if (!run) return 'not run';
-  if (run.actual !== undefined && run.problem === undefined) return valueText(run.actual);
-  return run.problem ?? 'no value';
+/** What one side of the comparison gave. why: the reason when it gave no value. */
+export function gaveText(run: Run | undefined): { text: string; why?: string } {
+  if (!run) return { text: 'not run' };
+  if (run.problem === undefined && run.actual !== undefined) return { text: valueText(run.actual) };
+  return run.problem === undefined ? { text: 'no value' } : { text: 'no value', why: run.problem };
 }
 
 /** The value that counts as right. Nobody knows it yet while the AI has two answers. */

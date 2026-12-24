@@ -56,8 +56,8 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
   useEffect(() => {
     latest.current = { nodes, edges };
   });
-  // Grows when boxes get a description. Dragging a box does not change it.
-  const amount = nodes.reduce((sum, node) => sum + (node.height ?? 0), 0);
+  // Changes with the boxes and their descriptions. Dragging a box does not change it.
+  const content = nodes.map((node) => `${node.id} ${node.height}`).join();
   const ready = viewportInitialized && nodes.length > 0 && width > 0 && height > 0;
 
   useEffect(() => {
@@ -66,7 +66,7 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
     const wasAsked = before.requests !== requests;
     const isAsked = wasAsked && kind === 'fit';
     const isNew = before.fitKey !== fitKey;
-    const room = `${width} ${height} ${covered} ${amount}`;
+    const room = `${width} ${height} ${covered} ${content}`;
     if (wasAsked && kind !== 'fit') {
       Object.assign(before, { requests, moved: true });
       const factor = kind === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP;
@@ -117,7 +117,7 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
     width,
     height,
     covered,
-    amount,
+    content,
     selection,
     wrapper,
     getViewport,

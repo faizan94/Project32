@@ -10,6 +10,8 @@ import type * as Commands from './commands.ts';
 import type * as Screen from './ChangeScreen.tsx';
 import { evidence, example, failed, point, stateOf } from './fixtures.ts';
 
+vi.mock('../../state/narrow.ts', () => ({ useIsNarrow: () => false }));
+
 let screen: typeof Screen;
 let queries: typeof Queries;
 let workspace: typeof WorkspaceState;
@@ -23,22 +25,23 @@ beforeAll(async () => {
   commands = await import('./commands.ts');
 });
 
-const files: FileChange[] = [{ path: 'a.ts', status: 'modified', additions: 1, deletions: 0 }];
+const files: FileChange[] = [
+  { path: 'a.ts', status: 'modified', additions: 1, deletions: 0, binary: false },
+];
 const map: MapDoc = { schema: 1, boxes: [], lines: [] };
 
 function inChange(state: ReviewState, Part: () => React.ReactNode): string {
   const { queryClient, keys } = queries;
   queryClient.setQueryData(keys.review('r1'), state);
   const diff = { map, files, boxes: {}, lines: {} } as unknown as MapDiff;
-  const overlay = { parts: [] } as unknown as WorkspaceState.Workspace['overlay'];
   const value: WorkspaceState.WorkspaceState = {
     status: 'ready',
     workspace: {
       map,
       index: indexMap(map),
-      overlay,
+      parts: [],
       review: { state, diff, changed: new Map(), version: 'v' },
-    },
+    } as unknown as WorkspaceState.Workspace,
   };
   return renderToStaticMarkup(
     createElement(

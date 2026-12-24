@@ -1,20 +1,19 @@
 import type { PointEvidence, ReviewState } from '@p32/core';
-import { Code, Pencil, Sparkles } from 'lucide-react';
+import { Pencil, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAi } from '../../api/ai.ts';
 import { Button, IconButton } from '../../design/Button.tsx';
 import { Notice, Working } from '../../design/States.tsx';
-import { Slot } from '../../plugins/registry.tsx';
 import { cancelStep, draftExamples, useStep } from './draft.ts';
 import { ExampleCard } from './ExampleCard.tsx';
 import { KindSwitch } from './KindSwitch.tsx';
 import { MarkBadge } from './MarkBadge.tsx';
 import { guessMark, pointMarks } from './marks.ts';
+import { PointCode } from './PointCode.tsx';
 import { PointFiles } from './PointFiles.tsx';
-import { codeToSee } from './points.ts';
+import { codeToSee, worstFirst } from './points.ts';
 import { askPointText } from './questions.ts';
 import { RunBar } from './RunBar.tsx';
-import { toggleCode, useChangeUi } from './ui.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 import { NOBODY } from './words.ts';
 
@@ -27,11 +26,9 @@ interface EvidenceProps {
 /** Everything one decision rests on, for the open point. */
 export function Evidence({ shown, state, actions }: EvidenceProps) {
   const { point, files, examples } = shown;
-  const codeOf = useChangeUi((ui) => ui.codeOf);
   const closed = state.review.approval !== undefined;
   const isTool = point.by === 'tool';
   const left = closed ? 0 : codeToSee(shown, state).length;
-  const isCodeOpen = codeOf === point.id;
   return (
     <article className="mx-auto max-w-4xl space-y-6 p-5">
       <header className="space-y-2">
@@ -66,7 +63,7 @@ export function Evidence({ shown, state, actions }: EvidenceProps) {
         <RunBar state={state} />
         {examples.length > 0 ? (
           <ul className="space-y-3">
-            {examples.map(({ example, outcome }) => (
+            {worstFirst(shown).map(({ example, outcome }) => (
               <ExampleCard
                 key={example.id}
                 example={example}
@@ -97,10 +94,7 @@ export function Evidence({ shown, state, actions }: EvidenceProps) {
             {left === 1 ? '1 more file' : `${left} more files`} before you accept.
           </Notice>
         )}
-        <Button icon={Code} aria-expanded={isCodeOpen} onClick={() => toggleCode(point.id)}>
-          {isCodeOpen ? 'Hide code' : 'Show code'}
-        </Button>
-        {isCodeOpen && <Slot name="code" props={{ paths: point.files }} />}
+        <PointCode point={point} />
       </Section>
     </article>
   );

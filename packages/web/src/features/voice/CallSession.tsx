@@ -15,12 +15,11 @@ import { useAllActions } from '../../plugins/registry.tsx';
 import { useSettings } from '../../state/settings.ts';
 import { usePlace } from '../../state/place.ts';
 import { type CallDeps, createCall, type Questions } from './call.ts';
-import { CallBar } from './CallBar.tsx';
+import { DialogTalk } from './CallBar.tsx';
 import { browserEars } from './recognition.ts';
 import { createRenderWaiter } from './renders.ts';
-import { holdWithSpace } from './space.ts';
 import { browserVoice } from './speech.ts';
-import { useCall } from './store.ts';
+import { runFirst, useCall } from './store.ts';
 import { watchTyping } from './typing.ts';
 import { watchTalk } from './talk.ts';
 
@@ -38,7 +37,7 @@ const questions: Questions = {
   ask: async (title) => (await ask({ title, confirm: 'Yes' })) !== null,
 };
 
-/** Runs the call while it is on. The bar is on the map, or in a dialog when one is open. */
+/** Runs the call while it is on. The bar is at the bottom, or in a dialog when one is open. */
 export function CallSession() {
   const on = useCall((store) => store.on);
   const dialog = useTopDialog();
@@ -46,7 +45,7 @@ export function CallSession() {
   return (
     <>
       <Session />
-      {dialog && createPortal(<CallBar inDialog />, dialog)}
+      {dialog && createPortal(<DialogTalk />, dialog)}
     </>
   );
 }
@@ -68,10 +67,11 @@ function Session() {
       questions,
       actions: () => latest.current,
       about: () => {
-        const { selection, reviewId } = usePlace.getState();
+        const { selection, reviewId, pointId } = usePlace.getState();
         return {
           ...(selection?.kind === 'box' ? { boxId: selection.id } : {}),
           ...(reviewId ? { reviewId } : {}),
+          ...(reviewId && pointId ? { pointId } : {}),
         };
       },
       ask: api.call,
@@ -80,15 +80,15 @@ function Session() {
     };
     const call = createCall(deps, useSettings.getState().openMic);
     useCall.setState({ call });
+    // Later, because React runs an effect twice while developing.
+    queueMicrotask(runFirst);
     const stopToasts = onToast(({ text, tone }) => {
       if (tone === 'removed') call.announce(text);
     });
     // Enter in the call must never press a button of a question.
     setQuietFocus(true);
     const stopTyping = watchTyping((typing) => useCall.setState({ typing }));
-    const stopSpace = browserEars && holdWithSpace(call);
     return () => {
-      stopSpace?.();
       stopTyping();
       setQuietFocus(false);
       stopToasts();

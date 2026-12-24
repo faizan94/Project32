@@ -11,7 +11,7 @@ import { z } from 'zod';
 import type { Project } from '../project.ts';
 import { itemsOf, line, type Ask } from './answer.ts';
 import { changeText, codeAround } from './context.ts';
-import { BLIND_SCHEMA, EXAMPLES_SCHEMA, SYSTEM } from './prompts.ts';
+import { BLIND_SCHEMA, SYSTEM, examplesSchema } from './prompts.ts';
 
 const MAX_EXAMPLES = 8;
 const MAX_SCRIPT = 20_000;
@@ -48,9 +48,9 @@ export async function draftExamples(
 ): Promise<{ examples: Example[]; dropped: number }> {
   // Short names, so the AI can copy them. The worries stay out: a checker looks for itself.
   const ids = new Map(points.map((point, i) => [`p${i + 1}`, point]));
+  const wishes = sentencesOf(review.intent);
   const prompt = [
-    `# What the person asked for\n${review.intent}`,
-    `# The points someone else drafted, only for filing\n${[...ids].map(([id, { text }]) => `- ${id}: ${text}`).join('\n')}`,
+    `# What the person asked for, sentence by sentence\n${wishes.map((text) => `- ${text}`).join('\n')}`,
     ...(kept.length > 0
       ? [
           `# Examples that are there already, do not write them again\n${kept.map(({ given }) => `- ${given}`).join('\n')}`,
@@ -58,8 +58,10 @@ export async function draftExamples(
       : []),
     `# The change\n${await changeText(project, review, files)}`,
     await codeAround(project, review, files),
+    // Last, and marked: placed first, the AI took these for the wish and checked them instead.
+    `# Points, only for pointId\nThese say what the code does now. They are not what the person asked for, and they can be wrong.\n${[...ids].map(([id, { text }]) => `- ${id}: ${text}`).join('\n')}`,
   ].join('\n\n');
-  const answer = await ask(SYSTEM.examples, prompt, EXAMPLES_SCHEMA);
+  const answer = await ask(SYSTEM.examples, prompt, examplesSchema(wishes));
   const all = itemsOf(answer, 'examples', DraftItem);
   const asked = all.filter(({ sentence }) => isIn(review.intent, sentence));
   const drafts = asked.slice(0, MAX_EXAMPLES);
@@ -82,6 +84,16 @@ export async function draftExamples(
   });
   return { examples, dropped: all.length - asked.length };
 }
+
+/** The sentences and lines a person wrote, each once. */
+export const sentencesOf = (intent: string): string[] => [
+  ...new Set(
+    intent
+      .split(/(?<=[.!?])\s+|\s*\n\s*/)
+      .map((text) => text.trim())
+      .filter(Boolean),
+  ),
+];
 
 const words = (text: string): string =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { example, failed, standing } from './fixtures.ts';
-import { filesLine, readValue, rightText, runText, signStep, triedLine } from './words.ts';
+import { filesLine, readValue, rightText, gaveText, signStep, triedLine } from './words.ts';
 
 describe('the sign button', () => {
   const step = (more: Parameters<typeof standing>[0], baseMoved?: { from: string; to: string }) =>
@@ -54,9 +54,9 @@ it('counts the examples and the points without a result', () => {
 
 describe('values', () => {
   it('shows what each side gave', () => {
-    expect(runText(failed.head)).toBe('300');
-    expect(runText(failed.base)).toBe('did not exist');
-    expect(runText(undefined)).toBe('not run');
+    expect(gaveText(failed.head)).toEqual({ text: '300' });
+    expect(gaveText(failed.base)).toEqual({ text: 'no value', why: 'did not exist' });
+    expect(gaveText(undefined)).toEqual({ text: 'not run' });
   });
   it('does not show a right value while the AI has two answers', () => {
     expect(rightText(example('x', 'a', { expected: 300, blind: 0 }), undefined)).toBe(

@@ -60,15 +60,17 @@ export const rectOf = ({
   height: boxHeight(data.box, data.note),
 });
 
+const isParts = ({ boxes }: FloorView): boolean => boxes[0]?.kind === 'part';
+
 /**
  * Lines a person drew do not move boxes. Lines a change takes away do not move parts, so the
  * parts stand at the same place with the change and without it.
  */
 const isLaidOut = (line: ViewLine, view: FloorView): boolean =>
-  line.kind === 'import' && !(line.change === 'removed' && view.boxes[0]?.kind === 'part');
+  line.kind === 'import' && !(line.change === 'removed' && isParts(view));
 
 export const layoutInput = (view: FloorView, shape: Shape): LayoutInput => ({
-  shape,
+  shape: isParts(view) ? 'parts' : shape,
   boxes: view.boxes.map((box) => {
     const frame = view.frames?.files[box.id]?.sectionId;
     return {

@@ -29,7 +29,7 @@ function inRows(items: Item[], width: number): Item & { at: Record<string, Point
 
 /** A simple layout without the library, for when that fails. The same input gives the same rows. */
 export function plainRows({ boxes, frames, shape }: LayoutInput): LayoutResult {
-  const width = shape === 'wide' ? 1200 : 700;
+  const width = shape === 'wide' ? 1200 : shape === 'parts' ? 900 : 700;
   if (!frames) return { positions: inRows(boxes, width).at, routes: {}, frames: {} };
   const inside = frames.map((id) => {
     const rows = inRows(

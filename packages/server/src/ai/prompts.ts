@@ -32,7 +32,7 @@ Work through the sentences of what the person asked for. For each one, go over t
 - other: another customer, or a person without the right.
 - before: what the sentence says must stay the same.
 Fields:
-- sentence: the sentence, copied exactly.
+- sentence: the sentence of the person it checks, copied exactly. Never the text of a point.
 - case: once, again, none, other or before.
 - given: the case in plain words with real values. No code names. Name every price or limit that the right value rests on, such as "at 3 cents per unit".
 - measure: what is measured, with its unit, such as "amount billed in month two, in cents". For a text, name the possible words, such as "refused or allowed".
@@ -187,16 +187,18 @@ export const GROUPS_SCHEMA = list('groups', {
   numbers: { type: 'array', items: { type: 'integer' } },
 });
 
-export const EXAMPLES_SCHEMA = list('examples', {
-  sentence: TEXT,
-  case: { type: 'string', enum: ['once', 'again', 'none', 'other', 'before'] },
-  given: TEXT,
-  measure: TEXT,
-  expected: { type: ['number', 'string', 'boolean'] },
-  sameAsBefore: YES_NO,
-  script: TEXT,
-  pointId: TEXT,
-});
+/** `sentences` are the person's own. An example can be about nothing else. */
+export const examplesSchema = (sentences: string[]) =>
+  list('examples', {
+    sentence: { type: 'string', enum: sentences },
+    case: { type: 'string', enum: ['once', 'again', 'none', 'other', 'before'] },
+    given: TEXT,
+    measure: TEXT,
+    expected: { type: ['number', 'string', 'boolean'] },
+    sameAsBefore: YES_NO,
+    script: TEXT,
+    pointId: TEXT,
+  });
 
 export const BLIND_SCHEMA = list('answers', {
   id: TEXT,

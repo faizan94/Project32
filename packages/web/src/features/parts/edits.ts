@@ -1,4 +1,4 @@
-import { type MapDoc, mergeParts, type Overlay, type Part } from '@p32/core';
+import { type MapDoc, mergeParts, type Overlay, type Part, REST_PART } from '@p32/core';
 import { BUSINESS_VIEW } from '../../state/parts.ts';
 
 export const newPart = (): Part => ({
@@ -12,7 +12,7 @@ export const newPart = (): Part => ({
 
 /** Saves the parts. The others keep their place, and places of boxes that are gone go too. */
 function withParts(overlay: Overlay, parts: Part[]): Overlay {
-  const ids = new Set(parts.map((part) => part.id));
+  const ids = new Set([REST_PART, ...parts.map((part) => part.id)]);
   const places = Object.entries(overlay.positions[BUSINESS_VIEW] ?? {});
   const kept = Object.fromEntries(places.filter(([id]) => ids.has(id)));
   return { ...overlay, parts, positions: { ...overlay.positions, [BUSINESS_VIEW]: kept } };

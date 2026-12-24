@@ -8,7 +8,7 @@ import { MarkBadge } from './MarkBadge.tsx';
 import { guessMark, resultMarks } from './marks.ts';
 import { askRight } from './questions.ts';
 import type { ReviewActions } from './useReviewActions.ts';
-import { rightText, runText, valueText } from './words.ts';
+import { rightText, gaveText, valueText } from './words.ts';
 
 interface ExampleCardProps {
   example: Example;
@@ -37,8 +37,8 @@ export function ExampleCard({ example, outcome, actions, closed }: ExampleCardPr
           text={rightText(example, expected)}
           guess={by === 'ai' && !sameAsBefore}
         />
-        <ValueCell name="Before" text={runText(base)} />
-        <ValueCell name="Now" text={runText(head)} failed={result === 'failed'} />
+        <ValueCell name="Before" {...gaveText(base)} />
+        <ValueCell name="Now" {...gaveText(head)} failed={result === 'failed'} />
       </dl>
       <p className="text-xs text-faint [overflow-wrap:anywhere]">
         Measured: {measure}. {sameAsBefore && 'Right is what the old code gave. '}
@@ -72,7 +72,7 @@ export function ExampleCard({ example, outcome, actions, closed }: ExampleCardPr
             disabled={actions.busy}
             onClick={() => void askRight(actions, example, expected)}
           >
-            Right value is wrong
+            {expected === undefined ? 'Say what is right' : 'Right value is wrong'}
           </Button>
         )}
       </div>
@@ -90,12 +90,14 @@ export function ExampleCard({ example, outcome, actions, closed }: ExampleCardPr
 interface ValueCellProps {
   name: string;
   text: string;
+  /** Why there is no value. */
+  why?: string;
   /** From the AI, so it can be wrong. */
   guess?: boolean;
   failed?: boolean;
 }
 
-function ValueCell({ name, text, guess = false, failed = false }: ValueCellProps) {
+function ValueCell({ name, text, why, guess = false, failed = false }: ValueCellProps) {
   return (
     <div
       className={clsx(
@@ -115,6 +117,9 @@ function ValueCell({ name, text, guess = false, failed = false }: ValueCellProps
         )}
       >
         {text}
+        {why && (
+          <span className="block text-xs font-normal text-soft first-letter:uppercase">{why}</span>
+        )}
       </dd>
     </div>
   );

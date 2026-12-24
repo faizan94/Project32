@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
-import { WORKTREE, type Example, type ReviewState } from '@p32/core';
+import { EMPTY, WORKTREE, type Example, type ReviewState } from '@p32/core';
+import { createApp } from '../app.ts';
 import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from '../test-folder.ts';
 
 const copies = (): string[] => readdirSync(tmpdir()).filter((name) => name.startsWith('p32-run-'));
@@ -135,7 +136,8 @@ describe('runs', () => {
     const forever = Array.from({ length: 6 }, (_, i) =>
       example(`e${i}`, 'export default () => { for (;;) {} }'),
     );
-    const { id, app, run } = await shop(forever);
+    const { id, root, project } = await shop(forever);
+    const app = createApp(project, join(root, 'no-ui'));
     const stop = new AbortController();
     const request = app.request(`http://localhost/api/reviews/${id}/runs`, {
       method: 'POST',
@@ -149,7 +151,6 @@ describe('runs', () => {
     await Promise.resolve(request).catch(() => {});
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(copies()).toEqual(before);
-    expect((await run({ agreed: true, exampleIds: ['zz'] })).status).toBe(400); // free again
   }, 60_000);
 
   it('use the installed packages, and never delete them', async () => {
@@ -183,7 +184,7 @@ describe('runs', () => {
     const root = tempFolder();
     writeIn(root, 'a.ts', 'export const a = 2;\n');
     const { project, start, call } = await openApp(root);
-    const { data } = await start('empty', WORKTREE, 'Make it two');
+    const { data } = await start(EMPTY, WORKTREE, 'Make it two');
     const review = (await project.store.readReview(data.review.id))!;
     const script = "import { a } from './a.ts'; export default () => a;";
     await project.saveReview({

@@ -8,6 +8,7 @@ import {
   sentBackNote,
   whyNoDecision,
   whyNote,
+  worstFirst,
 } from './points.ts';
 
 const ids = ['a', 'b', 'c', 'd'];
@@ -85,4 +86,18 @@ it('starts the last note with what was sent back', () => {
   expect(sentBackNote([point('a', { decision }), point('b')])).toBe(
     '- Point a\n  Month two is billed.',
   );
+});
+
+it('shows the failed example of a point first, and keeps the order of the others', () => {
+  const passed = { result: 'passed', why: '' } as const;
+  const examples = [
+    { example: example('x', 'a'), outcome: passed },
+    { example: example('y', 'a'), outcome: passed },
+    { example: example('z', 'a'), outcome: failed },
+  ];
+  expect(worstFirst(evidence(point('a'), { examples })).map((item) => item.example.id)).toEqual([
+    'z',
+    'x',
+    'y',
+  ]);
 });

@@ -68,3 +68,9 @@ export const sentBackNote = (points: ChangePoint[]): string =>
 
 export const examplesOf = (state: ReviewState, pointId: string): Example[] =>
   (state.review.examples ?? []).filter((example) => example.pointId === pointId);
+
+const WORST_FIRST = { failed: 0, 'not tried': 1, passed: 2 };
+
+/** A failed example must not stand below the ones that passed. */
+export const worstFirst = ({ examples }: PointEvidence): PointEvidence['examples'] =>
+  examples.toSorted((a, b) => WORST_FIRST[a.outcome.result] - WORST_FIRST[b.outcome.result]);

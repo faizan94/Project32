@@ -9,7 +9,7 @@ export interface LayoutInput {
   lines: { from: string; to: string }[];
   /** Frames in the order they are shown. Boxes in frames keep their order too. */
   frames?: string[];
-  shape: Shape;
+  shape: Shape | 'parts';
 }
 export interface LayoutResult {
   positions: Record<string, Point>;
@@ -22,12 +22,15 @@ export type Layout = (input: LayoutInput) => Promise<LayoutResult>;
 export const routeKey = (from: string, to: string): string => `${from}->${to}`;
 
 /** A usual map area of each shape. The layout that is shown largest in it wins. */
-const ROOM: Record<Shape, { width: number; height: number }> = {
+const ROOM: Record<LayoutInput['shape'], { width: number; height: number }> = {
   wide: { width: 1240, height: 740 },
+  // Parts stand at the same places in every window, so this fits a small one too.
+  parts: { width: 900, height: 700 },
   square: { width: 640, height: 640 },
   tall: { width: 500, height: 800 },
 };
-const aspect = (shape: Shape): string => String(ROOM[shape].width / ROOM[shape].height);
+const aspect = (shape: LayoutInput['shape']): string =>
+  String(ROOM[shape].width / ROOM[shape].height);
 
 /** The map is not zoomed in further than this, so a smaller layout gains nothing. */
 const LARGEST = 1.1;
@@ -120,7 +123,7 @@ function toGraph({ boxes, lines }: LayoutInput): { graph: ElkNode; isJoined: boo
 }
 
 /** How large the drawing is shown when it is fitted into a usual map area. */
-function sizeOnScreen({ width = 1, height = 1 }: ElkNode, shape: Shape): number {
+function sizeOnScreen({ width = 1, height = 1 }: ElkNode, shape: LayoutInput['shape']): number {
   const room = ROOM[shape];
   return Math.min(LARGEST, room.width / width, room.height / height);
 }

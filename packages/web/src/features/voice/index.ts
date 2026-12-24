@@ -3,8 +3,7 @@ import { AudioLines, Mic, Volume2, X } from 'lucide-react';
 import { useSettings } from '../../state/settings.ts';
 import type { Action, Feature } from '../../plugins/types.ts';
 import './call.css';
-import { MapCallBar } from './CallBar.tsx';
-import { CallButton } from './CallButton.tsx';
+import { TalkBar } from './CallBar.tsx';
 import { CallSession } from './CallSession.tsx';
 import { MicButton } from './MicButton.tsx';
 import { nameAsOneWord } from './match.ts';
@@ -34,7 +33,7 @@ function useCallActions(): Action[] {
   if (!on) {
     const keywords = `hey hello start talking voice speak ai call ${nameAsOneWord}`;
     return [
-      { id: 'call', title: talkTo, group, keywords, icon: AudioLines, run: startCall },
+      { id: 'call', title: talkTo, group, keywords, icon: AudioLines, run: () => startCall() },
       ...voiceActions,
     ];
   }
@@ -79,8 +78,7 @@ export const voice: Feature = {
   id: 'voice',
   parts: [
     { id: 'mic', slot: 'dictation', Component: MicButton },
-    { id: 'call-button', slot: 'top-right', order: 20, Component: CallButton },
-    { id: 'call-bar', slot: 'canvas', Component: MapCallBar },
+    { id: 'talk-bar', slot: 'talk', Component: TalkBar },
     { id: 'call-session', slot: 'overlay', Component: CallSession },
   ],
   useActions: useCallActions,

@@ -61,7 +61,14 @@ export function Canvas({
   const [nodes, setNodes, onNodesChange] = useNodesState<MapNode>(given);
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => setNodes(given), [given, setNodes]);
-  const { setMoved } = useViewport({ nodes: given, edges, fitKey, wrapper });
+  const lit = readOnly ? boxes.filter((node) => node.data.lit) : [];
+  // To look at only, the boxes it is about are shown as large as possible.
+  const { setMoved } = useViewport({
+    nodes: lit.length > 0 ? lit : given,
+    edges,
+    fitKey,
+    wrapper,
+  });
 
   const open = (id: string) => {
     const kind = index.byId.get(id)?.kind;

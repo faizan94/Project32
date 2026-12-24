@@ -67,7 +67,6 @@ export interface Marks {
 /** Named places in the page, and what a part gets when it is drawn there. */
 export interface SlotProps {
   'top-left': object;
-  'top-center': object;
   'top-right': object;
   /** A row between the top bar and the page. */
   banner: object;
@@ -81,7 +80,7 @@ export interface SlotProps {
   code: { paths: string[] };
   /**
    * The parts of the product, to look at only: these light up, those with a failed example red.
-   * Brings its own height. In a narrow window it is one line of names with "Show map".
+   * Fills the closest positioned element.
    */
   'parts-map': { partIds: string[]; failed: string[] };
   /** Left column of the old review screen. */

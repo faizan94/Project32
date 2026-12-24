@@ -17,7 +17,7 @@ export function KindSwitch({ point, actions }: { point: ChangePoint; actions: Re
       </p>
       <Button
         aria-pressed={label?.kind === 'asked'}
-        variant={label?.kind === 'asked' ? 'soft' : 'ghost'}
+        variant={label?.kind === 'asked' ? 'primary' : 'soft'}
         disabled={actions.busy}
         onClick={() => set('asked')}
       >
@@ -25,7 +25,7 @@ export function KindSwitch({ point, actions }: { point: ChangePoint; actions: Re
       </Button>
       <Button
         aria-pressed={label?.kind === 'extra'}
-        variant={label?.kind === 'extra' ? 'soft' : 'ghost'}
+        variant={label?.kind === 'extra' ? 'primary' : 'soft'}
         disabled={actions.busy}
         onClick={() => set('extra')}
       >

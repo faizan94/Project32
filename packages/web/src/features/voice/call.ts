@@ -84,8 +84,8 @@ export interface CallDeps {
   questions: Questions;
   /** Everything that can be done right now. */
   actions: () => Action[];
-  /** The open box and the review. */
-  about: () => Pick<CallRequest, 'boxId' | 'reviewId'>;
+  /** The open box, the review and its open point. */
+  about: () => Pick<CallRequest, 'boxId' | 'reviewId' | 'pointId'>;
   ask: (request: CallRequest, signal: AbortSignal) => AsyncIterable<StreamEvent>;
   /** Waits until the commands fit the step that was just made. */
   settled: () => Promise<void>;

@@ -1,3 +1,4 @@
+import { change } from '../features/change/index.ts';
 import { chat } from '../features/chat/index.ts';
 import { code } from '../features/code/index.ts';
 import { commandPalette } from '../features/command-palette/index.ts';
@@ -11,7 +12,6 @@ import { model } from '../features/model/index.ts';
 import { notes } from '../features/notes/index.ts';
 import { parts } from '../features/parts/index.ts';
 import { projects } from '../features/projects/index.ts';
-import { review } from '../features/review/index.ts';
 import { snapshots } from '../features/snapshots/index.ts';
 import { theme } from '../features/theme/index.ts';
 import { voice } from '../features/voice/index.ts';
@@ -21,7 +21,7 @@ import type { Feature } from '../plugins/types.ts';
 export const features: Feature[] = [
   projects,
   map,
-  review,
+  change,
   snapshots,
   home,
   parts,
