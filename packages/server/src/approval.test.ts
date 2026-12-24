@@ -268,7 +268,9 @@ describe('a plain folder that becomes a repo', () => {
     await before.okAll(data);
     makeRepo(root);
     expect(git(root, 'ls-files', '-o', '--exclude-standard')).not.toContain('history');
-    expect(readFileSync(join(root, '.p32/.gitignore'), 'utf8')).toBe('cache/\nmine\nhistory/\n');
+    expect(readFileSync(join(root, '.p32/.gitignore'), 'utf8')).toBe(
+      'cache/\nmine\n.gitignore\noverlay.json\nreviews/\nartifacts/\nhistory/\n*.tmp\n',
+    );
 
     // A new process, because this one still ties the folder to its history.
     const script = `

@@ -85,8 +85,18 @@ export function createStore(root: string): Store {
       return work();
     });
 
-  // The cache is rebuilt on demand and history is only for folders without git.
-  const NOT_IN_GIT = ['cache/', 'history/'];
+  // Reviews and notes are the person's own working files, so nothing here goes into their repo
+  // unless they choose to: removing a line from the file shares that part with the team.
+  // Only the tool's own files are named. Code someone puts here must stay visible in a review.
+  const NOT_IN_GIT = [
+    '.gitignore',
+    'overlay.json',
+    'reviews/',
+    'artifacts/',
+    'cache/',
+    'history/',
+    '*.tmp',
+  ];
   const prepare = (): Promise<void> => {
     const path = join(dir, '.gitignore');
     return file(path, async () => {

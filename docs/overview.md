@@ -46,14 +46,14 @@ A plain folder works the same way. The tool keeps its own snapshots in `.p32/his
 
 ## Saved data
 
-In `<project>/.p32`, meant to be committed:
+In `<project>/.p32`. Git ignores these files: they are one person's working files. To share reviews with a team, remove the `reviews/` line from `.p32/.gitignore`.
 
 - `overlay.json`: titles, goals, lines, notes, decisions, box positions.
 - `reviews/<id>.json`: one review with verdicts, the log of what was looked at, and the approval.
 - `reviews/<id>.md`: the same review as a readable file. Rewritten on every change, so there is always a file to keep or send.
 - `artifacts/`: documents made from a box.
-- `cache/`: saved AI answers. Ignored by git.
-- `history/`: snapshots of a folder without git. Ignored by git.
+- `cache/`: saved AI answers.
+- `history/`: snapshots of a folder without git.
 
 ## AI
 
