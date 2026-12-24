@@ -26,7 +26,7 @@ export function RefSelect({
   return (
     <Select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
       {!known && <option value={value}>{shortSha(value)}</option>}
-      {withFiles && <option value={WORKTREE}>Working files</option>}
+      {withFiles && <option value={WORKTREE}>Files on disk</option>}
       <optgroup label="Branches">
         {refs.branches.map((branch) => (
           <option key={branch.name} value={branch.name}>

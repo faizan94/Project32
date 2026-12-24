@@ -1,5 +1,9 @@
 import { EMPTY, WORKTREE, type FileChange, type RefInfo } from './change.ts';
-import type { Review, ReviewProgress } from './review.ts';
+import type { Approval, Review, ReviewProgress } from './review.ts';
+
+/** A plain lookup would find built-in things for a file named "constructor". */
+const own = <T>(record: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
 
 /**
  * Where a review stands.
@@ -20,10 +24,10 @@ export function reviewProgress(
     canApprove: false,
   };
   for (const file of files) {
-    const verdict = review.files[file.path];
+    const verdict = own(review.files, file.path);
     if (!verdict) {
       progress.open.push(file.path);
-    } else if (verdict.fingerprint !== (fingerprints[file.path] ?? '')) {
+    } else if (verdict.fingerprint !== (own(fingerprints, file.path) ?? '')) {
       progress.stale.push(file.path);
       progress.open.push(file.path);
     } else if (verdict.verdict === 'ok') {
@@ -47,7 +51,7 @@ export function settleState(
   if (paths.length === 0) return 'none';
   if (paths.some((path) => progress.stale.includes(path))) return 'stale';
   if (paths.some((path) => progress.open.includes(path))) return 'open';
-  if (paths.some((path) => review.files[path]?.verdict === 'concern')) return 'concern';
+  if (paths.some((path) => own(review.files, path)?.verdict === 'concern')) return 'concern';
   return 'ok';
 }
 
@@ -65,6 +69,15 @@ const point = (ref: RefInfo): string =>
       ? short(ref.sha)
       : `${ref.ref} (${short(ref.sha)})`;
 
+/** Text on one line, so a name or comment can never add a line of its own to the record. */
+const oneLine = (text: string): string => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
+const cell = (text: string): string => oneLine(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+
+/** The base and head of a closed review, in full, so anyone can find them in git. */
+function decidedOn({ baseSha, headSha }: Approval): string[] {
+  return [`- Base commit: ${baseSha}`, `- Head commit: ${headSha}`];
+}
+
 /** The approval record as a document the person can keep or share. */
 export function reviewRecord(
   review: Review,
@@ -72,19 +85,24 @@ export function reviewRecord(
   progress: ReviewProgress,
 ): string {
   const out: string[] = [];
-  out.push(`# Review record: ${review.title}`, '');
+  // The approval has the last word on what head was. On disk it is still the files on disk.
+  const head =
+    review.approval && review.head.sha !== WORKTREE
+      ? { ref: review.head.ref, sha: review.approval.headSha }
+      : review.head;
+  out.push(`# Review record: ${oneLine(review.title)}`, '');
   out.push(`- State: ${reviewState(review)}`);
   out.push(
     review.base.ref === EMPTY
-      ? `- Reviewed: everything in ${point(review.head)}`
-      : `- Compared: ${point(review.base)} to ${point(review.head)}`,
+      ? `- Reviewed: everything in ${point(head)}`
+      : `- Compared: ${point(review.base)} to ${point(head)}`,
   );
   out.push(`- Started by ${review.author || 'unknown'} on ${review.createdAt}`);
   if (review.approval) {
     const a = review.approval;
     const verb = a.verdict === 'approved' ? 'Approved' : 'Rejected';
-    out.push(`- ${verb} by ${a.by || 'unknown'} on ${a.at}, commit ${short(a.headSha)}`);
-    if (a.note) out.push(`- Note: ${a.note}`);
+    out.push(`- ${verb} by ${a.by || 'unknown'} on ${a.at}`, ...decidedOn(a));
+    if (a.note) out.push(`- Note: ${oneLine(a.note)}`);
   }
   out.push('', '## Intent', '', review.intent || '(none given)', '');
   out.push(
@@ -95,20 +113,19 @@ export function reviewRecord(
   );
   out.push('| File | Change | Verdict | Comment |', '|---|---|---|---|');
   for (const file of files) {
-    const verdict = review.files[file.path];
+    const verdict = own(review.files, file.path);
     const state = !verdict
       ? 'open'
       : progress.stale.includes(file.path)
         ? 'stale'
         : verdict.verdict;
-    const comment = (verdict?.comment ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
     out.push(
-      `| ${file.path} | ${file.status} +${file.additions} -${file.deletions} | ${state} | ${comment} |`,
+      `| ${cell(file.path)} | ${file.status} +${file.additions} -${file.deletions} | ${state} | ${cell(verdict?.comment ?? '')} |`,
     );
   }
   out.push('', '## What was looked at', '');
   for (const event of review.log) {
-    const about = [event.target, event.detail].filter(Boolean).join(': ');
+    const about = oneLine([event.target, event.detail].filter(Boolean).join(': '));
     out.push(`- ${event.at} ${event.by || 'unknown'} ${event.type}${about ? ' ' + about : ''}`);
   }
   return out.join('\n') + '\n';

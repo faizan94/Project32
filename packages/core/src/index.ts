@@ -7,3 +7,4 @@ export * from './api.ts';
 export * from './view.ts';
 export * from './diff.ts';
 export * from './progress.ts';
+export * from './order.ts';

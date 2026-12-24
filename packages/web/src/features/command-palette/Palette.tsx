@@ -39,7 +39,7 @@ function PaletteDialog() {
             value={text}
             onValueChange={setText}
             placeholder="Go to a box, or run a command"
-            className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
+            className="h-12 flex-1 bg-transparent text-title outline-none placeholder:text-faint"
           />
           <Slot name="dictation" props={{ onText: setText }} />
         </div>
@@ -63,9 +63,11 @@ function PaletteDialog() {
                   {action.icon && (
                     <action.icon size={15} className="shrink-0 text-faint" aria-hidden />
                   )}
-                  <span className="shrink-0 truncate">{action.title}</span>
+                  <span className="min-w-0 truncate">{action.title}</span>
                   {action.detail && (
-                    <span className="min-w-0 truncate text-xs text-faint">{action.detail}</span>
+                    <span className="max-w-1/2 shrink-0 truncate text-xs text-faint">
+                      {action.detail}
+                    </span>
                   )}
                   {action.hint && (
                     <span className="ml-auto shrink-0 text-xs text-faint">{action.hint}</span>

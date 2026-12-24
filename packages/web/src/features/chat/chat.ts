@@ -15,7 +15,7 @@ export const emptyThread: Thread = { messages: [], answer: null, error: '' };
 export function applyEvent(thread: Thread, event: StreamEvent): Thread {
   if (event.type === 'text') return { ...thread, answer: (thread.answer ?? '') + event.text };
   if (event.type === 'error') return { ...finish(thread), error: event.message };
-  return finish(thread);
+  return event.type === 'done' ? finish(thread) : thread;
 }
 
 /** Moves the written text into the messages, also when it was stopped half way. */

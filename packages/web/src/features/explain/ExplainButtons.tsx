@@ -16,7 +16,7 @@ export function ExplainButtons({ target, workspace }: ToolProps) {
   const isOpen = usePlace((place) => place.tool === 'explain');
   const chosen = useMode((state) => state.mode);
   if (target.kind !== 'box') return null;
-  const about = { boxId: target.box.id, reviewId: workspace.review?.state.review.id, model };
+  const about = { boxId: target.box.id, review: workspace.review, model };
   return modes.map(({ mode, label, icon }) => (
     <Button
       key={mode}

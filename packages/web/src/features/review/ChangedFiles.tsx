@@ -1,94 +1,131 @@
-import { type FileChange, settleState } from '@p32/core';
+import { type FileChange, type SettleState, settleState } from '@p32/core';
 import clsx from 'clsx';
-import { useMemo } from 'react';
+import { ArrowDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { LineCounts } from '../../design/Badge.tsx';
-import { fileName } from '../../design/format.ts';
+import { Button } from '../../design/Button.tsx';
+import { Input } from '../../design/Field.tsx';
 import { Empty } from '../../design/States.tsx';
-import { usePlace } from '../../state/place.ts';
-import { useWorkspace, type Workspace } from '../../state/workspace.ts';
-import { revealBox } from '../../state/navigate.ts';
-import { type ChangeGroup, groupByTopBox } from './review.ts';
+import { useSettings } from '../../state/settings.ts';
+import { type CurrentReview, useTarget } from '../../state/workspace.ts';
+import { nextPath, openPathOf, shortNames } from './review.ts';
 import { SettleIcon } from './SettleIcon.tsx';
 import { useOpenFile } from './useOpenFile.ts';
 
-type Current = NonNullable<Workspace['review']>;
+/** A list this long needs no filter. */
+const FEW = 10;
 
-/** Every changed file, under the top box it belongs to. Nothing is left out. */
-export function ChangedFiles({ current }: { current: Current }) {
-  const { index } = useWorkspace();
-  const groups = useMemo(
-    () => groupByTopBox(current.diff.files, index),
-    [current.diff.files, index],
-  );
-  if (groups.length === 0)
+/** Every changed file, numbered in the order to read them. Nothing is left out. */
+export function ChangedFiles({ current }: { current: CurrentReview }) {
+  const openFile = useOpenFile();
+  const openPath = openPathOf(useTarget());
+  const moveOn = useSettings((settings) => settings.moveOn);
+  const [filter, setFilter] = useState('');
+  const { files } = current.diff;
+  const { review, progress } = current.state;
+  if (files.length === 0)
     return <Empty title="Nothing changed">The two versions are the same.</Empty>;
+  const paths = files.map((file) => file.path);
+  const names = shortNames(paths);
+  const wanted = filter.trim().toLowerCase();
   return (
-    <section aria-label="Changed files" className="space-y-3 border-t border-edge px-2 py-3">
-      {groups.map((group) => (
-        <Group
-          key={group.box.id}
-          group={group}
-          current={current}
-          onOpen={() => revealBox(index, group.box.id, { tool: 'changes' })}
-        />
-      ))}
+    <section aria-label="Changed files" className="border-t border-edge px-2 py-3">
+      <header className="flex items-start gap-2 px-2 pb-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold">Reading order</h3>
+          <p className="text-xs text-faint">What others build on comes first.</p>
+        </div>
+        {/* With a file open, the button is next to OK. */}
+        {!openPath && (
+          <Button
+            icon={ArrowDown}
+            onClick={() => openFile(nextPath(paths, openPath, progress.open))}
+          >
+            Next file
+          </Button>
+        )}
+      </header>
+      {!review.approval && (
+        <label className="flex items-center gap-2 px-2 pb-2 text-xs text-soft">
+          <input
+            type="checkbox"
+            checked={moveOn}
+            onChange={(event) => useSettings.setState({ moveOn: event.target.checked })}
+            className="accent-(--accent)"
+          />
+          Go to the next file after OK or Concern
+        </label>
+      )}
+      {files.length > FEW && (
+        <div className="px-2 pb-2">
+          <Input
+            aria-label="Filter the changed files"
+            placeholder="Filter by name or folder"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </div>
+      )}
+      <ol>
+        {files.map(
+          (change, i) =>
+            change.path.toLowerCase().includes(wanted) && (
+              <Row
+                key={change.path}
+                change={change}
+                place={i + 1}
+                name={names.get(change.path) ?? change.path}
+                state={settleState([change.path], review, progress)}
+                isOpen={change.path === openPath}
+                onOpen={() => openFile(change.path)}
+              />
+            ),
+        )}
+      </ol>
     </section>
   );
 }
 
-function Group({
-  group,
-  current,
-  onOpen,
-}: {
-  group: ChangeGroup;
-  current: Current;
+interface RowProps {
+  change: FileChange;
+  place: number;
+  name: string;
+  state: SettleState;
+  isOpen: boolean;
   onOpen: () => void;
-}) {
-  const openFile = useOpenFile();
-  const selection = usePlace((place) => place.selection);
-  const { review, progress } = current.state;
-  const paths = group.files.map(({ change }) => change.path);
-  const isOpen = (path: string, ownerId: string) =>
-    selection?.kind === 'box' &&
-    (selection.path
-      ? selection.path === path
-      : selection.id === ownerId && ownerId.startsWith('file:'));
+}
+
+function Row({ change, place, name, state, isOpen, onOpen }: RowProps) {
+  const row = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (isOpen) row.current?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen]);
   return (
-    <div>
-      {group.box.kind !== 'file' && (
-        <button
-          type="button"
-          onClick={onOpen}
-          className="flex h-7 w-full items-center gap-2 rounded-control px-2 text-left font-semibold transition-colors hover:bg-hover"
-        >
-          <SettleIcon state={settleState(paths, review, progress)} />
-          <span className="truncate">{group.box.title}</span>
-          <span className="font-normal text-faint">{paths.length}</span>
-        </button>
-      )}
-      <ul>
-        {group.files.map(({ change, ownerId }) => (
-          <li key={change.path}>
-            <button
-              type="button"
-              title={change.path}
-              onClick={() => openFile(change.path)}
-              className={clsx(
-                'flex h-7 w-full items-center gap-2 rounded-control pr-2 pl-4 text-left transition-colors hover:bg-hover',
-                isOpen(change.path, ownerId) && 'bg-hover',
-              )}
-            >
-              <SettleIcon state={settleState([change.path], review, progress)} />
-              <span className={clsx('min-w-0 flex-1 truncate', textOf[change.status])}>
-                {fileName(change.path)}
-              </span>
-              <LineCounts additions={change.additions} deletions={change.deletions} />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <li>
+      <button
+        ref={row}
+        type="button"
+        title={change.path}
+        aria-current={isOpen || undefined}
+        onClick={onOpen}
+        className={clsx(
+          'flex h-7 w-full items-center gap-2 rounded-control px-2 text-left transition-colors hover:bg-hover',
+          isOpen && 'bg-hover',
+        )}
+      >
+        <span className="w-5 shrink-0 text-right text-xs text-faint tabular-nums">{place}</span>
+        <SettleIcon state={state} />
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className={clsx('max-w-full shrink-0 truncate', textOf[change.status])}>
+            {name}
+          </span>
+          <span className="min-w-0 truncate text-tiny text-faint">
+            {change.path.slice(0, -name.length - 1)}
+          </span>
+        </span>
+        <LineCounts additions={change.additions} deletions={change.deletions} />
+      </button>
+    </li>
   );
 }
 

@@ -1,62 +1,82 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EMPTY, WORKTREE, type FileChange, type RefList } from '@p32/core';
-import { diffCommits, diffWorktree } from './diff.ts';
-import { entryAt, hashDisk, hashDiskMany, readDisk } from './files.ts';
-import { lsTree } from './tree.ts';
+import { compareCommits, compareDisk, patchText, type Comparison } from './diff.ts';
+import { diskEntries, diskFiles, withStagedDisk, type DiskEntry } from './disk.ts';
+import { blobText, diskText, entryAt, readDisk, type FileText } from './files.ts';
+import { openHistory, saveSnapshot, type SnapshotCheck } from './history.ts';
 import { currentBranch, defaultBase, findCommit, listRefs } from './refs.ts';
-import { fields, git, gitMaybe, keepHistoryIn } from './run.ts';
+import { LOOSE_PATHS, alsoReadObjects, git, gitMaybe } from './run.ts';
 import { commitSource, type GitFileSource } from './source.ts';
 
-export type { GitFileSource };
+export type { Comparison, DiskEntry, FileText, GitFileSource, SnapshotCheck };
+export { insidePath } from './files.ts';
 
 export interface Git {
+  /** False when git keeps nothing of this folder: no repo, or a bigger repo that ignores it. */
   isRepo(): Promise<boolean>;
-  info(): Promise<{ branch: string; headSha: string; dirty: boolean; user: string }>;
+  info(): Promise<{ branch: string; headSha: string; user: string }>;
   refs(): Promise<RefList>;
   resolve(ref: string): Promise<string>;
   mergeBase(a: string, b: string): Promise<string>;
+  /** Files at a commit. For the disk, see diskFiles. */
   source(ref: string): GitFileSource;
-  changes(base: string, head: string): Promise<FileChange[]>;
-  /** Paths on disk that differ from the last commit, untracked files included. One quick git call. */
-  dirtyPaths(): Promise<string[]>;
+  /** Every file on disk that is part of the project. Ignored files are left out. */
+  diskFiles(): Promise<string[]>;
+  /**
+   * What changed, and the content id of each changed file, read in one go.
+   * With `path`, a comparison with the disk also holds that file's text from the same moment.
+   */
+  compare(base: string, head: string, path?: string): Promise<Comparison>;
+  /** The text of a content id from a comparison. Null when it is not a file. */
+  textOf(content: string): Promise<FileText | null>;
+  /** The text of a file on disk, or null when it is not that content (any more). */
+  diskText(path: string, content: string): Promise<FileText | null>;
+  /** What on disk differs from the last commit or may do so. Equal answers mean equal files. */
+  diskEntries(): Promise<DiskEntry[]>;
   fileAt(ref: string, path: string): Promise<string | null>;
-  /** Changes when the file's content changes. For commits also when its mode changes. '' when missing. */
-  fingerprint(ref: string, path: string): Promise<string>;
-  /** fingerprint for many paths at once, with far fewer git calls. */
-  fingerprints(ref: string, paths: string[]): Promise<Record<string, string>>;
-  /** Unified diff text for the given files. Files that are new and untracked on disk are not in it. */
-  patch(base: string, head: string, paths: string[]): Promise<string>;
-  fetchPullRequest(number: number): Promise<{ base: string; head: string }>;
-  /** Commits every file as it is now. Only for a folder history made by createFolderHistory. */
-  snapshot(note: string, by: string): Promise<string>;
+  /** Unified diff text for the given changed files. */
+  patch(base: string, head: string, files: FileChange[]): Promise<string>;
+  /** `note` says so when the base is not simply the point where the branch left. */
+  fetchPullRequest(number: number): Promise<{ base: string; head: string; note?: string }>;
+  /**
+   * Saves every file as it is now. Only for a folder history made by createFolderHistory.
+   * The snapshot is built first, then given to `check`. When that throws, nothing is saved.
+   */
+  snapshot(note: string, by: string, check?: SnapshotCheck): Promise<string>;
 }
-
-/** Left out of a plain folder's snapshots. The folder's own .gitignore files count too. */
-const NOT_SNAPSHOT = ['.p32/', 'node_modules/', '.venv/', '__pycache__/'];
 
 /**
  * Git for a folder that is not a repo. Its history is kept in `dir`, away from the
  * folder's own files, so the folder never becomes a repo. Each snapshot is one commit.
+ * `leaveOut` holds .gitignore lines for files that are not the folder's own.
  */
-export async function createFolderHistory(root: string, dir: string): Promise<Git> {
-  keepHistoryIn(root, dir);
-  if (!(await findCommit(root, 'HEAD').catch(() => null))) {
-    await mkdir(dir, { recursive: true });
-    await git(root, ['init', '--quiet', '--initial-branch=snapshots']);
-    // Files are stored exactly as they are on disk.
-    await git(root, ['config', 'core.autocrlf', 'false']);
-    await mkdir(join(dir, 'info'), { recursive: true });
-    await writeFile(join(dir, 'info', 'exclude'), `${NOT_SNAPSHOT.join('\n')}\n`, 'utf8');
-    await commit(root, 'Empty folder', 'p32');
-  }
+export async function createFolderHistory(
+  root: string,
+  dir: string,
+  leaveOut: string[] = [],
+): Promise<Git> {
+  await openHistory(root, dir, leaveOut);
   return createGit(root);
 }
 
-function commit(root: string, note: string, by: string): Promise<string> {
-  const who = ['-c', `user.name=${by || 'p32'}`, '-c', 'user.email=p32@localhost'];
-  const flags = ['--allow-empty', '--no-verify', '--no-gpg-sign', '--quiet'];
-  return git(root, [...who, 'commit', ...flags, '-m', note]);
+/** Lets git for a repo also read snapshots made before the folder became a repo. */
+export function readOldHistory(root: string, dir: string): void {
+  alsoReadObjects(root, join(dir, 'objects'));
+}
+
+/** The commit on `branch` that merged `head`, given as the commit just before it. */
+async function mergeOf(
+  root: string,
+  head: string,
+  branch: string,
+): Promise<{ before: string } | null> {
+  const args = ['rev-list', '--first-parent', '--merges', '--parents', `${head}..${branch}`];
+  for (const line of (await git(root, args)).trim().split('\n').reverse()) {
+    const [, before, ...others] = line.split(' ');
+    if (before && others.includes(head)) return { before };
+  }
+  return null;
 }
 
 /** Git for one project folder. All paths are relative to it, with forward slashes. */
@@ -95,47 +115,41 @@ export function createGit(root: string): Git {
 
     async isRepo() {
       try {
-        return (await git(root, ['rev-parse', '--is-inside-work-tree'])).trim() === 'true';
-      } catch {
-        return false;
+        if ((await git(root, ['rev-parse', '--is-inside-work-tree'])).trim() !== 'true')
+          return false;
+      } catch (error) {
+        const { code, message } = error as NodeJS.ErrnoException;
+        // Any other failure is a problem to show. Guessing "no" would hide a real repo.
+        const none = message.includes('not a git repository (or any');
+        if (none || (code === 'ENOENT' && !existsSync(root))) return false;
+        throw error;
       }
+      const ignored = await gitMaybe(root, ['check-ignore', '--quiet', '.'], { env: LOOSE_PATHS });
+      if (ignored === null) return true;
+      return (await git(root, ['ls-files', '-z'])) !== '';
     },
 
     async info() {
-      const [branch, headSha, status, user] = await Promise.all([
+      const [branch, headSha, user] = await Promise.all([
         currentBranch(root),
         findCommit(root, 'HEAD'),
-        git(root, ['status', '--porcelain', '-z', '--untracked-files=normal', '--', '.']),
         gitMaybe(root, ['config', 'user.name']),
       ]);
-      return { branch, headSha: headSha ?? '', dirty: status !== '', user: user?.trim() ?? '' };
+      return { branch, headSha: headSha ?? '', user: user?.trim() ?? '' };
     },
 
-    async changes(base, head) {
+    diskFiles: () => diskFiles(root),
+    diskEntries: () => diskEntries(root),
+
+    async compare(base, head, path) {
       const from = await resolve(base);
-      if (head === WORKTREE) return diffWorktree(root, from);
-      return diffCommits(root, from, await resolve(head));
+      return head === WORKTREE
+        ? compareDisk(root, from, path)
+        : compareCommits(root, from, await resolve(head));
     },
 
-    async dirtyPaths() {
-      const status = await git(root, [
-        'status',
-        '--porcelain',
-        '-z',
-        '--untracked-files=all',
-        '--',
-        '.',
-      ]);
-      const paths: string[] = [];
-      const records = fields(status);
-      for (let i = 0; i < records.length; i += 1) {
-        const record = records[i] ?? '';
-        paths.push(record.slice(3));
-        // A rename or copy is followed by one more record: the old path.
-        if (/[RC]/.test(record.slice(0, 2))) paths.push(records[(i += 1)] ?? '');
-      }
-      return paths.sort();
-    },
+    textOf: (content) => blobText(root, content),
+    diskText: (path, content) => diskText(root, path, content),
 
     async fileAt(ref, path) {
       if (ref === WORKTREE) return readDisk(root, path);
@@ -144,33 +158,14 @@ export function createGit(root: string): Git {
       return git(root, ['cat-file', 'blob', entry.sha]);
     },
 
-    async fingerprint(ref, path) {
-      if (ref === WORKTREE) return hashDisk(root, path);
-      const entry = await entryAt(root, await resolve(ref), path);
-      // The mode is part of it, so making a file runnable counts as a change.
-      return entry ? `${entry.sha}:${entry.mode}` : '';
+    async patch(base, head, files) {
+      const from = await resolve(base);
+      if (head !== WORKTREE) return patchText(root, [from, await resolve(head)], files);
+      // Staged, so new files that git does not track yet are in it too.
+      return withStagedDisk(root, ({ env }) => patchText(root, ['--cached', from], files, env));
     },
 
-    async fingerprints(ref, paths) {
-      if (paths.length === 0) return {};
-      if (ref === WORKTREE) return hashDiskMany(root, paths);
-      const entries = await lsTree(root, ['-r', await resolve(ref)]);
-      const found = new Map(entries.map((entry) => [entry.path, `${entry.sha}:${entry.mode}`]));
-      return Object.fromEntries(paths.map((path) => [path, found.get(path) ?? '']));
-    },
-
-    async patch(base, head, paths) {
-      if (paths.length === 0) return '';
-      const range =
-        head === WORKTREE ? [await resolve(base)] : [await resolve(base), await resolve(head)];
-      return git(root, ['diff', '-M', '--no-color', '--no-ext-diff', ...range, '--', ...paths]);
-    },
-
-    async snapshot(note, by) {
-      await git(root, ['add', '--all', '--', '.']);
-      await commit(root, note.trim() || 'Snapshot', by);
-      return resolve('HEAD');
-    },
+    snapshot: (note, by, check) => saveSnapshot(root, note, by, check),
 
     async fetchPullRequest(number) {
       if (!Number.isSafeInteger(number) || number < 1) {
@@ -181,18 +176,38 @@ export function createGit(root: string): Git {
       }
       const ref = `refs/p32/pr-${number}`;
       // The branches are refreshed too: a stale base would add commits to the review.
-      await git(root, [
-        'fetch',
-        '--no-tags',
-        'origin',
-        '+refs/heads/*:refs/remotes/origin/*',
-        `+pull/${number}/head:${ref}`,
-      ]);
+      await git(
+        root,
+        [
+          'fetch',
+          '--no-tags',
+          'origin',
+          '+refs/heads/*:refs/remotes/origin/*',
+          `+pull/${number}/head:${ref}`,
+        ],
+        // The one command that writes to the repo. Without old snapshots in reach, git stores
+        // every object it needs in the repo itself.
+        { env: { GIT_ALTERNATE_OBJECT_DIRECTORIES: '' } },
+      );
       const name = await defaultBase(root);
       const base = (await findCommit(root, `refs/remotes/origin/${name}`))
         ? `origin/${name}`
         : name;
-      return { base: await mergeBase(ref, base), head: await resolve(ref) };
+      const head = await resolve(ref);
+      const from = await mergeBase(head, base);
+      if (from !== head) return { base: from, head };
+      // Already part of the base, so there is nothing left between the two.
+      const merged = await mergeOf(root, head, await resolve(base));
+      if (!merged) {
+        throw new Error(
+          `Pull request ${number} is already part of ${base}, and the commit that merged it was not found. Start a review between two commits instead.`,
+        );
+      }
+      return {
+        base: await mergeBase(head, merged.before),
+        head,
+        note: `Already merged into ${base}. It is compared with ${base} as it was before the merge.`,
+      };
     },
   };
 }

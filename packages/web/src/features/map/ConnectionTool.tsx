@@ -61,7 +61,7 @@ function BoxLink({ id, index }: { id: string; index: MapIndex }) {
       type="button"
       title={box?.path}
       onClick={() => revealBox(index, id)}
-      className="min-w-0 truncate rounded px-1 font-mono text-xs text-soft transition-colors hover:bg-hover hover:text-ink"
+      className="min-w-0 truncate rounded-small px-1 font-mono text-xs text-soft transition-colors hover:bg-hover hover:text-ink"
     >
       {box?.title ?? id}
     </button>

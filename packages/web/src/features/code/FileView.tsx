@@ -5,18 +5,22 @@ import { errorText } from '../../api/client.ts';
 import { useFile } from '../../api/queries.ts';
 import { CodeText } from '../../design/CodeLines.tsx';
 import { Select } from '../../design/Field.tsx';
+import { softMotion } from '../../design/motion.ts';
 import { Empty, Failed, Loading, Notice } from '../../design/States.tsx';
 
 export function FileView({
   box,
   gitRef,
+  fingerprint,
   removed,
 }: {
   box: Box;
   gitRef: string | undefined;
+  /** Set for a changed file in a review. */
+  fingerprint: string | undefined;
   removed: boolean;
 }) {
-  const { data, error, refetch } = useFile(box.path, gitRef);
+  const { data, error, refetch } = useFile(box.path, gitRef, fingerprint);
   const lines = useRef<HTMLDivElement>(null);
   if (error) return <Failed error={errorText(error)} onRetry={() => void refetch()} />;
   if (!data) return <Loading />;
@@ -24,7 +28,10 @@ export function FileView({
     return <Empty title="This file is not here">It may have been moved or deleted.</Empty>;
   const symbols = box.symbols ?? [];
   const jump = (line: number) =>
-    lines.current?.children[line - 1]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    lines.current?.children[line - 1]?.scrollIntoView({
+      block: 'start',
+      behavior: softMotion() > 0 ? 'smooth' : 'auto',
+    });
   return (
     <div>
       {removed && (
@@ -35,12 +42,12 @@ export function FileView({
       {symbols.length > 0 && (
         <div className="sticky top-0 z-10 border-b border-edge bg-surface px-4 py-2">
           <Select
-            aria-label="Jump to a symbol"
+            aria-label="Jump to a function or type"
             value=""
             onChange={(event) => jump(Number(event.target.value))}
           >
             <option value="" disabled>
-              Jump to one of {symbols.length} symbols
+              Jump to one of {symbols.length} functions and types
             </option>
             {symbols.map((symbol) => (
               <option key={`${symbol.name}:${symbol.line}`} value={symbol.line}>

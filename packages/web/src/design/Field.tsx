@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import type {
-  InputHTMLAttributes,
+  ComponentProps,
   ReactNode,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
@@ -9,7 +9,7 @@ import type {
 const control =
   'w-full rounded-control border border-edge bg-canvas px-2.5 text-ink transition-colors placeholder:text-faint hover:border-edge-strong focus:border-accent focus:outline-none disabled:opacity-50';
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: ComponentProps<'input'>) {
   return <input className={clsx(control, 'h-8', className)} {...rest} />;
 }
 

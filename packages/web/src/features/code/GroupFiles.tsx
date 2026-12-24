@@ -29,7 +29,7 @@ export function GroupFiles({ box, index }: { box: Box; index: MapIndex }) {
         <Input
           type="search"
           aria-label="Filter files"
-          placeholder="Filter by file or symbol"
+          placeholder="Filter by file, function or type"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
@@ -67,7 +67,7 @@ function FileRow({ file, onOpen }: { file: Box; onOpen: () => void }) {
           </span>
           {names.length > 0 && (
             <span
-              className="block truncate font-mono text-[11px] text-faint"
+              className="block truncate font-mono text-tiny text-faint"
               title={names.join(', ')}
             >
               {names.slice(0, SYMBOLS_SHOWN).join(', ')}

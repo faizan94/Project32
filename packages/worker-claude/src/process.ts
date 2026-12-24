@@ -9,6 +9,8 @@ export interface CliRun {
   timeoutMs: number;
   signal?: AbortSignal;
   onLine?: (line: string) => void;
+  /** Says when the answer is complete. The run then ends without waiting for the CLI to exit. */
+  isDone?: () => boolean;
 }
 
 export interface CliExit {
@@ -32,6 +34,7 @@ export function runCli(run: CliRun): Promise<CliExit> {
     let stderr = '';
     let pending = '';
     let stopped: Error | undefined;
+    let finished = false;
 
     const stop = (error: Error) => {
       stopped ??= error;
@@ -52,22 +55,31 @@ export function runCli(run: CliRun): Promise<CliExit> {
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       stdout += chunk;
-      if (!run.onLine || stopped) return;
+      if (!run.onLine || stopped || finished) return;
       const lines = (pending + chunk).split('\n');
       pending = lines.pop() ?? '';
       try {
         lines.forEach(run.onLine);
       } catch (error) {
-        stop(error as Error);
+        return stop(error as Error);
+      }
+      // The CLI takes most of a second to shut down after its last line. Nobody needs to wait for that.
+      if (run.isDone?.() && !finished) {
+        finished = true;
+        cleanup();
+        done({ code: 0, stdout, stderr });
+        child.kill();
       }
     });
     child.stderr.on('data', (chunk: string) => (stderr += chunk));
 
     child.on('error', (error) => {
+      if (finished) return;
       cleanup();
       fail(new Error(`Could not start Claude Code: ${error.message}`));
     });
     child.on('close', (code) => {
+      if (finished) return;
       cleanup();
       if (stopped) return fail(stopped);
       try {

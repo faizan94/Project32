@@ -6,7 +6,7 @@ export function AiOff({ reason }: { reason: string }) {
     <Notice tone="changed">
       {reason.split('`').map((part, i) =>
         i % 2 === 1 ? (
-          <code key={i} className="rounded bg-changed/15 px-1 font-mono text-xs">
+          <code key={i} className="rounded-small bg-changed/15 px-1 font-mono text-xs">
             {part}
           </code>
         ) : (

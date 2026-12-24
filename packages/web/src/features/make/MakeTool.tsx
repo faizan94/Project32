@@ -7,6 +7,7 @@ import { cancelAiTask, startAiTask, useAi, useAiTask } from '../../api/ai.ts';
 import { api } from '../../api/client.ts';
 import { AiOff } from '../../design/AiOff.tsx';
 import { Button } from '../../design/Button.tsx';
+import { onRovingKey, rovingTab } from '../../design/roving.ts';
 import { copyText } from '../../design/share.ts';
 import { Notice, Working } from '../../design/States.tsx';
 import type { ToolProps } from '../../plugins/types.ts';
@@ -38,13 +39,19 @@ export function MakeTool({ target }: ToolProps) {
   const chosen = kinds.find((entry) => entry.kind === kind);
   return (
     <div className="space-y-4 p-4">
-      <div role="radiogroup" aria-label="What to make" className="grid grid-cols-3 gap-2">
+      <div
+        role="radiogroup"
+        aria-label="What to make"
+        onKeyDown={onRovingKey}
+        className="grid grid-cols-3 gap-2"
+      >
         {kinds.map(({ kind: value, label, icon: Icon }) => (
           <button
             key={value}
             type="button"
             role="radio"
             aria-checked={value === kind}
+            tabIndex={rovingTab(value === kind)}
             onClick={() => setKind(value)}
             className={clsx(
               'flex items-center justify-center gap-2 rounded-control border px-2 py-2.5 transition-colors',

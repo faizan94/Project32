@@ -1,5 +1,6 @@
 import { type Box, fileId, groupId, indexMap, ROOT_ID } from '@p32/core';
 import type * as Navigate from './navigate.ts';
+import type { Place } from './url.ts';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const box = (id: string, parentId: string | null, lineCount: number): Box => ({
@@ -38,13 +39,71 @@ describe('moving between floors', () => {
     const at = (floor: 'architecture' | 'code', viewId: string) =>
       nav.repairPlace(index, { floor, viewId, selection: null, tool: null, reviewId: null });
     expect(at('architecture', groupId('a'))).toEqual({ floor: 'code', viewId: groupId('a') });
-    expect(at('code', ROOT_ID)).toEqual({ floor: 'architecture', viewId: ROOT_ID });
-    expect(at('code', 'group:gone')).toEqual({ floor: 'architecture', viewId: ROOT_ID });
+    expect(at('code', ROOT_ID)).toBeNull();
+    expect(at('code', 'group:gone')).toEqual({ floor: 'code', viewId: ROOT_ID });
     expect(at('code', groupId('a'))).toBeNull();
   });
-  it('goes down to the biggest group with files', () => {
-    expect(nav.codeView(index, ROOT_ID)).toBe(groupId('b'));
-    expect(nav.codeView(index, fileId('a/x.ts'))).toBe(groupId('a'));
+  it('opens the group of a box a link names, and changes nothing else', () => {
+    const at = (viewId: string, id: string, floor: 'architecture' | 'code' = 'architecture') =>
+      nav.placeOnLoad(index, {
+        floor,
+        viewId,
+        selection: { kind: 'box', id },
+        tool: null,
+        reviewId: null,
+      });
+    expect(at(ROOT_ID, fileId('a/x.ts'))).toEqual({ floor: 'code', viewId: groupId('a') });
+    expect(at(ROOT_ID, groupId('a'))).toBeNull();
+    expect(at(ROOT_ID, 'file:gone.ts')).toBeNull();
+    expect(at(groupId('b'), fileId('a/x.ts'), 'code')).toBeNull();
+  });
+  it('starts on the code floor without folders, and lets the person leave it', () => {
+    const flat = indexMap({
+      schema: 1,
+      lines: [],
+      boxes: [box(ROOT_ID, null, 10), box(fileId('x.ts'), ROOT_ID, 10)],
+    });
+    const start: Place = {
+      floor: 'architecture',
+      viewId: ROOT_ID,
+      selection: null,
+      tool: null,
+      reviewId: null,
+    };
+    expect(nav.placeOnLoad(flat, start)).toEqual({ floor: 'code', viewId: ROOT_ID });
+    expect(nav.placeOnLoad(index, start)).toBeNull();
+    expect(nav.placeForFloor(flat, 'architecture', { ...start, floor: 'code' })).toEqual({
+      floor: 'architecture',
+      viewId: ROOT_ID,
+    });
+    expect(nav.repairPlace(flat, start)).toBeNull();
+  });
+  it('keeps the folder when the floor changes', () => {
+    const at = (floor: 'architecture' | 'code', viewId: string, id?: string): Place => ({
+      floor,
+      viewId,
+      selection: id ? { kind: 'box', id } : null,
+      tool: null,
+      reviewId: null,
+    });
+    expect(nav.placeForFloor(index, 'code', at('architecture', ROOT_ID))).toEqual({
+      floor: 'code',
+      viewId: ROOT_ID,
+    });
+    // A selected file shows as the folder that holds it.
+    expect(nav.placeForFloor(index, 'architecture', at('code', ROOT_ID, fileId('b/y.ts')))).toEqual(
+      {
+        floor: 'architecture',
+        viewId: ROOT_ID,
+        selection: { kind: 'box', id: groupId('b') },
+      },
+    );
+    // A folder without subfolders shows as a box in the folder around it.
+    expect(nav.placeForFloor(index, 'architecture', at('code', groupId('a')))).toEqual({
+      floor: 'architecture',
+      viewId: ROOT_ID,
+      selection: { kind: 'box', id: groupId('a') },
+    });
   });
   it('goes up until groups show', () => {
     expect(nav.architectureView(index, groupId('a'))).toBe(ROOT_ID);

@@ -2,6 +2,7 @@ import {
   Background,
   type Connection,
   ConnectionMode,
+  ControlButton,
   Controls,
   type EdgeTypes,
   MiniMap,
@@ -9,37 +10,51 @@ import {
   ReactFlow,
   useNodesState,
 } from '@xyflow/react';
-import { type KeyboardEvent, useEffect, useRef } from 'react';
+import { Maximize } from 'lucide-react';
+import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react';
 import { editOverlay } from '../../api/overlay.ts';
-import { ask } from '../../design/ask.tsx';
 import { enterGroup } from '../../state/navigate.ts';
 import { useCoveredWidth } from '../../state/narrow.ts';
 import { go } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 import { BoxNodeView } from './BoxNode.tsx';
-import { putLink, savePositions } from './edits.ts';
-import { type BoxNode, type LineEdge, rectOf } from './flow.ts';
+import { savePositions } from './edits.ts';
+import {
+  type BoxNode,
+  type FrameNode,
+  isBox,
+  type LineEdge,
+  type MapNode,
+  rectOf,
+} from './flow.ts';
+import { FrameNodeView } from './FrameNode.tsx';
 import { type Direction, neighbor } from './geometry.ts';
+import { isBoxKey } from './keys.ts';
 import { LineEdgeView } from './LineEdge.tsx';
+import { askLink } from './link.ts';
 import { separate } from './placing.ts';
-import { FIT, MAX_ZOOM, MIN_ZOOM, useViewport } from './useViewport.ts';
+import { requestFit } from './requests.ts';
+import { MAX_ZOOM, MIN_ZOOM, useViewport } from './useViewport.ts';
 
-const nodeTypes: NodeTypes = { box: BoxNodeView };
+const nodeTypes: NodeTypes = { box: BoxNodeView, frame: FrameNodeView };
 const edgeTypes: EdgeTypes = { line: LineEdgeView };
 /** Dragging gives many moves. Save once the person stops. */
 const SAVE_DELAY = 500;
 
 interface CanvasProps {
   nodes: BoxNode[];
+  /** With frames, boxes stay where the layout puts them. */
+  frames: FrameNode[];
   edges: LineEdge[];
   viewId: string;
   /** The map is fitted to the window when this changes. */
   fitKey: string;
 }
 
-export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
+export function Canvas({ nodes: boxes, frames, edges, viewId, fitKey }: CanvasProps) {
+  const given = useMemo((): MapNode[] => [...frames, ...boxes], [frames, boxes]);
   const { index } = useWorkspace();
-  const [nodes, setNodes, onNodesChange] = useNodesState<BoxNode>(given);
+  const [nodes, setNodes, onNodesChange] = useNodesState<MapNode>(given);
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => setNodes(given), [given, setNodes]);
   const covered = useCoveredWidth();
@@ -54,34 +69,25 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const node = event.target instanceof Element ? event.target.closest('.react-flow__node') : null;
     const id = node?.getAttribute('data-id');
-    if (!id) return;
+    if (!id || !isBoxKey(event.key)) return;
     if (event.key === 'Enter') open(id);
     else if (event.key === ' ') go({ selection: { kind: 'box', id } });
-    else if (event.key.startsWith('Arrow')) {
-      const boxes = nodes.map((n) => ({ id: n.id, ...rectOf(n) }));
-      const next = neighbor(boxes, id, event.key as Direction);
+    else {
+      const rects = nodes.filter(isBox).map((n) => ({ id: n.id, ...rectOf(n) }));
+      const next = neighbor(rects, id, event.key as Direction);
       if (next)
         wrapper.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(next)}"]`)?.focus();
-    } else return;
+    }
     event.preventDefault();
   };
 
   /** Saves every box in the view, so a later change of the layout cannot mix with a dragged box. */
-  const onDrop = (dropped: BoxNode) => {
-    const others = nodes.filter((node) => node.id !== dropped.id);
+  const onDrop = (dropped: MapNode) => {
+    if (!isBox(dropped)) return;
+    const others = nodes.filter(isBox).filter((node) => node.id !== dropped.id);
     // The dropped box comes last, so it makes room and the others stay.
     const places = separate([...others, dropped].map((node) => ({ id: node.id, ...rectOf(node) })));
     editOverlay((overlay) => savePositions(overlay, viewId, places), SAVE_DELAY);
-  };
-
-  const onConnect = async ({ source, target }: Connection) => {
-    const reason = await ask({
-      title: 'Connect these boxes',
-      body: `${index.byId.get(source)?.title ?? source} to ${index.byId.get(target)?.title ?? target}`,
-      confirm: 'Add line',
-      input: { label: 'Why are they connected?', required: true },
-    });
-    if (reason !== null) editOverlay((overlay) => putLink(overlay, source, target, reason));
   };
 
   return (
@@ -102,9 +108,10 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
         onNodeDragStop={(_event, node) => onDrop(node)}
         // Only a move by hand has an event.
         onMoveStart={(event) => event && setMoved(true)}
-        onConnect={(connection) => void onConnect(connection)}
+        onConnect={({ source, target }: Connection) => void askLink(index, source, target)}
         isValidConnection={({ source, target }) => source !== target}
         connectionMode={ConnectionMode.Loose}
+        nodesDraggable={frames.length === 0}
         nodeDragThreshold={4}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
@@ -114,34 +121,38 @@ export function Canvas({ nodes: given, edges, viewId, fitKey }: CanvasProps) {
         multiSelectionKeyCode={null}
         disableKeyboardA11y
         edgesFocusable={false}
-        onlyRenderVisibleElements={given.length > 150}
+        onlyRenderVisibleElements={boxes.length > 150}
       >
         <Background gap={24} size={1.5} />
-        {given.length > 0 && (
+        {boxes.length > 0 && (
           <>
             <Controls
               showInteractive={false}
-              fitViewOptions={FIT}
+              showFitView={false}
               position="bottom-left"
               onZoomIn={() => setMoved(true)}
               onZoomOut={() => setMoved(true)}
-              onFitView={() => setMoved(false)}
-            />
-            {covered === 0 && (
-              <MiniMap<BoxNode>
-                pannable
-                zoomable
-                nodeBorderRadius={12}
-                nodeColor={({ data }) =>
-                  data.change ? `var(--${data.change.status})` : 'var(--edge-strong)'
-                }
-              />
-            )}
+            >
+              {/* Our own fit knows what the inspector covers. */}
+              <ControlButton
+                title="Fit map in window"
+                aria-label="Fit map in window"
+                onClick={requestFit}
+              >
+                <Maximize aria-hidden />
+              </ControlButton>
+            </Controls>
+            {covered === 0 && <MiniMap<MapNode> pannable zoomable nodeColor={minimapColor} />}
           </>
         )}
       </ReactFlow>
     </div>
   );
+}
+
+function minimapColor(node: MapNode): string {
+  if (!isBox(node)) return 'var(--hover)';
+  return node.data.change ? `var(--${node.data.change.status})` : 'var(--edge-strong)';
 }
 
 /**

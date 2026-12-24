@@ -55,3 +55,36 @@ export function foldRows(rows: DiffRow[], context = 3): DiffBlock[] {
   });
   return blocks;
 }
+
+/** A long change is cut, so each part fits on the screen and can be seen as a whole. */
+export const PART_LINES = 12;
+
+/** hidden: folded lines. part: the number of a changed part, from 0. */
+export type DiffSection =
+  | { kind: 'hidden'; rows: DiffRow[] }
+  | { kind: 'same'; rows: DiffRow[] }
+  | { kind: 'changed'; part: number; rows: DiffRow[] };
+
+/** Cuts the blocks into unchanged lines and numbered changed parts. */
+export function toSections(blocks: DiffBlock[]): DiffSection[] {
+  const sections: DiffSection[] = [];
+  let part = 0;
+  for (const block of blocks) {
+    if (block.kind === 'hidden') {
+      sections.push({ kind: 'hidden', rows: block.rows });
+      continue;
+    }
+    let last: DiffSection | undefined;
+    for (const row of block.rows) {
+      const kind = row.kind === 'same' ? 'same' : 'changed';
+      const isFull = kind === 'changed' && last?.rows.length === PART_LINES;
+      if (last?.kind === kind && !isFull) {
+        last.rows.push(row);
+        continue;
+      }
+      last = kind === 'same' ? { kind, rows: [row] } : { kind, part: part++, rows: [row] };
+      sections.push(last);
+    }
+  }
+  return sections;
+}

@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { create } from 'zustand';
-import { IconButton } from './Button.tsx';
+import { Button, IconButton } from './Button.tsx';
 import { type Tone } from './tone.ts';
 import { Notice } from './States.tsx';
 
@@ -8,6 +8,13 @@ interface Toast {
   id: number;
   text: string;
   tone: Tone;
+  action?: ToastAction | undefined;
+}
+
+/** One thing the person can still do about it, such as undo. */
+interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 /** Errors stay until the person closes them. */
@@ -15,11 +22,11 @@ const SHOW_MS = 5000;
 let nextId = 0;
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
 
-export function toast(text: string, tone: Tone = 'neutral'): void {
+export function toast(text: string, tone: Tone = 'neutral', action?: ToastAction): void {
   const id = nextId++;
   // The same text again replaces the first one, so errors do not pile up.
   useToasts.setState(({ toasts }) => ({
-    toasts: [...toasts.filter((item) => item.text !== text), { id, text, tone }],
+    toasts: [...toasts.filter((item) => item.text !== text), { id, text, tone, action }],
   }));
   if (tone !== 'removed') setTimeout(() => close(id), SHOW_MS);
 }
@@ -30,6 +37,13 @@ export const onToast = (listener: (item: Toast) => void): (() => void) =>
     const last = toasts.at(-1);
     if (last && !before.toasts.includes(last)) listener(last);
   });
+
+export const isShown = (text: string): boolean =>
+  useToasts.getState().toasts.some((item) => item.text === text);
+
+/** Takes a message away when it is no longer true. */
+export const dismiss = (text: string): void =>
+  useToasts.setState(({ toasts }) => ({ toasts: toasts.filter((item) => item.text !== text) }));
 
 const close = (id: number): void =>
   useToasts.setState(({ toasts }) => ({ toasts: toasts.filter((item) => item.id !== id) }));
@@ -48,6 +62,18 @@ export function ToastHost({ right }: { right: number }) {
           <Notice tone={item.tone}>
             <div className="flex items-start gap-2">
               <span className="min-w-0 flex-1">{item.text}</span>
+              {item.action && (
+                <Button
+                  variant="ghost"
+                  className="pointer-events-auto -my-1.5"
+                  onClick={() => {
+                    close(item.id);
+                    item.action?.run();
+                  }}
+                >
+                  {item.action.label}
+                </Button>
+              )}
               {item.tone === 'removed' && (
                 <IconButton
                   icon={X}

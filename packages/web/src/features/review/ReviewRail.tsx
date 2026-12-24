@@ -1,10 +1,16 @@
-import type { ReviewProgress } from '@p32/core';
-import { PanelLeftOpen } from 'lucide-react';
+import { ArrowDown, PanelLeftOpen } from 'lucide-react';
 import { IconButton } from '../../design/Button.tsx';
+import { type CurrentReview, useTarget } from '../../state/workspace.ts';
+import { nextPath, openPathOf } from './review.ts';
+import { useOpenFile } from './useOpenFile.ts';
 
 /** The review panel folded to a slim strip, so the map gets the room. */
-export function ReviewRail({ progress, onOpen }: { progress: ReviewProgress; onOpen: () => void }) {
-  const settled = progress.total - progress.open.length;
+export function ReviewRail({ current, onOpen }: { current: CurrentReview; onOpen: () => void }) {
+  const openFile = useOpenFile();
+  const openPath = openPathOf(useTarget());
+  const { progress } = current.state;
+  const paths = current.diff.files.map((file) => file.path);
+  const lookedAt = progress.total - progress.open.length;
   return (
     <aside
       aria-label="Review"
@@ -13,10 +19,17 @@ export function ReviewRail({ progress, onOpen }: { progress: ReviewProgress; onO
       <IconButton icon={PanelLeftOpen} label="Show review panel" onClick={onOpen} />
       <span
         className="text-xs text-soft tabular-nums"
-        title={`${settled} of ${progress.total} files settled`}
+        title={`Looked at: ${lookedAt} of ${progress.total} files`}
       >
-        {settled}/{progress.total}
+        {lookedAt}/{progress.total}
       </span>
+      {paths.length > 0 && (
+        <IconButton
+          icon={ArrowDown}
+          label="Next file"
+          onClick={() => openFile(nextPath(paths, openPath, progress.open))}
+        />
+      )}
     </aside>
   );
 }

@@ -15,8 +15,11 @@
 }
 .react-flow__minimap svg {
   display: block;
-  width: 128px;
-  height: 86px;
+  width: calc(var(--spacing) * 32);
+  height: calc(var(--spacing) * 22);
+}
+.react-flow__minimap-node {
+  rx: var(--radius-panel);
 }
 .react-flow__attribution {
   opacity: 0.5;
@@ -28,8 +31,8 @@
   box-shadow: none;
 }
 .react-flow__controls-button {
-  width: 28px;
-  height: 28px;
+  width: calc(var(--spacing) * 7);
+  height: calc(var(--spacing) * 7);
   border: 0;
   background: var(--surface);
   color: var(--text-soft);
@@ -44,7 +47,7 @@
 }
 .react-flow__node:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .box {
@@ -54,8 +57,8 @@
     background-color var(--motion-soft) var(--ease);
 }
 .box .react-flow__handle {
-  width: 10px;
-  height: 10px;
+  width: calc(var(--spacing) * 2.5);
+  height: calc(var(--spacing) * 2.5);
   border: 2px solid var(--surface);
   border-radius: 50%;
   background: var(--accent);

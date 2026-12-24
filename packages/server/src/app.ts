@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { HttpError } from './errors.ts';
 import type { Project } from './project.ts';
 import { aiRoutes } from './routes/ai.ts';
@@ -13,19 +14,53 @@ import { reviewRoutes } from './routes/reviews.ts';
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const WEB_DIST = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
+// A verdict on 20,000 files at once is about 4 MB. Nothing the page sends is bigger.
+const MAX_BODY = 8 * 1024 * 1024;
+
+// The page shows text the AI wrote. It may load nothing from, and send nothing to, other sites.
+// React sets sizes and colors with inline styles.
+const PAGE_POLICY = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "style-src 'self' 'unsafe-inline'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 /** The local server: the API under /api and the built UI under /. */
 export function createApp(project: Project, webDist = WEB_DIST): Hono {
   const app = new Hono();
 
-  // This server reads the person's code. Only pages served from this machine may call it.
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('Content-Security-Policy', PAGE_POLICY);
+  });
+
+  // This server reads the person's code. Only its own pages may call it.
   app.use('/api/*', async (c, next) => {
     const origin = c.req.header('origin');
     const host = c.req.header('host') ?? '';
-    if (!LOCAL.test(host) || (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))) {
+    // The browser says which site asks. A page on another local port is another site too.
+    const site = c.req.header('sec-fetch-site') ?? 'same-origin';
+    if (
+      !['same-origin', 'none'].includes(site) ||
+      !LOCAL.test(host) ||
+      (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))
+    ) {
       return c.json({ error: 'Only local requests are allowed.' }, 403);
     }
     await next();
   });
+
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: MAX_BODY,
+      onError: (c) => c.json({ error: 'This is too much to save in one go.' }, 413),
+    }),
+  );
 
   const api = new Hono();
   api.route('/', mapRoutes(project));

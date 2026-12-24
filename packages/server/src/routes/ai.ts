@@ -3,7 +3,10 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import {
   ROOT_ID,
-  type CallReply,
+  filesUnder,
+  indexMap,
+  viewAt,
+  type DescribeResult,
   type DriftFinding,
   type DriftResult,
   type ExplainResult,
@@ -14,8 +17,9 @@ import {
   type Review,
   type StreamEvent,
 } from '@p32/core';
-import { boxContext, changeText } from '../ai/context.ts';
-import { CALL_SCHEMA, DRIFT_SCHEMA, SYSTEM } from '../ai/prompts.ts';
+import { boxContext, changeText, contextMap } from '../ai/context.ts';
+import { createCallReader } from '../ai/callReply.ts';
+import { DESCRIBE_SCHEMA, DRIFT_SCHEMA, SYSTEM } from '../ai/prompts.ts';
 import { HttpError, bad, missing } from '../errors.ts';
 import type { Project } from '../project.ts';
 import { pool } from '../project.ts';
@@ -57,6 +61,7 @@ const BriefBody = z.object({
   reviewId: z.string(),
   model: z.string().optional(),
   fresh: z.boolean().optional(),
+  saved: z.boolean().optional(),
 });
 
 const Turn = z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(2000) });
@@ -65,14 +70,23 @@ const CallBody = z.object({
   history: z.array(Turn).max(40),
   boxId: z.string().optional(),
   reviewId: z.string().optional(),
-  commands: z.array(z.object({ id: z.string(), title: z.string() })).max(200),
+  commands: z
+    .array(z.object({ id: z.string(), title: z.string(), danger: z.boolean().optional() }))
+    .max(200),
   model: z.string().optional(),
 });
 
-// A call needs a quick answer more than a deep one.
-const CALL_MODEL = 'haiku';
+const DescribeBody = z.object({ viewId: z.string(), model: z.string().optional() });
+// Files named per box when the map is described.
+const DESCRIBE_FILES = 14;
+
+// Measured on 2026-12-24: sonnet says its first word after about 1.5 s, haiku after about 3 s.
+const CALL_MODEL = 'sonnet';
 // Earlier turns sent along with a new one.
 const CALL_MEMORY = 8;
+
+// Steps only the person may take. The name is checked too, in case the mark was forgotten.
+const DANGER = /approve|reject|reopen|delete|remove/i;
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
@@ -161,8 +175,8 @@ export function aiRoutes(project: Project): Hono {
     const chosen = model(body.model);
     const system = SYSTEM[body.mode];
     const prompt = await boxContext(project, body.boxId, body.ref, await review(body.reviewId));
-    // Same box, same code, same question: same saved answer.
-    const key = hash(`${system}\n${prompt}`);
+    // Same box, same code, same question, same model: same saved answer.
+    const key = hash(`${chosen}\n${system}\n${prompt}`);
     const saved = body.fresh ? null : await store.cached<ExplainResult>('explain', key);
     if (saved) return c.json({ ...saved, cached: true });
     const result = await ask(() =>
@@ -226,7 +240,7 @@ export function aiRoutes(project: Project): Hono {
       const change = await changeText(project, target, batch);
       return `# Intent of the change\n${target.intent}\n\n# The change\n${change}`;
     });
-    const key = hash(`${SYSTEM.drift}\n${prompts.join('\n')}`);
+    const key = hash(`${chosen}\n${SYSTEM.drift}\n${prompts.join('\n')}`);
     const saved = body.fresh ? null : await store.cached<DriftResult>('drift', key);
     if (saved) return c.json({ ...saved, cached: true });
 
@@ -266,7 +280,7 @@ export function aiRoutes(project: Project): Hono {
       const latest = await store.readReview(target.id);
       if (!latest || latest.approval) return;
       latest.log.push({ at: new Date().toISOString(), by, type: 'ai', detail: 'drift check' });
-      await store.writeReview(latest);
+      await project.saveReview(latest);
     });
     return c.json(result);
   });
@@ -286,9 +300,10 @@ export function aiRoutes(project: Project): Hono {
       `# All changed files\n${list.join('\n')}`,
       `# The change${rest.length > 0 ? ' (first part only)' : ''}\n${await changeText(project, target, first)}`,
     ].join('\n\n');
-    const key = hash(`${SYSTEM.brief}\n${prompt}`);
+    const key = hash(`${chosen}\n${SYSTEM.brief}\n${prompt}`);
     const saved = body.fresh ? null : await store.cached<ExplainResult>('brief', key);
     if (saved) return c.json({ ...saved, cached: true });
+    if (body.saved) return c.json(null);
     const result = await ask(() =>
       worker.run({ system: SYSTEM.brief, prompt, model: chosen, signal: c.req.raw.signal }),
     );
@@ -300,35 +315,105 @@ export function aiRoutes(project: Project): Hono {
   app.post('/ai/call', async (c) => {
     const body = parse(CallBody, await c.req.json());
     const chosen = model(body.model || CALL_MODEL);
-    const context = await boxContext(
-      project,
-      body.boxId || ROOT_ID,
-      undefined,
-      await review(body.reviewId),
-    );
+    const about = await review(body.reviewId);
+    const context = await boxContext(project, body.boxId || ROOT_ID, undefined, about);
+    const map = await contextMap(project, undefined, about);
     const talk = [...body.history.slice(-CALL_MEMORY), { role: 'user' as const, text: body.text }]
       .map((turn) => `${turn.role === 'user' ? 'Person' : 'You'}: ${turn.text}`)
       .join('\n');
     const commands = body.commands.map((command) => `- ${command.id}: ${command.title}`);
     const prompt = `${context}\n\n## What the screen can do\n${commands.join('\n') || '(nothing)'}\n\n## The call so far\n${talk}\n\nAnswer the person's last line.`;
+    const offered = new Set(
+      body.commands.filter(({ id, danger }) => !danger && !DANGER.test(id)).map(({ id }) => id),
+    );
+    return streamSSE(c, async (stream) => {
+      const send = (event: StreamEvent) => stream.writeSSE({ data: JSON.stringify(event) });
+      const stop = new AbortController();
+      stream.onAbort(() => stop.abort());
+      // Pieces are written in order, one after the other.
+      let queue: Promise<unknown> = Promise.resolve();
+      const reader = createCallReader((text) => {
+        queue = queue.then(() => send({ type: 'text', text }));
+      });
+      try {
+        await worker.run(
+          { system: SYSTEM.call, prompt, model: chosen, signal: stop.signal },
+          reader.push,
+        );
+        const action = reader.end();
+        await queue;
+        await send({
+          type: 'action',
+          // The answer may only pick from what it was offered, and never a step that is the person's.
+          commandId: offered.has(action.commandId) ? action.commandId : '',
+          boxId: findBox(map, action.boxId),
+        });
+        await send({ type: 'done' });
+      } catch (error) {
+        if (stop.signal.aborted) return;
+        const check = await project.workerCheck();
+        await send({
+          type: 'error',
+          message: check.available
+            ? (error as Error).message
+            : (check.reason ?? 'The AI worker is not available.'),
+        });
+      }
+    });
+  });
+
+  app.post('/ai/describe', async (c) => {
+    const body = parse(DescribeBody, await c.req.json());
+    const chosen = model(body.model);
+    const map = await project.mapAt();
+    const index = indexMap(map);
+    if (!index.byId.has(body.viewId)) throw missing('This box does not exist.');
+    const view = viewAt(map, body.viewId);
+    if (view.boxes.length === 0) throw bad('There are no boxes here to describe.');
+    const title = new Map(view.boxes.map((box) => [box.id, box.title]));
+    const parts = view.boxes.map((box) => {
+      const files = box.kind === 'file' ? [box] : filesUnder(index, box.id);
+      const listed = files.slice(0, DESCRIBE_FILES).map((file) => {
+        const symbols = (file.symbols ?? [])
+          .filter((symbol) => symbol.exported)
+          .slice(0, 8)
+          .map((symbol) => symbol.name);
+        return `  - ${file.path}${symbols.length ? `: ${symbols.join(', ')}` : ''}`;
+      });
+      const more =
+        files.length > listed.length ? [`  - and ${files.length - listed.length} more`] : [];
+      const uses = view.lines
+        .filter((line) => line.kind === 'import' && line.from === box.id)
+        .map((line) => title.get(line.to));
+      return [
+        `## ${box.id}`,
+        `Title: ${box.title}. ${box.fileCount} files, ${box.lineCount} lines.`,
+        uses.length ? `Uses: ${uses.join(', ')}` : '',
+        ...listed,
+        ...more,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    });
     const result = await ask(() =>
       worker.run({
-        system: SYSTEM.call,
-        prompt,
+        system: SYSTEM.describe,
+        prompt: `# Boxes to label\n\n${parts.join('\n\n')}`,
         model: chosen,
-        schema: CALL_SCHEMA,
+        schema: DESCRIBE_SCHEMA,
         signal: c.req.raw.signal,
       }),
     );
-    const data = (result.data ?? {}) as Partial<CallReply>;
-    // The answer may only pick from what it was offered.
-    const known = body.commands.some((command) => command.id === data.commandId);
-    const reply: CallReply = {
-      say: data.say?.trim() || 'I did not get that. Can you say it again?',
-      commandId: known ? (data.commandId ?? '') : '',
-      boxId: findBox(await project.mapAt(), data.boxId),
-    };
-    return c.json(reply);
+    const data = (result.data ?? {}) as { boxes?: { id?: unknown; summary?: unknown }[] };
+    const summaries: Record<string, string> = {};
+    for (const item of data.boxes ?? []) {
+      // Only boxes that were asked about, and only short plain text.
+      if (typeof item.id !== 'string' || typeof item.summary !== 'string') continue;
+      const text = item.summary.replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (title.has(item.id) && text) summaries[item.id] = text;
+    }
+    const answer: DescribeResult = { summaries, model: result.model };
+    return c.json(answer);
   });
 
   app.post('/ai/make', async (c) => {

@@ -2,9 +2,10 @@
 .call-orb {
   position: relative;
   flex-shrink: 0;
-  width: 10px;
-  height: 10px;
-  margin: 7px;
+  --orb-ring: calc(var(--spacing) * 1.75);
+  width: calc(var(--spacing) * 2.5);
+  height: calc(var(--spacing) * 2.5);
+  margin: var(--orb-ring);
 }
 .call-orb::before,
 .call-orb::after {
@@ -15,7 +16,7 @@
   content: '';
 }
 .call-orb::before {
-  inset: -7px;
+  inset: calc(var(--orb-ring) * -1);
   opacity: 0.2;
 }
 .call-orb[data-phase='waiting'] {
@@ -27,7 +28,7 @@
 .call-orb[data-phase='thinking']::after {
   animation: call-breathe var(--motion-pulse) ease-in-out infinite;
 }
-.call-orb[data-phase='speaking']::before {
+.call-orb[data-phase='answering']::before {
   animation: call-ring var(--motion-pulse) var(--ease) infinite;
 }
 

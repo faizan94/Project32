@@ -1,5 +1,9 @@
-import type { Review } from '@p32/core';
+import { EMPTY, type Review, type ReviewSummary } from '@p32/core';
+import { errorText } from '../../api/client.ts';
 import { ask } from '../../design/ask.tsx';
+import { toast } from '../../design/toast.tsx';
+import { openReview, usePlace } from '../../state/place.ts';
+import { deleteReview } from './startReview.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
 // The questions asked before a step that counts. Shared by the panels and the command palette.
@@ -22,26 +26,56 @@ export async function giveOk(
   actions.settle({ paths, verdict: 'ok' });
 }
 
+/** One comment for all these files. Says so when it would replace other comments. */
 export async function askConcern(
   actions: ReviewActions,
+  review: Review,
   paths: string[],
-  comment = '',
+  said?: string,
 ): Promise<void> {
+  const comments = commentsOn(review, paths);
+  const isShared = paths.length === 1 || comments.length === 0;
   const text = await ask({
     title:
       paths.length === 1
         ? 'What is your concern?'
         : `What is your concern about these ${paths.length} files?`,
+    body: isShared ? undefined : `This replaces what you wrote before:\n${comments.join('\n')}`,
     confirm: 'Save concern',
     input: {
       label: 'Comment',
-      initial: comment,
+      initial: said ?? (paths.length === 1 ? review.files[paths[0] ?? '']?.comment : ''),
       required: true,
       placeholder: 'It goes into the approval record',
     },
   });
   if (text !== null) actions.settle({ paths, verdict: 'concern', comment: text });
 }
+
+/** Asks only when comments the person wrote would be lost. */
+export async function askClear(
+  actions: ReviewActions,
+  review: Review,
+  paths: string[],
+): Promise<void> {
+  const comments = commentsOn(review, paths);
+  if (comments.length > 0) {
+    const yes = await ask({
+      title: paths.length === 1 ? 'Clear this verdict?' : 'Clear these verdicts?',
+      body: `Your comments are deleted:\n${comments.join('\n')}`,
+      confirm: 'Clear',
+      danger: true,
+    });
+    if (yes === null) return;
+  }
+  actions.settle({ paths, verdict: null });
+}
+
+const commentsOn = (review: Review, paths: string[]): string[] =>
+  paths.flatMap((path) => {
+    const comment = review.files[path]?.comment;
+    return comment ? [`${path}: ${comment}`] : [];
+  });
 
 export async function askApprove(actions: ReviewActions, title: string): Promise<void> {
   const note = await ask({
@@ -73,11 +107,12 @@ export async function askReopen(actions: ReviewActions): Promise<void> {
   if (yes !== null) actions.reopen();
 }
 
-export async function askIntent(actions: ReviewActions, intent: string): Promise<void> {
+export async function askIntent(actions: ReviewActions, review: Review): Promise<void> {
+  const isWhole = review.base.ref === EMPTY;
   const text = await ask({
-    title: 'What was this change meant to do?',
+    title: isWhole ? 'What is this code meant to do?' : 'What was this change meant to do?',
     confirm: 'Save',
-    input: { label: 'Intent, in your own words', initial: intent },
+    input: { label: 'Intent, in your own words', initial: review.intent },
   });
   if (text !== null) actions.edit({ intent: text });
 }
@@ -89,4 +124,21 @@ export async function askTitle(actions: ReviewActions, title: string): Promise<v
     input: { label: 'Title', initial: title, required: true },
   });
   if (text !== null) actions.edit({ title: text });
+}
+
+export async function askDelete({ id, title }: ReviewSummary): Promise<void> {
+  const yes = await ask({
+    title: `Delete "${title}"?`,
+    body: 'Its verdicts, its log and its approval record are lost. This cannot be undone.',
+    confirm: 'Delete review',
+    danger: true,
+  });
+  if (yes === null) return;
+  try {
+    // Leave it first, so nothing on screen still needs it.
+    if (usePlace.getState().reviewId === id) openReview(null);
+    await deleteReview(id);
+  } catch (error) {
+    toast(errorText(error), 'removed');
+  }
 }

@@ -1,6 +1,31 @@
 import { z } from 'zod';
 import { FileChangeSchema, RefInfoSchema } from './change.ts';
 
+const isRecord = (data: unknown): data is Record<string, unknown> =>
+  typeof data === 'object' && data !== null && !Array.isArray(data);
+
+/** Values by file path. Not z.record, which drops a file named "__proto__". */
+export const byPath = <T>(value: z.ZodType<T>) =>
+  z.custom<Record<string, unknown>>(isRecord).transform((data, ctx): Record<string, T> => {
+    const entries: [string, T][] = [];
+    for (const [path, item] of Object.entries(data)) {
+      const parsed = value.safeParse(item);
+      if (parsed.success) entries.push([path, parsed.data]);
+      else ctx.addIssue({ code: 'custom', path: [path], message: 'Wrong value for this file.' });
+    }
+    return Object.fromEntries(entries);
+  });
+
+/** Sets a value by file path. A plain assignment would not keep a file named "__proto__". */
+export function setByPath<T>(record: Record<string, T>, path: string, value: T): void {
+  Object.defineProperty(record, path, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
 /** The person's verdict on one changed file. */
 export const FileVerdictSchema = z.object({
   verdict: z.enum(['ok', 'concern']),
@@ -22,6 +47,7 @@ export const ReviewEventSchema = z.object({
     'cleared',
     'note',
     'ai',
+    'base',
     'approved',
     'rejected',
     'reopened',
@@ -43,6 +69,8 @@ export const ApprovalSchema = z.object({
   note: z.string(),
   /** The changed files as they were at approval. The record is built from this, not from later code. */
   files: z.array(FileChangeSchema),
+  /** Hash of each of those changes at that moment. Missing in reviews closed by older versions. */
+  fingerprints: byPath(z.string()).optional(),
 });
 export type Approval = z.infer<typeof ApprovalSchema>;
 
@@ -53,12 +81,16 @@ export const ReviewSchema = z.object({
   title: z.string(),
   /** What the change was meant to do, in the person's words. Used to spot drift. */
   intent: z.string(),
+  /** sha is the exact commit the change is compared with. Only the person moves it. */
   base: RefInfoSchema,
+  /** True when the person chose to stay with that commit, whatever happens to the base branch. */
+  basePinned: z.boolean().optional(),
+  /** sha is where head was when the review was last saved. */
   head: RefInfoSchema,
   author: z.string(),
   createdAt: z.string(),
   /** Verdicts by file path. */
-  files: z.record(z.string(), FileVerdictSchema),
+  files: byPath(FileVerdictSchema),
   approval: ApprovalSchema.optional(),
   log: z.array(ReviewEventSchema),
 });

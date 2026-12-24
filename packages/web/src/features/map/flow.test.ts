@@ -1,6 +1,7 @@
 import { type Box, lineId, type MapView, type ViewLine } from '@p32/core';
 import { describe, expect, it } from 'vitest';
-import { layoutInput, lineWidth, toEdges, toNodes } from './flow.ts';
+import type { FloorView } from './codeFloor.ts';
+import { layoutInput, lineWidth, rectOf, toEdges, toNodes } from './flow.ts';
 
 const box = (id: string): Box => ({
   id,
@@ -68,17 +69,81 @@ describe('flow', () => {
       view,
       selection: { kind: 'box', id: 'a' },
       nodes: [],
-      layout: { positions: auto, routes: { 'a->b': [], 'b->c': [] } },
+      layout: { positions: auto, routes: { 'a->b': [], 'b->c': [] }, frames: {} },
     });
     expect(edges.map((edge) => edge.data?.dim)).toEqual([false, true]);
     // Only lines the layout knows about follow its routes.
     expect(edges.map((edge) => edge.data?.route !== undefined)).toEqual([true, false]);
   });
   it('leaves drawn lines out of the layout, so drawing one moves nothing', () => {
-    expect(layoutInput(view).lines).toHaveLength(1);
+    expect(layoutInput(view, 'wide').lines).toHaveLength(1);
   });
   it('grows line width slowly', () => {
     expect(lineWidth(1)).toBe(1.25);
-    expect(lineWidth(100000)).toBe(6);
+    expect(lineWidth(100000)).toBe(3);
+  });
+  it('fades boxes a review is not about, but never the selected one', () => {
+    const faded = (selected: string | null) =>
+      toNodes({
+        view,
+        automatic: { ...auto, b: { x: 400, y: 0 }, c: { x: 800, y: 0 } },
+        saved: {},
+        marks: [],
+        selection: selected ? { kind: 'box', id: selected } : null,
+        bright: new Set(['a']),
+      }).map((node) => node.data.faded);
+    expect(faded(null)).toEqual([false, true, true]);
+    expect(faded('b')).toEqual([false, false, true]);
+  });
+  it('says what a box uses outside the map, among many files only for the selected one', () => {
+    const outsideOn = (shown: FloorView) =>
+      toNodes({
+        view: shown,
+        automatic: auto,
+        saved: {},
+        marks: [],
+        selection: { kind: 'box', id: 'a' },
+        outside: new Map(['a', 'b'].map((id) => [id, { uses: 1, usedBy: 0 }])),
+      }).map((node) => node.data.outside?.uses);
+    expect(outsideOn(view)).toEqual([1, 1]);
+    expect(outsideOn({ ...view, frames: { sections: [], files: {} } })).toEqual([1, undefined]);
+  });
+  it('makes room when a box grows by its description', () => {
+    const boxes = [box('a'), { ...box('b'), summary: 'Sends mail' }, box('c')];
+    const saved = { a: { x: 0, y: 90 }, b: { x: 0, y: 0 }, c: { x: 0, y: 180 } };
+    const nodes = toNodes({
+      view: { boxes, lines: [] },
+      automatic: {},
+      saved,
+      marks: [],
+      selection: null,
+    });
+    const rects = nodes.map(rectOf);
+    for (const [i, one] of rects.entries())
+      for (const other of rects.slice(i + 1))
+        expect(
+          one.x + one.width <= other.x ||
+            other.x + other.width <= one.x ||
+            one.y + one.height <= other.y ||
+            other.y + other.height <= one.y,
+        ).toBe(true);
+  });
+  it('draws lines between files in frames only for the selected file', () => {
+    const files = Object.fromEntries(
+      ['a', 'b', 'c'].map((id) => [id, { sectionId: 's', folder: '' }]),
+    );
+    const framed = {
+      boxes: view.boxes,
+      lines: [line('a', 'b'), line('c', 'a')],
+      frames: { sections: [], files },
+    };
+    const count = (id: string | null) =>
+      toEdges({
+        view: framed,
+        selection: id ? { kind: 'box', id } : null,
+        nodes: [],
+        layout: { positions: {}, routes: {}, frames: {} },
+      }).length;
+    expect([count(null), count('a'), count('b')]).toEqual([0, 2, 1]);
   });
 });

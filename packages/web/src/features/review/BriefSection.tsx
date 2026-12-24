@@ -1,4 +1,4 @@
-import { EMPTY, type Review } from '@p32/core';
+import { EMPTY } from '@p32/core';
 import { ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Markdown } from '../../adapters/Markdown.tsx';
@@ -6,12 +6,17 @@ import { useAi } from '../../api/ai.ts';
 import { AiOff } from '../../design/AiOff.tsx';
 import { Button, IconButton } from '../../design/Button.tsx';
 import { Notice, Working } from '../../design/States.tsx';
+import type { CurrentReview } from '../../state/workspace.ts';
+import { withRiskLabel } from './review.ts';
+import { useOpenFile } from './useOpenFile.ts';
 import { cancelBrief, runBrief, useBrief } from './brief.ts';
 
 /** A short guide to the whole review, for someone who did not write the code. */
-export function BriefSection({ review }: { review: Review }) {
+export function BriefSection({ current }: { current: CurrentReview }) {
+  const { review } = current.state;
   const { ready, reason, model } = useAi();
-  const { running, data, error } = useBrief(review.id);
+  const { running, data, error } = useBrief(current);
+  const openFile = useOpenFile();
   const [folded, setFolded] = useState(false);
   return (
     <section aria-label="Guide" className="space-y-2 px-4 pb-4">
@@ -21,7 +26,7 @@ export function BriefSection({ review }: { review: Review }) {
           variant="primary"
           className="w-full"
           disabled={!ready}
-          onClick={() => runBrief(review.id, model)}
+          onClick={() => runBrief(current, model)}
         >
           {review.base.ref === EMPTY ? 'Explain this code' : 'Explain this change'}
         </Button>
@@ -30,11 +35,11 @@ export function BriefSection({ review }: { review: Review }) {
         <p className="text-xs text-faint">
           {review.intent === ''
             ? 'No intent written yet. This says what the code does, so you can start from there.'
-            : 'What it does, where to start and what to check.'}
+            : 'What it does, where to start, what to check and what to try.'}
         </p>
       )}
       {!data && reason && <AiOff reason={reason} />}
-      {running && <Working label="Reading the code" onCancel={() => cancelBrief(review.id)} />}
+      {running && <Working label="Reading the code" onCancel={() => cancelBrief(current)} />}
       {error && <Notice tone="removed">{error}</Notice>}
       {data && (
         <div className="appear rounded-panel border border-edge bg-raised">
@@ -45,7 +50,7 @@ export function BriefSection({ review }: { review: Review }) {
               icon={RefreshCw}
               label="Explain again"
               disabled={!ready || running}
-              onClick={() => runBrief(review.id, model, true)}
+              onClick={() => runBrief(current, model, true)}
             />
             <IconButton
               icon={ChevronDown}
@@ -57,7 +62,11 @@ export function BriefSection({ review }: { review: Review }) {
           </div>
           {!folded && (
             <div className={`px-3 pb-3 transition-opacity ${running ? 'opacity-50' : ''}`}>
-              <Markdown text={data.markdown} />
+              <Markdown
+                text={withRiskLabel(data.markdown)}
+                files={current.diff.files.map((file) => file.path)}
+                onFile={openFile}
+              />
             </div>
           )}
         </div>

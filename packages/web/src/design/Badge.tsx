@@ -6,7 +6,7 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
   return (
     <span
       className={clsx(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium whitespace-nowrap',
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-tiny font-medium whitespace-nowrap',
         toneFill[tone],
       )}
     >
@@ -15,10 +15,11 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
   );
 }
 
-/** Lines added and removed, the way git shows them. */
+/** Lines added and removed, the way git shows them. Nothing for a file that only moved. */
 export function LineCounts({ additions, deletions }: { additions: number; deletions: number }) {
+  if (additions + deletions === 0) return null;
   return (
-    <span className="shrink-0 font-mono text-[11px] tabular-nums">
+    <span className="shrink-0 font-mono text-tiny tabular-nums">
       <span className="text-added">+{additions}</span>{' '}
       <span className="text-removed">-{deletions}</span>
     </span>

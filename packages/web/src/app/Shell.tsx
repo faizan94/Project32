@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { Button } from '../design/Button.tsx';
 import { Failed, Loading } from '../design/States.tsx';
 import { ToastHost } from '../design/toast.tsx';
 import { Slot } from '../plugins/registry.tsx';
@@ -15,6 +16,8 @@ export function Shell() {
   return (
     <div className="flex h-full flex-col">
       <TopBar />
+      {state.status === 'ready' && state.problem && <Stale {...state.problem} />}
+      {state.status === 'ready' && <Slot name="banner" props={{}} />}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {state.status === 'loading' && (
           <div className="flex-1 pt-[20vh]">
@@ -38,6 +41,23 @@ export function Shell() {
       </div>
       <Slot name="overlay" props={{}} />
       <ToastHost right={covered} />
+    </div>
+  );
+}
+
+/** What is on screen can be old, and a verdict on old code is worth nothing. So say it. */
+function Stale({ error, retry }: { error: string; retry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex shrink-0 items-center gap-3 border-b border-edge bg-removed/10 px-3 py-1 text-removed"
+    >
+      <p className="min-w-0 flex-1 truncate" title={error}>
+        This may be old. Reading it again failed: {error}
+      </p>
+      <Button variant="ghost" onClick={retry}>
+        Try again
+      </Button>
     </div>
   );
 }

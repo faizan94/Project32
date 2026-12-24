@@ -2,33 +2,39 @@ import { ancestors, ROOT_ID } from '@p32/core';
 import { ChevronRight } from 'lucide-react';
 import { Fragment } from 'react';
 import { enterGroup } from '../../state/navigate.ts';
+import { usePlace } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
-import { useView } from './useView.ts';
 
 /** The way from the top of the map to the open group. */
 export function Breadcrumbs() {
   const { index } = useWorkspace();
-  const { id } = useView();
+  const id = usePlace((place) => place.viewId);
+  const floor = usePlace((place) => place.floor);
   const here = index.byId.get(id);
-  if (!here || id === ROOT_ID) return null;
+  if (!here || id === ROOT_ID || floor === 'business') return null;
   return (
     <nav
       aria-label="Breadcrumbs"
-      className="appear absolute top-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-control border border-edge bg-surface px-1.5 py-1 shadow-box"
+      data-over-map
+      className="appear flex min-w-0 items-center gap-1 rounded-control border border-edge bg-surface px-1.5 py-1 shadow-box"
     >
       {ancestors(index, id).map((box) => (
         <Fragment key={box.id}>
           <button
             type="button"
             onClick={() => enterGroup(index, box.id)}
-            className="max-w-48 truncate rounded px-1.5 py-0.5 text-soft transition-colors hover:bg-hover hover:text-ink"
+            className="max-w-48 min-w-6 truncate rounded-small px-1.5 py-0.5 text-soft transition-colors hover:bg-hover hover:text-ink"
           >
             {box.title}
           </button>
           <ChevronRight size={13} className="shrink-0 text-faint" aria-hidden />
         </Fragment>
       ))}
-      <span aria-current="page" className="truncate px-1.5 font-medium">
+      <span
+        aria-current="page"
+        className="max-w-56 shrink-0 truncate px-1.5 font-medium"
+        title={here.title}
+      >
         {here.title}
       </span>
     </nav>

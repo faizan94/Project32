@@ -2,12 +2,18 @@ import type { ApprovalRequest, ReviewEdit, ReviewState, VerdictRequest } from '@
 import { useMutation } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { api, errorText } from '../../api/client.ts';
-import { keys, queryClient } from '../../api/queries.ts';
 import { toast } from '../../design/toast.tsx';
+import { useDrawn } from '../../state/drawn.ts';
 import { setRefused } from './refused.ts';
+import { reviewMutation, sendOnce } from './reviewMutation.ts';
+import { drawnVersions, whyNoVerdict } from './review.ts';
+import { useMoveOn } from './useMoveOn.ts';
 
 export interface ReviewActions {
+  /** A verdict on files that were not on screen is not sent. */
   settle: (request: Omit<VerdictRequest, 'fingerprints'>) => void;
+  /** Why no verdict can be given on these files now, or ''. */
+  blocked: (paths: string[]) => string;
   markSeen: (target: string) => void;
   edit: (edit: ReviewEdit) => void;
   close: (request: ApprovalRequest) => void;
@@ -15,50 +21,46 @@ export interface ReviewActions {
   busy: boolean;
 }
 
-/**
- * Everything that changes a review. Requests run one after the other, so answers arrive in order.
- * Pass the state on screen: a verdict says which version of the code the person saw.
- */
+/** Everything that changes a review. A verdict says which version of the code was on screen. */
 export function useReviewActions(state: ReviewState | undefined): ReviewActions {
   const id = state?.review.id ?? '';
-  const seen = state?.fingerprints ?? {};
-  const { mutate, isPending } = useMutation({
-    scope: { id: 'review' },
-    mutationFn: (send: () => Promise<ReviewState>) => send(),
-    onSuccess: (next) => {
-      queryClient.setQueryData(keys.review(id), next);
-      void queryClient.invalidateQueries({ queryKey: keys.reviews });
-      void queryClient.invalidateQueries({ queryKey: keys.record(id) });
-      // Closing a review in a plain folder also saves a snapshot.
-      if (next.review.approval) void queryClient.invalidateQueries({ queryKey: keys.refs });
-    },
-    onError: (error) => {
-      toast(errorText(error), 'removed');
-      // The code may have changed. Show how it is now.
-      void queryClient.invalidateQueries({ queryKey: keys.review(id) });
-    },
-  });
+  const drawn = useDrawn();
+  const { mutate, isPending } = useMutation(reviewMutation);
+  const moveOn = useMoveOn();
+  const run = useCallback((send: () => Promise<ReviewState>) => mutate({ id, send }), [id, mutate]);
   const markSeen = useCallback(
-    (target: string) => mutate(() => api.markSeen(id, { target })),
-    [id, mutate],
+    (target: string) => run(() => api.markSeen(id, { target })),
+    [id, run],
   );
+  const blocked = (paths: string[]) => (state ? whyNoVerdict(paths, state, drawn) : '');
   return {
+    blocked,
     settle: (request) => {
-      const fingerprints = Object.fromEntries(
-        request.paths.map((path) => [path, seen[path] ?? '']),
-      );
-      setRefused(null);
-      mutate(() =>
+      const reason = request.verdict === null ? '' : blocked(request.paths);
+      if (reason) return toast(reason, 'removed');
+      const fingerprints = drawnVersions(request.paths, id, drawn);
+      const send = sendOnce(JSON.stringify([id, request, fingerprints]), () =>
         api.setVerdict(id, { ...request, fingerprints }).catch((error: unknown) => {
           setRefused({ reviewId: id, paths: request.paths, text: errorText(error) });
           throw error;
         }),
       );
+      if (!send || !state) return;
+      const undo = (requests: VerdictRequest[]) => {
+        for (const step of requests) run(() => api.setVerdict(id, step));
+      };
+      const onTaken = moveOn({ request, before: state.review, undo });
+      setRefused(null);
+      run(async () => {
+        const next = await send();
+        onTaken(next);
+        return next;
+      });
     },
     markSeen,
-    edit: (edit) => mutate(() => api.editReview(id, edit)),
-    close: (request) => mutate(() => api.settle(id, request)),
-    reopen: () => mutate(() => api.reopen(id)),
+    edit: (edit) => run(() => api.editReview(id, edit)),
+    close: (request) => mutate({ id, kind: 'decision', send: () => api.settle(id, request) }),
+    reopen: () => run(() => api.reopen(id)),
     busy: isPending,
   };
 }

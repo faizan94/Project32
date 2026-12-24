@@ -1,10 +1,4 @@
-import {
-  type Box,
-  changedFilesUnder,
-  type DriftFinding,
-  type SettleState,
-  settleState,
-} from '@p32/core';
+import { type Box, type DriftFinding, type SettleState, settleState } from '@p32/core';
 import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, History, Unplug } from 'lucide-react';
 import { useMemo } from 'react';
 import type { Mark, Marks } from '../../plugins/types.ts';
@@ -25,15 +19,15 @@ export const fitMarks: Record<Exclude<DriftFinding['fit'], 'fits'>, Mark> = {
 };
 
 export function useReviewMarks(boxes: Box[]): Marks {
-  const { review, index } = useWorkspace();
-  const { data: drift } = useDrift(review?.state.review.id ?? '');
+  const { review } = useWorkspace();
+  const { data: drift } = useDrift(review);
   return useMemo(() => {
     const signs: Marks['signs'] = {};
     if (!review) return { signs };
-    const { diff, state } = review;
+    const { diff, state, changed } = review;
     for (const box of boxes) {
       if (!diff.boxes[box.id]) continue;
-      const paths = changedFilesUnder(diff, index, box.id).map((file) => file.path);
+      const paths = (changed.get(box.id) ?? []).map((file) => file.path);
       const settled = settleState(paths, state.review, state.progress);
       const worst = findingsFor(drift?.findings ?? [], paths)[0];
       const marks: Mark[] = [];
@@ -43,5 +37,5 @@ export function useReviewMarks(boxes: Box[]): Marks {
       signs[box.id] = marks;
     }
     return { signs };
-  }, [boxes, review, index, drift]);
+  }, [boxes, review, drift]);
 }

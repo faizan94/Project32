@@ -3,14 +3,15 @@ import type { Action } from '../../plugins/types.ts';
 // Matches what the person said with the commands, on this computer and without the AI.
 // It only accepts a full match. A wrong guess is worse than asking the AI.
 
-/** Words that carry no meaning in a command. */
-const FILLER = new Set(
-  'please can could would you the a an hey claude now just and then i want my'.split(' '),
-);
+/** Words that carry no meaning in a command. Words such as 'can', 'I' or 'not' do carry one. */
+const FILLER = new Set('please the a an hey claude'.split(' '));
 /** 'Open billing', 'go to billing' and 'show me billing' all mean the same. */
 const LEADING = new Set('open go to show me take select find see look at inside into'.split(' '));
 /** 'The billing folder' is the box called billing. */
 const TRAILING = new Set('box folder file module group'.split(' '));
+/** Polite ways to start. Only for opening a box, which changes nothing. */
+const POLITE =
+  /^\W*(?:(?:please|hey|claude|just|(?:can|could|would|will) you|i want to|let me)\b\W*)+/i;
 
 const splitWords = (text: string): string[] =>
   text
@@ -20,9 +21,12 @@ const splitWords = (text: string): string[] =>
     .filter(Boolean)
     .map((word) => (word === 'okay' ? 'ok' : word));
 
+const withoutFiller = (text: string): string[] =>
+  splitWords(text).filter((word) => !FILLER.has(word));
+
 /** What is left of a sentence without the words that do not matter. */
 function core(text: string): string {
-  const words = splitWords(text).filter((word) => !FILLER.has(word));
+  const words = withoutFiller(text);
   const start = words.findIndex((word) => !LEADING.has(word));
   return start < 0 ? '' : words.slice(start).join(' ');
 }
@@ -39,12 +43,8 @@ export interface Match {
 }
 
 export function matchLocal(text: string, actions: Action[]): Match | null {
-  const wanted = core(text);
-  if (!wanted) return null;
-  const commands = actions.filter((action) => !action.boxId);
-  const exact = commands.find((action) =>
-    [action.title, ...(action.phrases ?? [])].some((phrase) => core(phrase) === wanted),
-  );
+  const commands = actions.filter((action) => !action.boxId && !action.notOnCall);
+  const exact = commands.find((action) => isCommand(text, action));
   if (exact) return { action: exact };
   for (const action of commands) {
     for (const phrase of action.phrases ?? []) {
@@ -52,13 +52,25 @@ export function matchLocal(text: string, actions: Action[]): Match | null {
       if (said) return { action, said };
     }
   }
-  const box = matchBox(withoutTrailing(wanted), actions);
+  const name = withoutTrailing(core(text.replace(POLITE, '')));
+  const box = name ? matchBox(name, actions) : null;
   return box && { action: box };
+}
+
+function isCommand(text: string, { title, phrases = [], strict }: Action): boolean {
+  if (!strict) {
+    const wanted = core(text);
+    return wanted !== '' && [title, ...phrases].some((phrase) => core(phrase) === wanted);
+  }
+  // 'Mark this ok?' asks for an opinion, and 'OK billing' may be the start of another sentence.
+  if (text.includes('?')) return false;
+  const wanted = withoutFiller(text).join(' ');
+  return phrases.some((phrase) => withoutFiller(phrase).join(' ') === wanted);
 }
 
 /** The part of the text after a phrase, exactly as it was said. '' when it does not start with it. */
 function textAfter(text: string, phrase: string): string {
-  const wanted = splitWords(phrase).filter((word) => !FILLER.has(word));
+  const wanted = withoutFiller(phrase);
   let next = 0;
   for (const found of text.matchAll(/[\p{L}\p{N}]+/gu)) {
     const word = found[0].toLowerCase();
@@ -67,7 +79,8 @@ function textAfter(text: string, phrase: string): string {
     next += 1;
     if (next === wanted.length) {
       const rest = text.slice(found.index + word.length);
-      return rest.replace(/^[\s:,.-]+/, '').trim();
+      // 'Add a concern? No.' is a question about it, not the text of one.
+      return rest.startsWith('?') ? '' : rest.replace(/^[\s:,.-]+/, '').trim();
     }
   }
   return '';
@@ -89,21 +102,28 @@ function matchBox(name: string, actions: Action[]): Action | null {
 }
 
 /**
- * Reads the answer to an open question. Only these words count, never the AI.
- * unclear: it sounds like a yes but is not the full one, so ask again.
+ * Reads the answer to an open question. Only these full lines count, never the AI.
+ * no: only cancels. almost: sounds like a yes but is not the full one.
  */
-export function matchAnswer(text: string): 'yes' | 'no' | 'unclear' | null {
+export function matchAnswer(text: string): 'yes' | 'no' | 'almost' | null {
   const words = splitWords(text).join(' ');
-  if (/^(yes )+(i )?confirm( it)?$/.test(words)) return 'yes';
-  if (/^(no|cancel|no cancel|never mind|stop)$/.test(words)) return 'no';
-  if (/^(yes|yeah|yep|ok|sure|confirm|approve|reject|do it|go ahead)$/.test(words))
-    return 'unclear';
+  // 'Yes, confirm?' asks back.
+  if (/^(yes )+(i |please )?confirm( it| this| that| please)?$/.test(words))
+    return text.includes('?') ? 'almost' : 'yes';
+  if (
+    /^(no|nope|cancel|stop|never mind|don t|do not)( (no|cancel|stop|thanks|thank you|it|that|this|never mind|please))*$/.test(
+      words,
+    )
+  )
+    return 'no';
+  if (
+    /^(yes|yeah|yep|ok|sure|confirm|approve|reject|do it|go ahead)( (yes|ok|sure|confirm|please|do it|go ahead))*$/.test(
+      words,
+    )
+  )
+    return 'almost';
   return null;
 }
-
-/** The words of 'note: ...'. */
-export const matchNote = (text: string): string =>
-  textAfter(text, 'add note') || textAfter(text, 'note');
 
 export const isStop = (text: string): boolean =>
   /^(stop|stop talking|be quiet|quiet)$/.test(splitWords(text).join(' '));

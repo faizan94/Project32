@@ -5,13 +5,19 @@ import { IconButton } from '../../design/Button.tsx';
 import { toast } from '../../design/toast.tsx';
 import type { SlotProps } from '../../plugins/types.ts';
 import { canDictate, listen } from './recognition.ts';
+import { useCall } from './store.ts';
 
-/** Speak instead of type. Hidden when the browser cannot do it. */
+/**
+ * Speak instead of type. Hidden when the browser cannot do it, and on a call: the browser listens
+ * for one part at a time, and the call already takes text for a dialog.
+ */
 export function MicButton({ onText }: SlotProps['dictation']) {
   const [listening, setListening] = useState(false);
   const stop = useRef<() => void>(undefined);
-  useEffect(() => () => stop.current?.(), []);
-  if (!canDictate) return null;
+  const onCall = useCall((store) => store.on);
+  // Runs when a call starts, and when the button goes away.
+  useEffect(() => () => stop.current?.(), [onCall]);
+  if (!canDictate || onCall) return null;
   const toggle = () => {
     if (listening) return stop.current?.();
     setListening(true);

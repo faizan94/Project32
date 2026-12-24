@@ -1,4 +1,4 @@
-import { fields, git } from './run.ts';
+import { gitFields } from './run.ts';
 
 export interface TreeEntry {
   /** blob for files, link for symlinks, commit for submodules, tree for folders. */
@@ -11,8 +11,7 @@ export interface TreeEntry {
 
 /** Entries of a commit, with paths relative to root. */
 export async function lsTree(root: string, args: string[]): Promise<TreeEntry[]> {
-  const output = await git(root, ['ls-tree', '-z', ...args]);
-  return fields(output).map((record) => {
+  return (await gitFields(root, ['ls-tree', '-z', ...args])).map((record) => {
     const tab = record.indexOf('\t');
     const [mode = '', type = '', sha = ''] = record.slice(0, tab).split(' ');
     // A symlink is stored as a blob holding its target path. It is not a file to read.

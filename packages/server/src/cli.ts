@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { serve } from '@hono/node-server';
 import open from 'open';
 import { createApp } from './app.ts';
+import { claimFolder } from './claim.ts';
 import { createProject } from './project.ts';
 
 const { values, positionals } = parseArgs({
@@ -36,8 +37,18 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   process.exit(1);
 }
 
-const project = await createProject(folder);
-const server = serve({ fetch: createApp(project).fetch, port, hostname: '127.0.0.1' }, () => {
+const stopWith = (error: Error): never => {
+  console.error(error.message);
+  process.exit(1);
+};
+const release = await claimFolder(folder, port).catch(stopWith);
+process.on('exit', release);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.on(signal, () => process.exit(0));
+}
+const project = await createProject(folder).catch(stopWith);
+const app = createApp(project);
+const server = serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => {
   const url = `http://localhost:${port}`;
   console.log(`Project 32: ${project.name}\n${folder}\n${url}`);
   if (!values['no-open']) void open(url);
@@ -47,4 +58,9 @@ server.on('error', (error: NodeJS.ErrnoException) => {
     error.code === 'EADDRINUSE' ? `Port ${port} is in use. Try --port.` : error.message,
   );
   process.exit(1);
+});
+// "localhost" can mean the IPv6 address first. Without a listener there, Windows waits
+// about two seconds on every request before it falls back.
+serve({ fetch: app.fetch, port, hostname: '::1' }).on('error', () => {
+  // No IPv6 on this machine. The IPv4 listener is enough.
 });

@@ -3,6 +3,11 @@
   --font-ui: system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   --font-code: 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
+  --size-tiny: 11px;
+  --size-body: 13px;
+  --size-title: 15px;
+
+  --radius-small: 5px;
   --radius-control: 7px;
   --radius-panel: 12px;
 
@@ -10,6 +15,7 @@
   --motion-soft: 220ms;
   --motion-pulse: 1100ms;
   --motion-breathe: 2600ms;
+  --motion-wait: 400ms;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   --bar-height: 48px;

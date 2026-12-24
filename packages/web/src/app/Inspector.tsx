@@ -1,8 +1,10 @@
 import clsx from 'clsx';
 import { X } from 'lucide-react';
+import { AiMark } from '../design/AiMark.tsx';
 import { Badge } from '../design/Badge.tsx';
 import { IconButton } from '../design/Button.tsx';
 import { ErrorBoundary } from '../design/ErrorBoundary.tsx';
+import { onRovingKey, rovingTab } from '../design/roving.ts';
 import { plural } from '../design/format.ts';
 import { statusLabel, statusTone } from '../design/tone.ts';
 import { allTools, Slot } from '../plugins/registry.tsx';
@@ -35,6 +37,7 @@ export function Inspector(props: ToolProps) {
       <div
         role="tablist"
         aria-label="Tools"
+        onKeyDown={onRovingKey}
         className="flex flex-wrap gap-0.5 border-b border-edge px-2.5 pb-2"
       >
         {tools.map(({ id, title }) => (
@@ -43,6 +46,7 @@ export function Inspector(props: ToolProps) {
             type="button"
             role="tab"
             aria-selected={id === open?.id}
+            tabIndex={rovingTab(id === open?.id)}
             onClick={() => go({ tool: id })}
             className={clsx(
               'h-7 rounded-control px-2 font-medium transition-colors',
@@ -70,7 +74,7 @@ function Heading({ target, workspace }: ToolProps) {
     <div className="flex items-start gap-2 px-4 pt-3 pb-2.5">
       <div className="min-w-0 flex-1">
         {target.kind === 'line' ? (
-          <h2 className="text-[15px] font-semibold [overflow-wrap:anywhere]">
+          <h2 className="text-title font-semibold [overflow-wrap:anywhere]">
             {target.from.title} <span className="text-faint">to</span> {target.to.title}
           </h2>
         ) : (
@@ -90,7 +94,7 @@ function BoxHeading({ target, workspace }: { target: BoxTarget; workspace: Works
   return (
     <>
       <div className="flex items-center gap-2">
-        <h2 className="truncate text-[15px] font-semibold" title={box.title}>
+        <h2 className="truncate text-title font-semibold" title={box.title}>
           {path ? path.slice(path.lastIndexOf('/') + 1) : box.title}
         </h2>
         {status && <Badge tone={statusTone[status]}>{statusLabel[status]}</Badge>}
@@ -105,7 +109,12 @@ function BoxHeading({ target, workspace }: { target: BoxTarget; workspace: Works
           .filter(Boolean)
           .join(', ')}
       </p>
-      {box.summary && !path && <p className="mt-1 text-soft">{box.summary}</p>}
+      {box.summary && !path && (
+        <p className="mt-1 text-soft">
+          {workspace.overlay.aiSummaries?.includes(box.id) && <AiMark />}
+          {box.summary}
+        </p>
+      )}
     </>
   );
 }

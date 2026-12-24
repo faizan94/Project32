@@ -3,9 +3,18 @@ import { toast } from '../design/toast.tsx';
 import { api, errorText } from './client.ts';
 import { keys, queryClient } from './queries.ts';
 
+const FIRST_RETRY_MS = 2000;
+const LONGEST_RETRY_MS = 30_000;
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 let saving = false;
 let changedWhileSaving = false;
+let failures = 0;
+
+function saveLater(delay: number): void {
+  clearTimeout(timer);
+  timer = setTimeout(() => void save(), delay);
+}
 
 async function save(): Promise<void> {
   if (saving) {
@@ -17,9 +26,13 @@ async function save(): Promise<void> {
   saving = true;
   try {
     await api.saveOverlay(overlay);
+    if (failures > 0) toast('Saved', 'added');
+    failures = 0;
   } catch (error) {
-    toast(`Not saved. ${errorText(error)}`, 'removed');
-    void queryClient.invalidateQueries({ queryKey: keys.overlay });
+    // The edit stays on screen and is tried again. Reading the old file back would lose it.
+    if (failures === 0) toast(`Not saved yet, trying again. ${errorText(error)}`, 'removed');
+    saveLater(Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** failures));
+    failures += 1;
   } finally {
     saving = false;
     if (changedWhileSaving) {
@@ -36,6 +49,5 @@ async function save(): Promise<void> {
 export function editOverlay(edit: (overlay: Overlay) => Overlay, delay = 0): void {
   if (!queryClient.getQueryData<Overlay>(keys.overlay)) return;
   queryClient.setQueryData<Overlay>(keys.overlay, (overlay) => overlay && edit(overlay));
-  clearTimeout(timer);
-  timer = setTimeout(() => void save(), delay);
+  saveLater(delay);
 }

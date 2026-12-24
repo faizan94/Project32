@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import { onRovingKey, rovingTab } from './roving.ts';
 
 interface SegmentedProps<T extends string> {
   label: string;
@@ -15,17 +16,23 @@ export function Segmented<T extends string>({
   onChange,
 }: SegmentedProps<T>) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-control bg-canvas p-0.5">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={onRovingKey}
+      className="flex rounded-control bg-canvas p-0.5"
+    >
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           role="radio"
           aria-checked={option.value === value}
+          tabIndex={rovingTab(option.value === value)}
           title={option.hint}
           onClick={() => onChange(option.value)}
           className={clsx(
-            'h-7 rounded-[5px] px-3 font-medium transition-colors',
+            'h-7 rounded-small px-3 font-medium transition-colors',
             option.value === value ? 'bg-hover text-ink' : 'text-faint hover:text-ink',
           )}
         >

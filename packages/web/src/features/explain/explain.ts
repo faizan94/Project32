@@ -2,6 +2,7 @@ import type { ExplainRequest } from '@p32/core';
 import { create } from 'zustand';
 import { startAiTask } from '../../api/ai.ts';
 import { api } from '../../api/client.ts';
+import type { CurrentReview } from '../../state/workspace.ts';
 import { go } from '../../state/place.ts';
 
 export type Mode = ExplainRequest['mode'];
@@ -13,22 +14,24 @@ export const setMode = (mode: Mode): void => useMode.setState({ mode });
 export interface Question {
   boxId: string;
   mode: Mode;
-  reviewId: string | undefined;
+  review: CurrentReview | undefined;
   model: string | undefined;
 }
 
-export const explainKey = ({ boxId, mode, reviewId }: Omit<Question, 'model'>): string =>
-  ['explain', mode, reviewId ?? '', boxId].join('|');
+/** In a review an answer only holds for the code and the intent it was asked about. */
+export const explainKey = ({ boxId, mode, review }: Omit<Question, 'model'>): string =>
+  ['explain', mode, boxId, review?.state.review.id, review?.version].join('|');
 
-export function runExplain({ boxId, mode, reviewId, model }: Question, fresh = false): void {
+export function runExplain(question: Question, fresh = false): void {
+  const { boxId, mode, review, model } = question;
   const request: ExplainRequest = {
     boxId,
     mode,
     fresh,
-    ...(reviewId ? { reviewId } : {}),
+    ...(review ? { reviewId: review.state.review.id } : {}),
     ...(model ? { model } : {}),
   };
-  void startAiTask(explainKey({ boxId, mode, reviewId }), (signal) => api.explain(request, signal));
+  void startAiTask(explainKey(question), (signal) => api.explain(request, signal));
 }
 
 /** Opens the answer and asks for it. Without the AI the tab says why. */

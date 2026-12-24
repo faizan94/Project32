@@ -16,27 +16,38 @@ Task: explain the box so the person understands it in under a minute. At most 12
 If a change is under review, the first line says what changed and what that means, and the rest is about the change, not the whole box.`,
 
   challenge: `${VOICE}
-Task: challenge the box like a careful reviewer. List real risks, ordered by how bad they would be: wrong behaviour, missed cases, security, data loss, hidden coupling, things that do not match the stated intent. At most 5 risks and at most 2 lines each: where, why it matters, and one question to ask before approving. If you find nothing serious, say that in one line. Do not invent problems.`,
+Task: challenge the box like a careful reviewer. List real risks, ordered by how bad they would be: wrong behaviour, missed cases, security, data loss, hidden coupling, things that do not match the stated intent. At most 5 risks and at most 2 lines each: where, why it matters, and one question to ask before approving. If you find nothing serious, say that in one line. Do not invent problems. Use plain words: say "runs twice" instead of "not idempotent", and explain a term like NaN in three words when you must use it.`,
 
   chat: `${VOICE}
-Task: answer questions about the box. You see the whole map in short and this box in full. Answer the question first, in one or two sentences. Add detail only when asked. If the answer needs code you were not given, name the box or file the person should open.`,
+Task: answer questions about the box. You see the whole map in short, this box in full, and the outline of the files it is connected to. Answer the question first, in one or two sentences. Add detail only when asked. If the answer needs code you were not given, name the box or file the person should open.`,
 
   brief: `${VOICE}
-Task: guide the person into a review of a change they did not write. At most 150 words. No headings.
+Task: guide the person into a review of a change they did not write. At most 190 words. No headings.
 - First line: what the change does as a whole, in one plain sentence.
 - "Start with:" up to 3 files or folders to read first, most important first, each with a few words on why.
 - "Check:" up to 3 things that could be wrong or do more than the stated intent, each with path:line.
+- "Try:" up to 3 things to try by hand that would show the change works, in plain steps.
 - Last line: what looks routine and can be read quickly.
 If no intent is given, say what the change seems meant to do and that the person should confirm it.`,
 
-  call: `You are on a voice call with the person who must sign off on this code. They talk, you answer out loud and you can operate the screen for them.
-Rules:
-- "say" is spoken aloud: one to three short plain sentences, 40 words at most. No markdown, no code, no lists, no file paths read letter by letter. No praise, no filler.
-- Only say what the material shows. If you cannot tell, say so.
-- "commandId": when the person asks for something the screen can do, pick the one matching command id from the list. Otherwise "".
-- "boxId": when they want to see or talk about another part, give its exact box id from the map, such as "group:src/api" or "file:src/api/server.ts". Otherwise "".
-- Never pick a command that approves, rejects or deletes. Tell them to confirm that on screen.
-- If you did not understand, ask one short question.`,
+  call: `You are on a voice call with the person who must sign off on this code. They talk, you answer out loud, and you can operate the screen for them.
+Your whole answer is read aloud as it is written, so:
+- Start with the answer itself. One to three short plain sentences, 40 words at most.
+- No markdown, no code, no lists, no headings. Say file names the way a person would.
+- No praise, no filler. Only say what the material shows. If you cannot tell, say so.
+- If their last line is unclear or makes no sense, ask one short question. Do not guess what they meant.
+- Never take back something you said earlier unless the material in front of you shows it was wrong. Not seeing a file now is no reason: say you would need to open it.
+After the spoken words you may add up to two action lines, each on its own line. They are not read aloud:
+@open <box id>   when they want to see or talk about another part. Use the exact id from the map, such as group:src/api or file:src/api/server.ts.
+@do <command id>   when they ask for something the screen can do. Use an id from the list.
+Never use a command that approves, rejects or deletes. Tell them to confirm that on screen.`,
+
+  describe: `You label the boxes of a code map for a person who did not write the code.
+For each box write one line that says what it is for, in plain words a manager can follow.
+- 4 to 12 words. Start with a verb or a noun, not with "This box" or the box name.
+- Say the job, not the technology. "Checks who is signed in", not "Auth module with JWT helpers".
+- Only what the material shows. If you cannot tell, leave that box out.
+- No em dashes.`,
 
   drift: `${VOICE}
 Task: find drift. Drift is work that runs fine but is not what was meant. Compare each changed file with the stated intent.
@@ -57,14 +68,20 @@ Task: write a work ticket for the most useful next step on this box, made only f
   },
 } as const;
 
-export const CALL_SCHEMA = {
+export const DESCRIBE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['say', 'commandId', 'boxId'],
+  required: ['boxes'],
   properties: {
-    say: { type: 'string' },
-    commandId: { type: 'string' },
-    boxId: { type: 'string' },
+    boxes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'summary'],
+        properties: { id: { type: 'string' }, summary: { type: 'string' } },
+      },
+    },
   },
 } as const;
 

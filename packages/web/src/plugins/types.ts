@@ -35,8 +35,14 @@ export interface Action {
   phrases?: string[];
   /** Set when it goes to a box. */
   boxId?: string;
-  /** Asked before it runs when the AI picked it, for steps that count or cost money. */
+  /** Asked before it runs on a call, for steps that count or cost money. */
   askFirst?: string;
+  /** Goes into the review record. On a call only its exact phrases start it, never its title. */
+  strict?: boolean;
+  /** Closes, reopens or deletes a review. The server drops it when an AI answer picks it. */
+  danger?: boolean;
+  /** Only in the palette, such as deleting, or because there are many alike. */
+  notOnCall?: boolean;
   /** May give the text to say on a call. Without it the title is said. */
   run: (said?: string) => string | void;
 }
@@ -61,6 +67,8 @@ export interface SlotProps {
   'top-left': object;
   'top-center': object;
   'top-right': object;
+  /** A row between the top bar and the page. */
+  banner: object;
   /** Left column. Drawn when the map is loaded. */
   side: object;
   /** Center of the page. Drawn when the map is loaded. */

@@ -5,16 +5,19 @@ import {
   GitPullRequestArrow,
   LogOut,
   PanelLeft,
+  Pencil,
   MessageSquareWarning,
   Plus,
   Radar,
   Sparkles,
   Stamp,
+  Trash2,
   Undo2,
   XCircle,
 } from 'lucide-react';
 import { useAi } from '../../api/ai.ts';
 import { useReviews } from '../../api/queries.ts';
+import { dateTime } from '../../design/format.ts';
 import { toast } from '../../design/toast.tsx';
 import type { Action } from '../../plugins/types.ts';
 import { openReview, usePlace } from '../../state/place.ts';
@@ -22,8 +25,17 @@ import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
 import { runBrief } from './brief.ts';
 import { checkDrift } from './drift.ts';
 import { usePanelOpen } from './panelOpen.ts';
-import { askApprove, askConcern, askReject, askReopen, giveOk } from './questions.ts';
-import { groupByTopBox, nextPath, whyNot } from './review.ts';
+import {
+  askApprove,
+  askConcern,
+  askDelete,
+  askIntent,
+  askReject,
+  askReopen,
+  askTitle,
+  giveOk,
+} from './questions.ts';
+import { nextPath, openPathOf, whyNot, withoutOk } from './review.ts';
 import { openDialog } from './ui.ts';
 import { openFile } from './useOpenFile.ts';
 import { useReviewActions } from './useReviewActions.ts';
@@ -55,19 +67,16 @@ export function useReviewCommands(): Action[] {
   ];
   if (workspace && current && state) {
     const { review, progress } = state;
-    const paths = groupByTopBox(current.diff.files, workspace.index).flatMap((group) =>
-      group.files.map(({ change }) => change.path),
-    );
+    const paths = current.diff.files.map((file) => file.path);
     if (paths.length > 0) {
-      const only = target?.kind === 'box' && target.changed.length === 1 ? target.changed[0] : null;
       list.push({
         id: 'next-file',
-        title: 'Next file to settle',
+        title: 'Next file to look at',
         group,
         keywords: 'changed open',
         icon: ArrowDown,
         phrases: ['next file', 'next', 'next one', 'next change'],
-        run: () => openFile(workspace.index, nextPath(paths, only?.path, progress.open)),
+        run: () => openFile(workspace.index, nextPath(paths, openPathOf(target), progress.open)),
       });
     }
     if (ready) {
@@ -80,9 +89,29 @@ export function useReviewCommands(): Action[] {
         phrases: ['explain this change', 'explain the change', 'explain everything'],
         run: () => {
           if (!panelOpen) togglePanel();
-          runBrief(review.id, model);
+          runBrief(current, model);
         },
       });
+    }
+    if (!review.approval) {
+      list.push(
+        {
+          id: 'edit-intent',
+          title: 'Edit intent',
+          group,
+          keywords: 'goal meant',
+          icon: Pencil,
+          run: () => void askIntent(actions, review),
+        },
+        {
+          id: 'rename-review',
+          title: 'Rename review',
+          group,
+          keywords: 'title',
+          icon: Pencil,
+          run: () => void askTitle(actions, review.title),
+        },
+      );
     }
     if (review.approval) {
       list.push({
@@ -90,12 +119,20 @@ export function useReviewCommands(): Action[] {
         title: 'Reopen review',
         group,
         icon: Undo2,
-        phrases: ['reopen'],
+        strict: true,
+        danger: true,
+        phrases: ['reopen', 'reopen review'],
         run: () => void askReopen(actions),
       });
     } else {
       if (target?.kind === 'box' && target.changed.length > 0) {
         const settling = target.changed.map((file) => file.path);
+        const left = withoutOk(settling, review, progress);
+        const blocked = actions.blocked(left);
+        const say = (reason: string) => {
+          toast(reason);
+          return reason;
+        };
         list.push(
           {
             id: 'ok',
@@ -104,8 +141,9 @@ export function useReviewCommands(): Action[] {
             keywords: 'settle verdict',
             icon: Check,
             phrases: ['mark this ok', 'mark this as ok', 'mark it ok', 'mark it as ok'],
-            askFirst: `Mark ${target.box.title} as OK?`,
-            run: () => void giveOk(actions, review, settling),
+            strict: true,
+            ...(blocked ? {} : { askFirst: `Mark ${target.box.title} as OK?` }),
+            run: () => (blocked ? say(blocked) : void giveOk(actions, review, left)),
           },
           {
             id: 'concern',
@@ -113,10 +151,11 @@ export function useReviewCommands(): Action[] {
             group,
             keywords: 'settle verdict comment',
             icon: MessageSquareWarning,
-            phrases: ['add concern ...', 'add a concern ...', 'concern ...', 'add a concern'],
+            strict: true,
+            phrases: ['add a concern', 'add a concern ...'],
             run: (said) => {
-              if (said) actions.settle({ paths: settling, verdict: 'concern', comment: said });
-              else void askConcern(actions, settling);
+              const reason = actions.blocked(settling);
+              return reason ? say(reason) : void askConcern(actions, review, settling, said);
             },
           },
         );
@@ -128,7 +167,9 @@ export function useReviewCommands(): Action[] {
           group,
           keywords: 'sign off',
           icon: Stamp,
-          phrases: ['approve', 'approve this', 'sign off'],
+          strict: true,
+          danger: true,
+          phrases: ['approve', 'approve this', 'approve review', 'sign off'],
           run: () => void askApprove(actions, review.title),
         });
       } else {
@@ -151,19 +192,21 @@ export function useReviewCommands(): Action[] {
         title: 'Reject review',
         group,
         icon: XCircle,
-        phrases: ['reject', 'reject this'],
+        strict: true,
+        danger: true,
+        phrases: ['reject', 'reject this', 'reject review'],
         run: () => void askReject(actions, review.title),
       });
     }
     if (ready && review.intent) {
       list.push({
         id: 'drift',
-        title: 'Check drift',
+        title: 'Does it match the intent?',
         group,
-        keywords: 'intent ai',
+        keywords: 'check drift ai',
         icon: Radar,
-        phrases: ['check the drift', 'does it fit the intent'],
-        run: () => checkDrift(review.id, model),
+        phrases: ['check the intent', 'does it fit the intent'],
+        run: () => checkDrift(current, model),
       });
     }
     list.push({
@@ -195,11 +238,26 @@ export function useReviewCommands(): Action[] {
       icon: LogOut,
       run: () => openReview(null),
     });
-  for (const { id, title, state: status } of reviews ?? []) {
+  for (const summary of reviews ?? []) {
+    const { id, title, state: status } = summary;
+    // Reviews can have the same title.
+    const detail = dateTime(summary.createdAt);
+    list.push({
+      id: `delete-${id}`,
+      title: `Delete review ${title}`,
+      detail,
+      group,
+      keywords: 'remove',
+      icon: Trash2,
+      danger: true,
+      notOnCall: true,
+      run: () => void askDelete(summary),
+    });
     if (id === reviewId) continue;
     list.push({
       id: `review-${id}`,
       title: `Switch to review ${title}`,
+      detail,
       group,
       keywords: 'open',
       hint: status,

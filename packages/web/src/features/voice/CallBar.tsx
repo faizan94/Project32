@@ -1,14 +1,17 @@
 import clsx from 'clsx';
-import { ArrowUp, Mic, MicOff, PhoneOff } from 'lucide-react';
-import { type SubmitEvent, useState } from 'react';
+import { ArrowUp, Mic, PhoneOff, Square } from 'lucide-react';
+import { type SubmitEvent, useEffect, useRef, useState } from 'react';
 import { Markdown } from '../../adapters/Markdown.tsx';
-import { IconButton } from '../../design/Button.tsx';
+import { Button, IconButton } from '../../design/Button.tsx';
+import { openQuestion } from '../../design/ask.tsx';
 import { useTopDialog } from '../../design/Dialog.tsx';
 import { Input } from '../../design/Field.tsx';
+import { Segmented } from '../../design/Segmented.tsx';
 import { useCoveredWidth } from '../../state/narrow.ts';
-import type { Phase } from './call.ts';
-import { canDictate } from './recognition.ts';
-import { hangUp, useCall } from './store.ts';
+import { useSettings } from '../../state/settings.ts';
+import { MAX_TEXT, type Phase } from './call.ts';
+import { canDictate, useOnDevice } from './recognition.ts';
+import { hangUp, setOpenMic, useCall } from './store.ts';
 
 /** The bar on the map. Gives way to the one in a dialog when a dialog is open. */
 export function MapCallBar() {
@@ -18,18 +21,21 @@ export function MapCallBar() {
 }
 
 const labels: Record<Phase, string> = {
-  waiting: 'By typing',
+  waiting: canDictate ? 'Hold Space or the button to talk' : 'By typing',
   listening: 'Listening',
   thinking: 'Thinking',
-  speaking: 'Speaking',
+  answering: 'Answering',
 };
+
+/** Keys that only move around must not cut an answer off. */
+const MOVING_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta']);
 
 export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
   const { state, call } = useCall();
   const covered = useCoveredWidth();
-  const { phase, live, heard, reply, problem, muted, noMic } = state;
-  const silent = muted || noMic;
+  const { phase, status, live, heard, reply, problem, noMic } = state;
   const said = live || heard;
+  const busy = phase === 'thinking' || phase === 'answering';
   return (
     <div
       style={{ right: inDialog ? 0 : covered }}
@@ -40,20 +46,18 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
     >
       <section
         aria-label="Call"
+        onKeyDown={(event) => !MOVING_KEYS.has(event.key) && call?.interrupt()}
         className="appear pointer-events-auto w-full max-w-md space-y-2.5 rounded-panel border border-edge-strong bg-surface p-3 shadow-float"
       >
         <div className="flex items-center gap-2.5">
           <span aria-hidden className="call-orb" data-phase={phase} />
-          <p role="status" className="flex-1 font-semibold">
-            {muted ? 'Muted' : labels[phase]}
+          <p role="status" className="min-w-0 flex-1 truncate font-semibold">
+            {status || (noMic && phase === 'waiting' ? 'By typing' : labels[phase])}
           </p>
-          {canDictate && (
-            <IconButton
-              icon={silent ? MicOff : Mic}
-              label={noMic ? 'Try the microphone again' : muted ? 'Unmute' : 'Mute'}
-              aria-pressed={silent}
-              onClick={() => call?.toggleMute()}
-            />
+          {busy && (
+            <Button icon={Square} onClick={() => call?.interrupt()}>
+              Stop
+            </Button>
           )}
           <IconButton
             icon={PhoneOff}
@@ -62,7 +66,11 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
             className="bg-removed/15 text-removed hover:bg-removed/25 hover:text-removed"
           />
         </div>
-        {!said && !reply && !problem && <Intro />}
+        {!said && !reply && !problem && (
+          <p className="text-soft">
+            Try &quot;open billing&quot;, &quot;next file&quot; or &quot;what is risky here?&quot;
+          </p>
+        )}
         {said && (
           <p className={clsx('[overflow-wrap:anywhere]', live ? 'text-faint' : 'text-soft')}>
             <span className="text-faint">You: </span>
@@ -75,27 +83,74 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
           </div>
         )}
         {problem && <p className="text-removed [overflow-wrap:anywhere]">{problem}</p>}
-        <TypeIt focus={!canDictate && !inDialog} onSend={(text) => call?.hear(text)} />
+        <div className="flex items-center gap-1.5">
+          {canDictate && <HoldButton />}
+          <TypeIt inDialog={inDialog} onSend={(text) => call?.hear(text)} />
+        </div>
+        <MicChoice />
       </section>
     </div>
   );
 }
 
-function Intro() {
+function HoldButton() {
+  const { state, call } = useCall();
+  // The bar can go away while the button is down.
+  useEffect(() => () => call?.release(), [call]);
   return (
-    <div className="space-y-1 text-soft">
-      <p>Try &quot;open billing&quot;, &quot;next file&quot; or &quot;what is risky here?&quot;</p>
+    <IconButton
+      icon={Mic}
+      label="Hold to talk"
+      aria-pressed={state.held}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        call?.hold();
+      }}
+      onPointerUp={() => call?.release()}
+      onPointerCancel={() => call?.release()}
+      className={clsx('size-8 bg-hover', state.held && 'bg-removed/15 text-removed')}
+    />
+  );
+}
+
+/** Which way the microphone works, and where the sound goes. */
+function MicChoice() {
+  const { openMic } = useSettings();
+  const { onDevice } = useOnDevice();
+  if (!canDictate)
+    return (
       <p className="text-xs text-faint">
-        {canDictate
-          ? 'The browser turns your voice into text. Some browsers use an online service for that.'
-          : 'This browser cannot listen. Chrome and Edge can. Here you type instead.'}
+        This browser cannot listen. Chrome and Edge can. Here you type instead.
+      </p>
+    );
+  return (
+    <div className="flex items-center gap-2.5">
+      <Segmented
+        label="Microphone"
+        value={openMic ? 'open' : 'hold'}
+        options={[
+          { value: 'hold', label: 'Hold to talk', hint: 'Listens only while you hold' },
+          { value: 'open', label: 'Open mic', hint: 'Listens during the whole call' },
+        ]}
+        onChange={(value) => setOpenMic(value === 'open')}
+      />
+      <p className="min-w-0 flex-1 text-xs text-faint">
+        {onDevice
+          ? 'Your voice becomes text on this device.'
+          : "Your voice is sent to your browser's speech service."}
       </p>
     </div>
   );
 }
 
-function TypeIt({ focus, onSend }: { focus: boolean; onSend: (text: string) => void }) {
+function TypeIt({ inDialog, onSend }: { inDialog: boolean; onSend: (text: string) => void }) {
   const [text, setText] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  // The bar moves into a dialog and back. A dialog with its own fields keeps the focus.
+  useEffect(() => {
+    const { typing } = useCall.getState();
+    if (inDialog ? typing && openQuestion() : typing || !canDictate) input.current?.focus();
+  }, [inDialog]);
   const send = (event: SubmitEvent) => {
     event.preventDefault();
     if (text.trim() === '') return;
@@ -103,11 +158,13 @@ function TypeIt({ focus, onSend }: { focus: boolean; onSend: (text: string) => v
     setText('');
   };
   return (
-    <form className="flex items-center gap-1.5" onSubmit={send}>
+    <form className="flex min-w-0 flex-1 items-center gap-1.5" onSubmit={send}>
       <Input
-        autoFocus={focus}
+        ref={input}
+        data-call-input
         aria-label="Type instead of talking"
         placeholder={canDictate ? 'Or type it' : 'Type what you want'}
+        maxLength={MAX_TEXT}
         value={text}
         onChange={(event) => setText(event.target.value)}
       />

@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OverlaySchema, ReviewSchema, emptyOverlay, type Overlay, type Review } from '@p32/core';
+import { insidePath } from '@p32/reader-git';
 
 /**
  * Everything the tool saves, as plain files in `<project>/.p32`.
@@ -10,6 +11,8 @@ import { OverlaySchema, ReviewSchema, emptyOverlay, type Overlay, type Review } 
  * The cache is not.
  */
 export interface Store {
+  /** Makes sure git never picks up the parts that are only for this machine. */
+  prepare(): Promise<void>;
   readOverlay(): Promise<Overlay>;
   writeOverlay(overlay: Overlay): Promise<void>;
   listReviews(): Promise<Review[]>;
@@ -30,6 +33,24 @@ export interface Store {
    */
   lock<T>(key: string, work: () => Promise<T>): Promise<T>;
 }
+
+/**
+ * The files of its own the tool keeps next to the code. Anything else someone puts in `.p32`
+ * is part of a change like all other code. The cache and the snapshots are never in git.
+ */
+const OWN_FILE =
+  /^\.p32\/(\.gitignore|overlay\.json|reviews\/[^/]+\.(json|md)|artifacts\/[^/]+\.md)(\.[0-9a-f]{8}\.tmp)?$/;
+export const isOwnFile = (path: string): boolean => OWN_FILE.test(path);
+/** The same as .gitignore lines, for the snapshots of a plain folder. */
+export const OWN_FILE_LINES = [
+  '/.p32/.gitignore',
+  '/.p32/overlay.json',
+  '/.p32/reviews/*.json',
+  '/.p32/reviews/*.md',
+  '/.p32/artifacts/*.md',
+  '/.p32/**/*.tmp',
+  '/.p32/cache/',
+];
 
 export const hash = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -54,7 +75,29 @@ export function createStore(root: string): Store {
   const dir = join(root, '.p32');
   const lock = createLocks();
   // Reads and writes of one file never overlap. On Windows an overlap fails.
-  const file = <T>(path: string, work: () => Promise<T>): Promise<T> => lock(`file:${path}`, work);
+  const file = <T>(path: string, work: () => Promise<T>): Promise<T> =>
+    lock(`file:${path}`, async () => {
+      // `.p32` or a folder in it can be a link to somewhere else.
+      if (!(await insidePath(root, relative(root, path)))) {
+        throw new Error(`${relative(root, path)} leads out of the project folder.`);
+      }
+      return work();
+    });
+
+  // The cache is rebuilt on demand and history is only for folders without git.
+  const NOT_IN_GIT = ['cache/', 'history/'];
+  const prepare = (): Promise<void> => {
+    const path = join(dir, '.gitignore');
+    return file(path, async () => {
+      const text = await readFile(path, 'utf8').catch(() => '');
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      // An older version wrote a shorter list. Lines the person added stay.
+      const missing = NOT_IN_GIT.filter((line) => !lines.includes(line));
+      if (missing.length === 0) return;
+      await mkdir(dir, { recursive: true });
+      await writeFile(path, `${[...lines, ...missing].join('\n')}\n`, 'utf8');
+    });
+  };
 
   /** null when the file is missing. Throws a plain Error when it is not valid JSON. */
   function readJson(path: string): Promise<unknown | null> {
@@ -78,11 +121,7 @@ export function createStore(root: string): Store {
   function writeText(path: string, text: string): Promise<void> {
     return file(path, async () => {
       await mkdir(dirname(path), { recursive: true });
-      // The cache is rebuilt on demand and history is only for folders without git.
-      await writeFile(join(dir, '.gitignore'), 'cache/\nhistory/\n', {
-        encoding: 'utf8',
-        flag: 'wx',
-      }).catch(() => {});
+      await prepare().catch(() => {}); // the review matters more
       const temp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
       await writeFile(temp, text, 'utf8');
       for (let attempt = 0; ; attempt += 1) {
@@ -117,6 +156,7 @@ export function createStore(root: string): Store {
 
   return {
     lock,
+    prepare,
 
     async readOverlay() {
       const data = await readJson(join(dir, 'overlay.json'));
@@ -144,7 +184,7 @@ export function createStore(root: string): Store {
     deleteReview: (id) =>
       file(reviewPath(id), async () => {
         await rm(reviewPath(id), { force: true });
-        await rm(reviewPath(id).replace(/\.json$/, '.md'), { force: true });
+        await rm(join(root, recordPath(id)), { force: true });
       }),
     recordPath,
     writeRecord: (id, markdown) => writeText(join(root, recordPath(id)), markdown),

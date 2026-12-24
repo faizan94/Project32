@@ -19,13 +19,18 @@ export function GoalCanvas() {
       Add goal
     </Button>
   );
-  if (overlay.goals.length > 0) return <div className="absolute top-3 left-3 z-10">{add}</div>;
+  if (overlay.goals.length > 0)
+    return (
+      <div data-over-map className="absolute top-3 left-3 z-10">
+        {add}
+      </div>
+    );
   return (
     <div className="absolute inset-x-0 top-[20vh] z-10">
       <Empty title="What is this project for?">
         <p>
-          The code cannot say what the business wants. Write the goals here, then link the boxes
-          that carry them out.
+          This floor holds the goals behind the code. Add a goal, then link the boxes that carry it
+          out.
         </p>
         <div className="pt-2">{add}</div>
       </Empty>

@@ -1,18 +1,22 @@
-import { type Box, ROOT_ID } from '@p32/core';
+import { ROOT_ID } from '@p32/core';
 import {
   ArrowUp,
+  Contrast,
   FileCode2,
   Folder,
+  Info,
   Layers,
   Maximize,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Target,
   Text,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useAi } from '../../api/ai.ts';
 import { refreshAll } from '../../api/queries.ts';
 import { editOverlay } from '../../api/overlay.ts';
 import { ask } from '../../design/ask.tsx';
@@ -20,9 +24,15 @@ import type { Action } from '../../plugins/types.ts';
 import { goUp, placeForFloor, revealBox } from '../../state/navigate.ts';
 import { go, usePlace } from '../../state/place.ts';
 import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
-import { BUSINESS_VIEW, resetPositions, setText } from './edits.ts';
+import { askText } from './askText.ts';
+import { describeBoxes, groupsToDescribe } from './describe.ts';
+import { resetPositions } from './edits.ts';
+import { toggleFade, useFade } from './fade.ts';
 import { floors } from './floors.ts';
+import { toggleLegend, useLegendOpen } from './Legend.tsx';
+import { lineActions } from './lineActions.ts';
 import { requestFit, requestView } from './requests.ts';
+import { useViewOrNull } from './useView.ts';
 
 const icons = { goal: Target, group: Folder, file: FileCode2 };
 
@@ -30,9 +40,12 @@ export function useMapActions(): Action[] {
   const workspace = useWorkspaceOrNull();
   const place = usePlace();
   const target = useTarget();
-  if (!workspace) return [];
+  const open = useViewOrNull();
+  const { ready, model } = useAi();
+  const isLegendOpen = useLegendOpen();
+  const fades = useFade((state) => state.on);
+  if (!workspace || !open) return [];
   const { index, map, overlay } = workspace;
-  const viewId = place.floor === 'business' ? BUSINESS_VIEW : place.viewId;
 
   const actions: Action[] = [
     ...floors.map(({ value, label, hint }) => ({
@@ -80,7 +93,37 @@ export function useMapActions(): Action[] {
       phrases: ['refresh', 'reload'],
       run: refreshAll,
     },
+    {
+      id: 'legend',
+      title: isLegendOpen ? 'Close the legend' : 'Show the legend',
+      group: 'Map',
+      keywords: 'lines colors meaning help',
+      icon: Info,
+      run: toggleLegend,
+    },
   ];
+  if (workspace.review) {
+    actions.push({
+      id: 'fade',
+      title: fades ? 'Show all boxes bright' : 'Fade what did not change',
+      group: 'Map',
+      keywords: 'review unchanged dim highlight',
+      icon: Contrast,
+      run: toggleFade,
+    });
+  }
+  if (ready && groupsToDescribe(open.view).length > 0) {
+    actions.push({
+      id: 'describe-view',
+      title: 'Describe these boxes',
+      group: 'Map',
+      keywords: 'ai summary one line',
+      icon: Sparkles,
+      phrases: ['describe the map', 'describe the boxes'],
+      askFirst: 'Shall the AI write one line on each box here?',
+      run: () => void describeBoxes(open.id, open.view, model),
+    });
+  }
   if (place.floor !== 'business' && place.viewId !== ROOT_ID) {
     const run = () => goUp(index, usePlace.getState());
     actions.push({
@@ -94,8 +137,8 @@ export function useMapActions(): Action[] {
       run,
     });
   }
-  if (overlay.positions[viewId]) {
-    const run = () => void askReset(viewId);
+  if (overlay.positions[open.id] && !open.view.frames) {
+    const run = () => void askReset(open.id);
     actions.push({
       id: 'reset-layout',
       title: 'Reset box positions here',
@@ -126,6 +169,7 @@ export function useMapActions(): Action[] {
       },
     );
   }
+  actions.push(...lineActions(index, open.view, target?.kind === 'box' ? target.box.id : null));
   for (const box of map.boxes) {
     actions.push({
       id: `go-${box.id}`,
@@ -150,18 +194,4 @@ async function askReset(viewId: string): Promise<void> {
   if (yes === null) return;
   editOverlay((overlay) => resetPositions(overlay, viewId));
   requestFit();
-}
-
-async function askText(box: Box, field: 'titles' | 'summaries'): Promise<void> {
-  const isTitle = field === 'titles';
-  const text = await ask({
-    title: isTitle ? 'Rename box' : 'Describe box',
-    body: isTitle ? 'Only the name on the map changes, not the code.' : undefined,
-    confirm: 'Save',
-    input: {
-      label: isTitle ? 'Name (empty goes back to the original)' : 'What is it for?',
-      initial: isTitle ? box.title : box.summary,
-    },
-  });
-  if (text !== null) editOverlay((overlay) => setText(overlay, field, box.id, text));
 }

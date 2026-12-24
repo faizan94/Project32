@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, join, resolve as resolvePath } from 'node:path';
 import {
@@ -7,19 +7,72 @@ import {
   WORKTREE,
   diffMaps,
   reviewProgress,
+  readingOrder,
+  reviewRecord,
   type FileChange,
   type MapDiff,
   type MapDoc,
   type ProjectInfo,
   type Review,
+  type ReviewProgress,
   type ReviewState,
   type Worker,
 } from '@p32/core';
 import { createCodeReader, createDiskSource } from '@p32/reader-code';
-import { createFolderHistory, createGit, type Git } from '@p32/reader-git';
+import {
+  createFolderHistory,
+  createGit,
+  readOldHistory,
+  type Comparison,
+  type DiskEntry,
+  type FileText,
+  type Git,
+} from '@p32/reader-git';
 import { createClaudeWorker, type ClaudeCheck } from '@p32/worker-claude';
 import { HttpError, bad } from './errors.ts';
-import { createStore, hash, type Store } from './store.ts';
+import { OWN_FILE_LINES, createStore, hash, isOwnFile, type Store } from './store.ts';
+
+/** A change, read in one go. */
+export interface Change {
+  files: FileChange[];
+  /**
+   * One hash per changed file that covers the whole change: what kind it is,
+   * where it came from, and the content before and after.
+   */
+  fingerprints: Record<string, string>;
+  /** Changed files nobody can have looked at, with the reason. They take no OK. */
+  blocked: Record<string, string>;
+  /** What is there but not in this change, in words for the person. */
+  warnings: string[];
+}
+
+/** Both sides of one changed file. The fingerprint always belongs to exactly this text. */
+export interface ChangedFile {
+  file: FileChange;
+  fingerprint: string;
+  /** Null when there is no text: binary, a submodule, or not there on that side. */
+  before: FileText | null;
+  after: FileText | null;
+  /** Why the content cannot be shown, when it cannot. */
+  blocked?: string;
+}
+
+/** What the project itself keeps of a change, to find the text of its files. */
+interface FullChange extends Change {
+  contents: Comparison;
+}
+
+/** Two exact points. head is a commit id or WORKTREE. */
+interface Points {
+  baseSha: string;
+  headSha: string;
+}
+
+/** The points of an open review, and how it stands on them. */
+export interface ReviewChange extends Change, Points {
+  baseMoved?: ReviewState['baseMoved'];
+  progress: ReviewProgress;
+}
 
 /** One opened project folder and the plug-ins that work on it. */
 export interface Project {
@@ -36,9 +89,23 @@ export interface Project {
   diff(base: string, head: string): Promise<MapDiff>;
   /** The change a review is about. Frozen at the approved commits once the review is closed. */
   reviewDiff(review: Review): Promise<MapDiff>;
+  /** One changed file, between two points or in a review. */
+  changedFile(base: string, head: string, path: string): Promise<ChangedFile>;
+  reviewedFile(review: Review, path: string): Promise<ChangedFile>;
+  /** The change of an open review without the map, for decisions. */
+  reviewChange(review: Review): Promise<ReviewChange>;
   reviewState(review: Review): Promise<ReviewState>;
-  /** Saves the folder as it is now. Only in a plain folder. Answers with the snapshot's id. */
-  snapshot(note: string): Promise<string>;
+  /** Saves a review and its readable copy. Nothing is saved when its state cannot be read. */
+  saveReview(review: Review): Promise<ReviewState>;
+  /** The review as a readable document. */
+  record(review: Review): Promise<string>;
+  /** Changed files in the order to read them, the same order the screen uses. */
+  inReadingOrder(head: string, files: FileChange[]): Promise<FileChange[]>;
+  /**
+   * Saves the folder as it is now. Only in a plain folder. Answers with the snapshot's id.
+   * With `reviewed`, it is refused unless it holds exactly that change.
+   */
+  snapshot(note: string, reviewed?: Change & Points): Promise<string>;
   /** Forget what was looked up a moment ago. Call before saving a verdict or an approval. */
   refresh(): void;
 }
@@ -47,7 +114,7 @@ export interface Project {
 const BRIEF_MS = 700;
 const CHECK_CACHE_MS = 60_000;
 const MAX_CACHED = 8;
-const OWN_FILES = '.p32/';
+const EXACT_COMMIT = /^[0-9a-f]{40,64}$/;
 
 /** Runs tasks a few at a time, keeping the order of results. */
 export async function pool<T, R>(
@@ -87,7 +154,7 @@ function remember<T>(
  * A file moved into or out of `.p32` still counts on the side that is real code.
  */
 export function withoutOwnFiles(changes: FileChange[]): FileChange[] {
-  const own = (path: string | undefined): boolean => path?.startsWith(OWN_FILES) ?? false;
+  const own = (path: string | undefined): boolean => path !== undefined && isOwnFile(path);
   const out: FileChange[] = [];
   for (const change of changes) {
     if (!own(change.path) && !own(change.oldPath)) {
@@ -119,15 +186,21 @@ export async function createProject(folder: string): Promise<Project> {
   const repo = createGit(root);
   // A folder without git gets its own history, so it can be reviewed the same way.
   const plainFolder = !(await repo.isRepo());
-  const git = plainFolder ? await createFolderHistory(root, join(root, '.p32', 'history')) : repo;
   const store = createStore(root);
+  const history = join(root, '.p32', 'history');
+  // The history must stay out of git before it exists, in case the folder becomes a repo.
+  if (plainFolder || existsSync(history)) await store.prepare();
+  const git = plainFolder ? await createFolderHistory(root, history, OWN_FILE_LINES) : repo;
+  // Reviews from before the folder became a repo still point at its snapshots.
+  if (!plainFolder && existsSync(history)) readOldHistory(root, history);
   const reader = createCodeReader();
   const claude = createClaudeWorker();
 
   const commitMaps = new Map<string, Promise<MapDoc>>();
   const diffs = new Map<string, Promise<MapDiff>>();
   const diskMaps = new Map<string, Promise<MapDoc>>();
-  const prints = new Map<string, Promise<Record<string, string>>>();
+  const commitChanges = new Map<string, Promise<FullChange>>();
+  const diskChanges = new Map<string, Promise<FullChange>>();
   const recent = new Map<string, { at: number; value: Promise<unknown> }>();
   let check: { at: number; result: Promise<ClaudeCheck> } | null = null;
 
@@ -156,26 +229,20 @@ export async function createProject(folder: string): Promise<Project> {
     }
   }
 
-  /**
-   * A short text that changes whenever the files on disk change:
-   * the commit they sit on, which files differ from it, and when those were last written.
-   */
-  const diskState = (): Promise<string> => brief('disk', readDiskState);
+  /** What on disk may differ from the last commit. What this tool saves is not part of it. */
+  const diskEntries = (): Promise<DiskEntry[]> =>
+    brief('disk', async () => (await git.diskEntries()).filter(({ path }) => !isOwnFile(path)));
 
-  async function readDiskState(): Promise<string> {
+  /** A short text that changes whenever the files on disk change, or the commit they sit on. */
+  async function diskState(): Promise<string> {
     // A new repo has no commit yet. Its files can still be read and reviewed.
-    const head = await git.resolve('HEAD').catch(() => 'none');
-    // Saving a note or a verdict writes to .p32. That is not a code change.
-    const paths = (await git.dirtyPaths()).filter((path) => !path.startsWith(OWN_FILES));
-    const stamps = await pool(paths, 16, async (path) => {
-      const info = await stat(join(root, path)).catch(() => null);
-      return `${path}:${info?.mtimeMs ?? 0}:${info?.size ?? 0}`;
-    });
-    return hash(`${head}\n${stamps.join('\n')}`);
+    const head = await shaOf('HEAD').catch(() => 'none');
+    return hash(JSON.stringify([head, await diskEntries()]));
   }
 
   async function diskMap(): Promise<MapDoc> {
-    const read = (): Promise<MapDoc> => reader.read(createDiskSource(root)).then(named);
+    const read = (): Promise<MapDoc> =>
+      reader.read(createDiskSource(root, git.diskFiles)).then(named);
     return remember(diskMaps, await diskState(), read);
   }
 
@@ -187,130 +254,245 @@ export async function createProject(folder: string): Promise<Project> {
   const mapAt = (ref?: string): Promise<MapDoc> =>
     asBad(() => (!ref || ref === WORKTREE ? diskMap() : commitMap(ref)));
 
-  /** Compares two exact points. base must already be the merge base. */
-  async function diffExact(baseSha: string, head: string): Promise<MapDiff> {
-    const onDisk = head === WORKTREE;
-    const headSha = onDisk ? WORKTREE : await shaOf(head);
+  async function change({ baseSha, headSha }: Points): Promise<FullChange> {
+    // The sha, not the ref name: the branch may move while this runs.
+    const read = () => readChange(baseSha, headSha);
+    if (headSha !== WORKTREE) return remember(commitChanges, `${baseSha}..${headSha}`, read);
+    const key = `${baseSha}..${await diskState()}`;
+    const found = await remember(diskChanges, key, read);
+    // A lock ends without the file changing, so a read with blocked files is not kept.
+    if (Object.keys(found.blocked).length > 0) diskChanges.delete(key);
+    return found;
+  }
+
+  /** With `path`, the contents also hold the text of that file from the same moment. */
+  async function readChange(baseSha: string, headSha: string, path?: string): Promise<FullChange> {
+    const contents = await git.compare(baseSha, headSha, path);
+    const { before, after, warnings } = contents;
+    const files = withoutOwnFiles(contents.files);
+    const blocked = Object.entries(contents.blocked).filter(([path]) => !isOwnFile(path));
+    const fingerprint = (file: FileChange): string =>
+      hash(
+        [
+          file.status,
+          file.oldPath ?? '',
+          file.status === 'added' ? '' : side(before, file.oldPath ?? file.path),
+          file.status === 'removed' ? '' : side(after, file.path),
+        ].join('\n'),
+      ).slice(0, 32);
+    return {
+      files,
+      fingerprints: Object.fromEntries(files.map((file) => [file.path, fingerprint(file)])),
+      blocked: Object.fromEntries(blocked),
+      warnings,
+      contents,
+    };
+  }
+
+  async function readFile(points: Points, path: string): Promise<ChangedFile> {
+    let found = await change(points);
+    let text: FileText | null = null;
+    if (points.headSha === WORKTREE && Object.hasOwn(found.contents.after, path)) {
+      text = await git.diskText(path, found.contents.after[path] ?? '');
+      // The file is newer than what was read before. Read both again, together.
+      if (text === null) {
+        found = await readChange(points.baseSha, WORKTREE, path);
+        text = found.contents.text ?? null;
+      }
+    }
+    const { files, fingerprints, blocked, contents } = found;
+    const file = files.find((item) => item.path === path);
+    if (!file) throw bad(`${path} did not change between these two points.`);
+    const read = (content: string): Promise<FileText | null> =>
+      git.textOf(content).catch((error) => {
+        if (file.binary) return null; // may be too big to read, and nothing to show anyway
+        throw error;
+      });
+    const isAfter = points.headSha === WORKTREE ? text : await read(side(contents.after, path));
+    const reason = Object.hasOwn(blocked, path) ? blocked[path] : undefined;
+    return {
+      file,
+      fingerprint: fingerprints[path] ?? '',
+      before:
+        file.status === 'added' ? null : await read(side(contents.before, file.oldPath ?? path)),
+      after: file.status === 'removed' ? null : isAfter,
+      ...(reason ? { blocked: reason } : {}),
+    };
+  }
+
+  /** Compares two exact points, on the map. baseSha must already be the merge base. */
+  async function diffExact(points: Points): Promise<MapDiff> {
+    const { baseSha, headSha } = points;
+    const onDisk = headSha === WORKTREE;
+    const { files, fingerprints } = await change(points);
     const build = async (): Promise<MapDiff> => {
-      const [files, baseMap, headMap] = await Promise.all([
-        // The sha, not the ref name: the branch may move while this runs.
-        git.changes(baseSha, headSha).then(withoutOwnFiles),
+      const [baseMap, headMap] = await Promise.all([
         commitMap(baseSha),
         onDisk ? diskMap() : commitMap(headSha),
       ]);
-      return diffMaps(
-        baseMap,
-        headMap,
-        files,
-        { ref: baseSha, sha: baseSha },
-        { ref: head, sha: headSha },
-      );
+      const [base, head] = [baseSha, headSha].map((sha) => ({ ref: sha, sha }));
+      return diffMaps(baseMap, headMap, files, base!, head!);
     };
-    const key = `${baseSha}..${onDisk ? `disk:${await diskState()}` : headSha}`;
+    // For the disk the content is in the key, so the map can never belong to older files.
+    const key = onDisk
+      ? `${baseSha}..disk:${await diskState()}:${hash(JSON.stringify(fingerprints))}`
+      : `${baseSha}..${headSha}`;
     return remember(diffs, key, build);
   }
 
-  async function diff(base: string, head: string): Promise<MapDiff> {
-    return asBad(async () => {
-      const other = head === WORKTREE ? 'HEAD' : head;
-      // From nothing there is no shared history to look for.
-      const baseSha =
-        base === EMPTY
-          ? await shaOf(EMPTY)
-          : await brief(`base:${base}:${other}`, () => git.mergeBase(base, other));
-      const found = await diffExact(baseSha, head);
-      // The saved result may have been asked for under other names. Answer with this call's names.
-      return {
-        ...found,
-        base: { ref: base, sha: baseSha },
-        head: { ref: head, sha: found.head.sha },
-      };
-    });
-  }
-
-  async function reviewDiff(review: Review): Promise<MapDiff> {
-    const closed = review.approval;
-    if (closed && review.head.ref !== WORKTREE) {
-      return asBad(async () => {
-        const found = await diffExact(closed.baseSha, closed.headSha);
-        return {
-          ...found,
-          base: { ref: review.base.ref, sha: closed.baseSha },
-          head: { ref: review.head.ref, sha: closed.headSha },
-        };
-      });
-    }
-    // The merge base is found again each time, so merging base into the branch adds nothing.
-    return diff(review.base.ref, review.head.ref).catch(() =>
-      diff(review.base.sha, review.head.ref),
-    );
+  /** Compares head with the point where it left base. */
+  async function pointsBetween(base: string, head: string): Promise<Points> {
+    const onDisk = head === WORKTREE;
+    const headSha = onDisk ? WORKTREE : await shaOf(head);
+    const other = onDisk ? 'HEAD' : head;
+    // From nothing there is no shared history to look for.
+    const baseSha =
+      base === EMPTY
+        ? await shaOf(EMPTY)
+        : await brief(`base:${base}:${other}`, () => git.mergeBase(base, other));
+    return { baseSha, headSha };
   }
 
   /**
-   * One hash per changed file that covers the whole change: what kind it is,
-   * where it came from, and the content before and after.
+   * An open review always shows the change from the base commit it was started or accepted with.
+   * Finding a new one by itself would drop files from the review that nobody looked at.
    */
-  async function fingerprints(found: MapDiff): Promise<Record<string, string>> {
-    const head = found.head.sha === WORKTREE ? `disk:${await diskState()}` : found.head.sha;
-    return remember(prints, `${found.base.sha}..${head}`, () => readFingerprints(found));
-  }
-
-  async function readFingerprints(found: MapDiff): Promise<Record<string, string>> {
-    const [before, after] = await Promise.all([
-      git.fingerprints(
-        found.base.sha,
-        found.files.filter((f) => f.status !== 'added').map((f) => f.oldPath ?? f.path),
-      ),
-      git.fingerprints(
-        found.head.sha,
-        found.files.filter((f) => f.status !== 'removed').map((f) => f.path),
+  async function openPoints(review: Review): Promise<Points & Pick<ReviewChange, 'baseMoved'>> {
+    const head = review.head.ref;
+    const headSha = head === WORKTREE ? WORKTREE : await shaOf(head);
+    const from = review.base.sha;
+    const [kept, to] = await Promise.all([
+      shaOf(from).catch(() => null),
+      // Null without the base branch, or without shared history. Then nothing can have moved.
+      pointsBetween(review.base.ref, head).then(
+        ({ baseSha }) => baseSha,
+        () => null,
       ),
     ]);
-    return Object.fromEntries(
-      found.files.map((file) => [
-        file.path,
-        hash(
-          [
-            file.status,
-            file.oldPath ?? '',
-            before[file.oldPath ?? file.path] ?? '',
-            after[file.path] ?? '',
-          ].join('\n'),
-        ).slice(0, 32),
-      ]),
-    );
+    const baseSha = kept ?? to;
+    if (!baseSha) throw bad(`The base commit ${from.slice(0, 10)} is not in this repo any more.`);
+    const moved = to !== null && to !== from && !(review.basePinned && kept);
+    return { baseSha, headSha, ...(moved ? { baseMoved: { from, to } } : {}) };
   }
 
+  async function pointsOf(review: Review): Promise<Points> {
+    const closed = review.approval;
+    if (!closed) return openPoints(review);
+    // A closed review of files that were never saved can only be laid over the files of today.
+    const headSha = EXACT_COMMIT.test(closed.headSha) ? closed.headSha : WORKTREE;
+    return { baseSha: closed.baseSha, headSha };
+  }
+
+  const diff = (base: string, head: string): Promise<MapDiff> =>
+    asBad(async () => {
+      const points = await pointsBetween(base, head);
+      // The saved result may have been asked for under other names. Answer with this call's names.
+      return {
+        ...(await diffExact(points)),
+        base: { ref: base, sha: points.baseSha },
+        head: { ref: head, sha: points.headSha },
+      };
+    });
+
+  const reviewDiff = (review: Review): Promise<MapDiff> =>
+    asBad(async () => {
+      const points = await pointsOf(review);
+      return {
+        ...(await diffExact(points)),
+        base: { ref: review.base.ref, sha: points.baseSha },
+        head: { ref: review.head.ref, sha: points.headSha },
+      };
+    });
+
+  const changedFile = (base: string, head: string, path: string): Promise<ChangedFile> =>
+    asBad(async () => readFile(await pointsBetween(base, head), path));
+
+  const reviewedFile = (review: Review, path: string): Promise<ChangedFile> =>
+    asBad(async () => readFile(await pointsOf(review), path));
+
+  const reviewChange = (review: Review): Promise<ReviewChange> =>
+    asBad(async () => {
+      const points = await openPoints(review);
+      const found = await change(points);
+      const progress = reviewProgress(review, found.files, found.fingerprints);
+      const blocked = Object.keys(found.blocked).length > 0;
+      if (points.baseMoved || blocked) progress.canApprove = false;
+      const warnings = [...found.warnings];
+      if (found.files.length === 0 && points.baseSha === points.headSha)
+        warnings.push(
+          `${review.head.ref} is already part of ${review.base.ref}, so there is nothing to compare. To review it, take the commit before it was merged as the base.`,
+        );
+      return { ...found, ...points, warnings, progress };
+    });
+
   async function reviewState(review: Review): Promise<ReviewState> {
+    const recordPath = store.recordPath(review.id);
     const closed = review.approval;
     if (!closed) {
-      const found = await reviewDiff(review);
-      const prints = await fingerprints(found);
+      const { fingerprints, progress, baseMoved, warnings } = await reviewChange(review);
       return {
         review,
-        progress: reviewProgress(review, found.files, prints),
-        fingerprints: prints,
+        progress,
+        fingerprints,
         movedOn: false,
-        recordPath: store.recordPath(review.id),
+        ...(baseMoved ? { baseMoved } : {}),
+        warnings,
+        recordPath,
       };
     }
     // A closed review shows what was approved, whatever happened to the code since.
-    const approved = Object.fromEntries(
-      closed.files.map((file) => [file.path, review.files[file.path]?.fingerprint ?? '']),
-    );
+    const approved =
+      closed.fingerprints ??
+      Object.fromEntries(
+        closed.files.map((file) => [file.path, review.files[file.path]?.fingerprint ?? '']),
+      );
     const progress = reviewProgress(review, closed.files, approved);
     const movedOn = await asBad(async () => {
       if (review.head.ref !== WORKTREE) return (await shaOf(review.head.ref)) !== closed.headSha;
-      const now = await fingerprints(await diff(review.base.ref, WORKTREE));
-      return JSON.stringify(now) !== JSON.stringify(approved);
+      // From the same start point, so committing exactly what was approved changes nothing.
+      const now = await change({ baseSha: closed.baseSha, headSha: WORKTREE });
+      return JSON.stringify(now.fingerprints) !== JSON.stringify(approved);
     }).catch(() => true); // the branch is gone or cannot be compared
-    return {
-      review,
-      progress,
-      fingerprints: approved,
-      movedOn,
-      recordPath: store.recordPath(review.id),
-    };
+    return { review, progress, fingerprints: approved, movedOn, warnings: [], recordPath };
+  }
+
+  async function inReadingOrder(head: string, files: FileChange[]): Promise<FileChange[]> {
+    const map = await mapAt(head).catch(() => null);
+    if (!map) return files;
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    return readingOrder(map, files).flatMap((path) => byPath.get(path) ?? []);
+  }
+
+  async function recordOf(review: Review, progress: ReviewProgress): Promise<string> {
+    // A closed review keeps its files in the order they were read in.
+    if (review.approval) return reviewRecord(review, review.approval.files, progress);
+    const { headSha, files } = await reviewChange(review);
+    return reviewRecord(review, await inReadingOrder(headSha, files), progress);
+  }
+
+  async function saveReview(review: Review): Promise<ReviewState> {
+    // Everything that can fail on its own comes first, so a failure leaves the saved review as it was.
+    if (!review.approval) review.head.sha = (await reviewChange(review)).headSha;
+    const state = await reviewState(review);
+    const text = await recordOf(review, state.progress);
+    await store.writeReview(review);
+    try {
+      await store.writeRecord(review.id, text);
+      return state;
+    } catch (error) {
+      // The review itself is saved. The copy is written again on the next change.
+      console.warn(`Could not write ${state.recordPath}: ${(error as Error).message}`);
+      return {
+        ...state,
+        recordProblem: `Saved, but ${state.recordPath} could not be updated. Is it open in another program?`,
+      };
+    }
+  }
+
+  function refresh(): void {
+    recent.clear();
+    diskChanges.clear();
+    diskMaps.clear();
   }
 
   return {
@@ -322,14 +504,44 @@ export async function createProject(folder: string): Promise<Project> {
     mapAt,
     diff,
     reviewDiff,
+    changedFile,
+    reviewedFile,
+    reviewChange,
     reviewState,
-    refresh: () => recent.clear(),
+    saveReview,
+    inReadingOrder,
+    refresh,
 
-    async snapshot(note) {
+    async record(review) {
+      return recordOf(review, (await reviewState(review)).progress);
+    },
+
+    async snapshot(note, reviewed) {
       if (!plainFolder) throw bad('Snapshots are for folders without git. Here, commit instead.');
-      const sha = await asBad(() => git.snapshot(note, userInfo().username));
-      recent.clear();
-      return sha;
+      // Compares what is really in the snapshot, not what was on disk a moment ago.
+      const check = async (sha: string): Promise<void> => {
+        if (!reviewed) return;
+        const { fingerprints } = await readChange(reviewed.baseSha, sha);
+        const paths = new Set([
+          ...Object.keys(fingerprints),
+          ...Object.keys(reviewed.fingerprints),
+        ]);
+        const moved = [...paths].filter((p) => fingerprints[p] !== reviewed.fingerprints[p]);
+        if (moved.length > 0) {
+          throw new HttpError(
+            409,
+            `The code changed while you approved it: ${moved.slice(0, 3).join(', ')}. Look again, then decide.`,
+          );
+        }
+      };
+      // One at a time: each snapshot builds on the one before it.
+      try {
+        return await store.lock('snapshot', () =>
+          asBad(() => git.snapshot(note, userInfo().username, check)),
+        );
+      } finally {
+        refresh();
+      }
     },
 
     workerCheck() {
@@ -342,10 +554,22 @@ export async function createProject(folder: string): Promise<Project> {
     async info() {
       const found = await git.info();
       // The name goes into the approval record, so it must never be empty.
-      return { name, root, plainFolder, ...found, user: found.user || userInfo().username };
+      const user = found.user || userInfo().username;
+      return {
+        name,
+        root,
+        plainFolder,
+        ...found,
+        dirty: (await diskEntries()).some((entry) => entry.dirty),
+        user,
+      };
     },
   };
 }
+
+/** The content id on one side of a comparison. A plain lookup would find built-in names. */
+const side = (contents: Record<string, string>, path: string): string =>
+  Object.hasOwn(contents, path) ? (contents[path] ?? '') : '';
 
 /** Git failures are things the person can fix: an unknown ref, no shared history. */
 async function asBad<T>(work: () => Promise<T>): Promise<T> {

@@ -1,8 +1,13 @@
+import { type ReviewState, WORKTREE } from '@p32/core';
 import { QueryClient, useQuery } from '@tanstack/react-query';
 import { api } from './client.ts';
 
+// The server is on this computer, so requests go out also when the browser says it is offline.
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 5_000 } },
+  defaultOptions: {
+    queries: { retry: 1, staleTime: 5_000, networkMode: 'always' },
+    mutations: { networkMode: 'always' },
+  },
 });
 
 export const keys = {
@@ -11,13 +16,25 @@ export const keys = {
   reviews: ['reviews'],
   review: (id: string) => ['review', id],
   record: (id: string) => ['record', id],
+  reviewDiff: (id: string | null) => ['review-diff', id],
+  file: (path: string, ref: string | undefined, fingerprint: string | undefined) => [
+    'file',
+    path,
+    ref,
+    fingerprint,
+  ],
 };
 
 export const useProject = () => useQuery({ queryKey: ['project'], queryFn: api.project });
 export const useRefs = () => useQuery({ queryKey: keys.refs, queryFn: api.refs });
+/** Reads the refs again on every use. Wait for isFetchedAfterMount before picking a default. */
+export const useFreshRefs = () =>
+  useQuery({ queryKey: keys.refs, queryFn: api.refs, staleTime: 0 });
 export const useModels = () =>
   useQuery({ queryKey: ['models'], queryFn: api.models, staleTime: 60_000 });
 export const useReviews = () => useQuery({ queryKey: keys.reviews, queryFn: api.reviews });
+export const useFreshReviews = () =>
+  useQuery({ queryKey: keys.reviews, queryFn: api.reviews, staleTime: 0 });
 
 export const useMapDoc = (enabled: boolean) =>
   useQuery({ queryKey: ['map'], queryFn: () => api.map(), enabled });
@@ -34,9 +51,21 @@ export const useOverlay = () =>
 export const useReview = (id: string | null) =>
   useQuery({
     queryKey: keys.review(id ?? ''),
-    queryFn: () => api.review(id ?? ''),
+    queryFn: () => readReview(id ?? ''),
     enabled: id !== null,
+    // Files on disk change without a sign. Only asks while the page is visible.
+    refetchInterval: ({ state }) => (state.data?.review.head.ref === WORKTREE ? DISK_POLL : false),
+    refetchOnWindowFocus: 'always',
   });
+
+const DISK_POLL = 4_000;
+
+/** Only a save tells that the readable copy failed, so that stays until the next save. */
+async function readReview(id: string): Promise<ReviewState> {
+  const next = await api.review(id);
+  const problem = queryClient.getQueryData<ReviewState>(keys.review(id))?.recordProblem;
+  return problem ? { ...next, recordProblem: problem } : next;
+}
 
 /**
  * The map of a review. stamp changes when the code under review changes, so it is read again.
@@ -44,24 +73,46 @@ export const useReview = (id: string | null) =>
  */
 export const useReviewDiff = (id: string | null, stamp: string | undefined) =>
   useQuery({
-    queryKey: ['review-diff', id, stamp],
+    queryKey: [...keys.reviewDiff(id), stamp],
     queryFn: () => api.reviewDiff(id ?? ''),
     enabled: id !== null && stamp !== undefined,
     placeholderData: (old, query) => (query?.queryKey[1] === id ? old : undefined),
   });
 
-export const useFile = (path: string, ref?: string) =>
-  useQuery({ queryKey: ['file', path, ref], queryFn: () => api.file(path, ref) });
+/** In a review the fingerprint is part of the key, so changed code is read again. */
+export const useFile = (path: string, ref?: string, fingerprint?: string) =>
+  useQuery({
+    queryKey: keys.file(path, ref, fingerprint),
+    queryFn: () => api.file(path, ref),
+  });
 
-/** The fingerprint is part of the key, so the text on screen always belongs to it or is newer. */
+/**
+ * The fingerprint is part of the key, so changed code is read again. The text can be newer than
+ * that. The answer has its own fingerprint, and only that one goes with a verdict.
+ */
 export const useReviewPatch = (id: string, path: string, fingerprint: string | undefined) =>
   useQuery({
     queryKey: ['review-patch', id, path, fingerprint],
     queryFn: () => api.reviewPatch(id, path),
+    staleTime: 0,
+  });
+
+/** version changes with the code and the intent. A guide only holds for one of them. */
+export const useSavedBrief = (reviewId: string, version: string) =>
+  useQuery({
+    queryKey: ['saved-brief', reviewId, version],
+    queryFn: ({ signal }) => api.savedBrief(reviewId, signal),
+    staleTime: Infinity,
   });
 
 export const useRecord = (id: string) =>
   useQuery({ queryKey: keys.record(id), queryFn: () => api.record(id), staleTime: 0 });
+
+/** Forgets a deleted review, so going back in the browser cannot show it as if it were there. */
+export function forgetReview(id: string): void {
+  for (const queryKey of [keys.review(id), keys.record(id), keys.reviewDiff(id)])
+    queryClient.removeQueries({ queryKey });
+}
 
 /** Reads everything again, for when the code changed on disk. */
 export const refreshAll = (): void =>

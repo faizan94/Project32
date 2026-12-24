@@ -49,6 +49,26 @@ export function setText(
   boxId: string,
   text: string,
 ): Overlay {
+  if (overlay[field][boxId] === text) return overlay;
   const others = without(overlay[field], boxId);
-  return { ...overlay, [field]: text === '' ? others : { ...others, [boxId]: text } };
+  const edited = { ...overlay, [field]: text === '' ? others : { ...others, [boxId]: text } };
+  // What the person writes is theirs, so the AI mark goes.
+  return field === 'summaries'
+    ? { ...edited, aiSummaries: aiIds(overlay).filter((id) => id !== boxId) }
+    : edited;
+}
+
+const aiIds = ({ aiSummaries = [] }: Overlay): string[] => aiSummaries;
+
+/** Adds lines the AI wrote. A line a person wrote always stays. */
+export function addAiSummaries(overlay: Overlay, summaries: Record<string, string>): Overlay {
+  const byAi = new Set(aiIds(overlay));
+  const added = Object.entries(summaries).filter(
+    ([id, text]) => text !== '' && (byAi.has(id) || !Object.hasOwn(overlay.summaries, id)),
+  );
+  return {
+    ...overlay,
+    summaries: { ...overlay.summaries, ...Object.fromEntries(added) },
+    aiSummaries: [...new Set([...byAi, ...added.map(([id]) => id)])].toSorted(),
+  };
 }

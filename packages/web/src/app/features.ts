@@ -3,6 +3,7 @@ import { chat } from '../features/chat/index.ts';
 import { code } from '../features/code/index.ts';
 import { commandPalette } from '../features/command-palette/index.ts';
 import { explain } from '../features/explain/index.ts';
+import { firstRun } from '../features/first-run/index.ts';
 import { goals } from '../features/goals/index.ts';
 import { make } from '../features/make/index.ts';
 import { map } from '../features/map/index.ts';
@@ -30,4 +31,5 @@ export const features: Feature[] = [
   theme,
   voice,
   commandPalette,
+  firstRun,
 ];

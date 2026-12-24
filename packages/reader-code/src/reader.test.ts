@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { fileId, groupId, lineId, MapDocSchema, ROOT_ID } from '@p32/core';
 import type { MapDoc } from '@p32/core';
@@ -205,7 +206,11 @@ test('survives broken, unreadable and missing files', async () => {
 
 test('reads this repo', async () => {
   const root = fileURLToPath(new URL('../../..', import.meta.url));
-  const map = await createCodeReader().read(createDiskSource(root));
+  const listFiles = async () =>
+    execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean);
+  const map = await createCodeReader().read(createDiskSource(root, listFiles));
   expectSoundTree(map);
   const reader = fileId('packages/reader-code/src/reader.ts');
   expect(map.lines.map(({ id }) => id)).toContain(

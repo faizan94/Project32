@@ -4,37 +4,46 @@ import { z } from 'zod';
 import {
   EMPTY,
   WORKTREE,
-  reviewRecord,
+  byPath,
   reviewState,
+  setByPath,
   type PullRequestRefs,
   type Review,
   type ReviewEvent,
-  type ReviewState,
   type ReviewSummary,
 } from '@p32/core';
 import { HttpError, bad, missing } from '../errors.ts';
-import type { Project } from '../project.ts';
+import type { Project, ReviewChange } from '../project.ts';
 import { isSafeId } from '../store.ts';
 import { filePatch, safePath } from './map.ts';
 
+// Long enough for people, short enough to keep every review quick to load and read.
+const Title = z
+  .string()
+  .trim()
+  .min(1, 'Give the review a title.')
+  .max(300, 'The title is too long. 300 characters at most.');
+const Text = z.string().max(20_000, 'This text is too long. 20,000 characters at most.');
+
 const NewReviewBody = z.object({
-  title: z.string().trim().min(1, 'Give the review a title.'),
-  intent: z.string(),
+  title: Title,
+  intent: Text,
   base: z.string().min(1),
   head: z.string().min(1),
 });
 const EditBody = z.object({
-  title: z.string().trim().min(1).optional(),
-  intent: z.string().optional(),
+  title: Title.optional(),
+  intent: Text.optional(),
 });
 const VerdictBody = z.object({
   paths: z.array(z.string()).min(1),
   verdict: z.enum(['ok', 'concern']).nullable(),
-  comment: z.string().optional(),
-  fingerprints: z.record(z.string(), z.string()).optional(),
+  comment: Text.optional(),
+  fingerprints: byPath(z.string()).optional(),
 });
-const SeenBody = z.object({ target: z.string().min(1) });
-const ApprovalBody = z.object({ verdict: z.enum(['approved', 'rejected']), note: z.string() });
+const SeenBody = z.object({ target: z.string().min(1).max(5000) });
+const BaseBody = z.object({ sha: z.string().min(1) });
+const ApprovalBody = z.object({ verdict: z.enum(['approved', 'rejected']), note: Text });
 const PullBody = z.object({ number: z.number().int().positive() });
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
@@ -44,6 +53,38 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 }
 
 const now = (): string => new Date().toISOString();
+
+const named = (paths: string[]): string =>
+  paths.slice(0, 3).join(', ') + (paths.length > 3 ? ` and ${paths.length - 3} more` : '');
+
+/** Says what stands in the way of an approval, with the files, so the person knows where to look. */
+export function whyNot({
+  progress,
+  blocked,
+  baseMoved,
+}: Pick<ReviewChange, 'progress' | 'blocked' | 'baseMoved'>): string {
+  const parts: string[] = [];
+  if (baseMoved)
+    parts.push(
+      `The base moved from ${baseMoved.from.slice(0, 10)} to ${baseMoved.to.slice(0, 10)}. Choose which one to compare with first.`,
+    );
+  const unread = Object.keys(blocked);
+  if (unread.length > 0) parts.push(`Cannot be reviewed: ${named(unread)}. Open it to see why.`);
+  if (parts.length === 0 && progress.total === 0)
+    return 'Nothing changed, so there is nothing to approve.';
+  const stale = progress.stale.filter((path) => !unread.includes(path));
+  const untouched = progress.open.filter(
+    (path) => !progress.stale.includes(path) && !unread.includes(path),
+  );
+  if (stale.length > 0)
+    parts.push(`The code changed after your verdict: ${named(stale)}. Look at it again.`);
+  if (untouched.length > 0) parts.push(`Not looked at yet: ${named(untouched)}.`);
+  if (progress.concern > 0)
+    parts.push(
+      `${progress.concern} ${progress.concern === 1 ? 'file has' : 'files have'} a concern.`,
+    );
+  return `This cannot be approved yet. ${parts.join(' ')}`;
+}
 
 export function reviewRoutes(project: Project): Hono {
   const app = new Hono();
@@ -57,10 +98,9 @@ export function reviewRoutes(project: Project): Hono {
 
   const author = async (): Promise<string> => (await project.info()).user;
 
-  /** Adds to the record of what was looked at, then saves. */
-  async function save(review: Review, event?: Omit<ReviewEvent, 'at' | 'by'>): Promise<Review> {
-    if (event) review.log.push({ at: now(), by: await author(), ...event });
-    await store.writeReview(review);
+  /** Adds to the record of what was looked at. */
+  async function note(review: Review, event: Omit<ReviewEvent, 'at' | 'by'>): Promise<Review> {
+    review.log.push({ at: now(), by: await author(), ...event });
     return review;
   }
 
@@ -69,22 +109,14 @@ export function reviewRoutes(project: Project): Hono {
   };
 
   /**
-   * Loads a review, lets work change it, and answers with its new state.
+   * Loads a review, lets work change it, saves it, and answers with its new state.
    * Changes to one review run one at a time, so none is lost.
    */
   const change = (work: (review: Review, c: Context) => Promise<Review>) => (c: Context) =>
     store.lock(`review:${c.req.param('id')}`, async () => {
       const review = await work(await load(c.req.param('id') ?? ''), c);
-      return c.json(await keepRecord(review));
+      return c.json(await project.saveReview(review));
     });
-
-  /** Rewrites the readable copy of a review, so there is always a file to keep or send. */
-  async function keepRecord(review: Review): Promise<ReviewState> {
-    const state = await project.reviewState(review);
-    const files = review.approval?.files ?? (await project.reviewDiff(review)).files;
-    await store.writeRecord(review.id, reviewRecord(review, files, state.progress));
-    return state;
-  }
 
   app.get('/reviews', async (c) => {
     const list: ReviewSummary[] = (await store.listReviews()).map((review) => ({
@@ -120,8 +152,8 @@ export function reviewRoutes(project: Project): Hono {
       files: {},
       log: [],
     };
-    await save(review, { type: 'created', detail: `${diff.files.length} changed files` });
-    return c.json(await keepRecord(review));
+    await note(review, { type: 'created', detail: `${diff.files.length} changed files` });
+    return c.json(await project.saveReview(review));
   });
 
   app.get('/reviews/:id', async (c) =>
@@ -133,8 +165,8 @@ export function reviewRoutes(project: Project): Hono {
   );
 
   app.get('/reviews/:id/patch', async (c) => {
-    const diff = await project.reviewDiff(await load(c.req.param('id')));
-    return c.json(await filePatch(project, diff, safePath(c.req.query('path'))));
+    const path = safePath(c.req.query('path'));
+    return c.json(filePatch(await project.reviewedFile(await load(c.req.param('id')), path)));
   });
 
   app.patch(
@@ -144,7 +176,7 @@ export function reviewRoutes(project: Project): Hono {
       const body = parse(EditBody, await c.req.json());
       if (body.title !== undefined) review.title = body.title;
       if (body.intent !== undefined) review.intent = body.intent.trim();
-      return save(review);
+      return review;
     }),
   );
 
@@ -168,16 +200,20 @@ export function reviewRoutes(project: Project): Hono {
 
       if (body.verdict === null) {
         for (const path of paths) {
-          if (!review.files[path]) continue;
+          if (!Object.hasOwn(review.files, path)) continue;
           delete review.files[path];
           review.log.push({ at: now(), by, type: 'cleared', target: path });
         }
-        return save(review);
+        return review;
       }
 
-      const current = (await project.reviewState(review)).fingerprints;
-      const unknown = paths.find((path) => current[path] === undefined);
+      const { fingerprints: current, blocked } = await project.reviewChange(review);
+      const unknown = paths.find((path) => !Object.hasOwn(current, path));
       if (unknown) throw bad(`${unknown} is not part of this change.`);
+      const unread = paths.find((path) => Object.hasOwn(blocked, path));
+      if (unread && body.verdict === 'ok') {
+        throw new HttpError(409, `${unread} cannot get an OK. ${blocked[unread]}`);
+      }
       // The verdict is for what the person had on screen. If the code is different now, they must look again.
       const seen = body.fingerprints ?? {};
       const moved = paths.filter((path) => seen[path] !== current[path]);
@@ -189,12 +225,12 @@ export function reviewRoutes(project: Project): Hono {
       }
       const comment = body.comment?.trim() ?? '';
       for (const path of paths) {
-        review.files[path] = {
+        setByPath(review.files, path, {
           verdict: body.verdict,
           comment,
           at: now(),
           fingerprint: current[path] ?? '',
-        };
+        });
         review.log.push({
           at: now(),
           by,
@@ -203,7 +239,7 @@ export function reviewRoutes(project: Project): Hono {
           detail: comment ? `${body.verdict}: ${comment}` : body.verdict,
         });
       }
-      return save(review);
+      return review;
     }),
   );
 
@@ -214,7 +250,40 @@ export function reviewRoutes(project: Project): Hono {
       const last = review.log.at(-1);
       // Clicking the same box twice in a row is one look, not two.
       if (review.approval || (last?.type === 'opened' && last.target === target)) return review;
-      return save(review, { type: 'opened', target });
+      return note(review, { type: 'opened', target });
+    }),
+  );
+
+  app.post(
+    '/reviews/:id/base',
+    change(async (review, c) => {
+      mustBeOpen(review);
+      const { sha } = parse(BaseBody, await c.req.json());
+      project.refresh();
+      const before = await project.reviewChange(review);
+      const { from, to } = before.baseMoved ?? {};
+      if (!to || (sha !== from && sha !== to)) {
+        throw new HttpError(
+          409,
+          'The base is not what it was a moment ago. Look again, then choose.',
+        );
+      }
+      if (sha === from) {
+        review.basePinned = true;
+        return note(review, {
+          type: 'base',
+          detail: `kept ${from}, while ${review.base.ref} would now give ${to}`,
+        });
+      }
+      review.base.sha = to;
+      delete review.basePinned;
+      const after = await project.reviewChange(review);
+      const left = before.files.filter(({ path }) => !Object.hasOwn(after.fingerprints, path));
+      const gone = left.length > 0 ? left.map(({ path }) => path).join(', ') : 'none';
+      return note(review, {
+        type: 'base',
+        detail: `moved from ${from} to ${to}. Files no longer in this review: ${gone}`,
+      });
     }),
   );
 
@@ -224,33 +293,30 @@ export function reviewRoutes(project: Project): Hono {
       mustBeOpen(review);
       const body = parse(ApprovalBody, await c.req.json());
       project.refresh();
-      const [diff, state] = await Promise.all([
-        project.reviewDiff(review),
-        project.reviewState(review),
-      ]);
-      if (body.verdict === 'approved' && !state.progress.canApprove) {
-        throw bad('Every changed file needs an OK before this can be approved.');
-      }
+      const found = await project.reviewChange(review);
+      if (body.verdict === 'approved' && !found.progress.canApprove) throw bad(whyNot(found));
+      const files = await project.inReadingOrder(found.headSha, found.files);
       const onDisk = review.head.ref === WORKTREE;
       const { plainFolder } = await project.info();
       // A plain folder is saved at the moment of approval, so the record points at exact files.
       const saved = onDisk && plainFolder && body.verdict === 'approved';
       const sha = saved
-        ? await project.snapshot(`Approved: ${review.title}`)
+        ? await project.snapshot(`Approved: ${review.title}`, found)
         : onDisk
           ? await git.resolve('HEAD').catch(() => 'no commit yet')
-          : diff.head.sha;
+          : found.headSha;
       review.approval = {
         verdict: body.verdict,
         by: await author(),
         at: now(),
         // Files on disk have no commit of their own, so the record says what they sit on.
         headSha: onDisk && !saved ? `${sha} plus uncommitted files` : sha,
-        baseSha: diff.base.sha,
+        baseSha: found.baseSha,
         note: body.note.trim(),
-        files: diff.files,
+        files,
+        fingerprints: found.fingerprints,
       };
-      return save(review, { type: body.verdict, detail: body.note.trim() || undefined });
+      return note(review, { type: body.verdict, detail: body.note.trim() || undefined });
     }),
   );
 
@@ -258,23 +324,23 @@ export function reviewRoutes(project: Project): Hono {
     '/reviews/:id/approval',
     change(async (review) => {
       if (!review.approval) return review;
+      // The same change that was decided on, also when the base branch moved since.
+      review.base.sha = review.approval.baseSha;
       delete review.approval;
-      return save(review, { type: 'reopened' });
+      return note(review, { type: 'reopened' });
     }),
   );
 
   app.get('/reviews/:id/record', async (c) => {
     const review = await load(c.req.param('id'));
-    const files = review.approval?.files ?? (await project.reviewDiff(review)).files;
-    const { progress } = await project.reviewState(review);
-    return c.json({ markdown: reviewRecord(review, files, progress) });
+    return c.json({ markdown: await project.record(review) });
   });
 
   app.post('/pull-requests', async (c) => {
     const { number } = parse(PullBody, await c.req.json());
     try {
-      const { base, head } = await git.fetchPullRequest(number);
-      const body: PullRequestRefs = { base, head, headRef: `refs/p32/pr-${number}` };
+      const refs = await git.fetchPullRequest(number);
+      const body: PullRequestRefs = { ...refs, headRef: `refs/p32/pr-${number}` };
       return c.json(body);
     } catch (error) {
       throw bad(

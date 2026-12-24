@@ -15,6 +15,12 @@ export function dateTime(iso: string): string {
   return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+export function day(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
 /** Shortens a commit hash inside a text. Names such as WORKTREE stay as they are. */
 export function shortSha(text: string): string {
   return text.replace(/\b([0-9a-f]{8})[0-9a-f]{4,}\b/, '$1');

@@ -15,8 +15,14 @@ const actions = [
   action('zoom-out', 'Zoom out'),
   action('next-file', 'Next file to settle', { phrases: ['next file'] }),
   action('show-changes', 'Show the changes'),
-  action('ok', 'OK billing', { phrases: ['mark this ok'] }),
-  action('concern', 'Concern about billing', { phrases: ['add a concern ...'] }),
+  action('ok', 'OK billing', { strict: true, phrases: ['mark this ok', 'mark it as ok'] }),
+  action('concern', 'Concern about billing', {
+    strict: true,
+    phrases: ['add a concern', 'add a concern ...'],
+  }),
+  action('approve', 'Approve review', { strict: true, phrases: ['approve', 'approve review'] }),
+  action('reject', 'Reject review', { strict: true, phrases: ['reject', 'reject this'] }),
+  action('delete', 'Delete review Login', { notOnCall: true }),
   action('hang-up', 'Hang up'),
   box('billing', 'billing'),
   box('usage', 'usage.ts'),
@@ -38,6 +44,10 @@ describe('matchLocal', () => {
     ['Mark this okay', 'ok'],
     ['zoom out', 'zoom-out'],
     ['Hang up!', 'hang-up'],
+    ['Could you open billing?', 'go-billing'],
+    ['Please mark it as OK.', 'ok'],
+    ['Add a concern', 'concern'],
+    ['Reject this', 'reject'],
   ])('%s', (text, id) => expect(idOf(text)).toBe(id));
 
   it('passes on what comes after a phrase, as it was said', () => {
@@ -53,13 +63,51 @@ describe('matchLocal', () => {
     'do not mark this ok',
     'open',
     'show me the changes in billing',
+    'delete review login',
+    // About a verdict, but not giving one.
+    'ok',
+    'okay billing',
+    'OK, billing',
+    'Okay, now billing',
+    'OK, and then billing',
+    'Ok I want billing now',
+    'Can I mark this OK?',
+    'Mark this OK?',
+    'Would you mark this as okay?',
+    'Could you mark this ok',
+    'I would mark this ok',
+    'Can you mark it as ok for me',
+    'Should I mark it as ok',
+    'you want to mark this ok',
+    "Don't mark this ok",
+    'mark this ok later',
+    'Is it ok to mark this ok',
+    'concern',
+    'My concern is gone',
+    'A concern? No, it is fine',
+    'Add a concern? No, it is fine',
+    'Concern about billing',
+    'Concern about the price is solved',
+    'I have no concern',
+    'Should I add a concern about the price',
+    'Can I approve?',
+    'Approve?',
+    'Would you approve this',
+    'I cannot approve this',
+    'do not approve',
+    'Why did you reject this',
+    'I would not reject',
+    'Can you reject this',
   ])('leaves "%s" to the AI', (text) => expect(idOf(text)).toBeNull());
 });
 
-it('only takes a clear yes as yes', () => {
-  expect(matchAnswer('Yes, confirm.')).toBe('yes');
-  expect(matchAnswer('yes')).toBe('unclear');
-  expect(matchAnswer('confirm')).toBe('unclear');
-  expect(matchAnswer('yes confirm the price is wrong')).toBeNull();
-  expect(matchAnswer('Cancel')).toBe('no');
+describe('matchAnswer', () => {
+  it.each([
+    ['Yes, confirm.', 'yes'],
+    ['confirm', 'almost'],
+    ['yes confirm the price is wrong', null],
+    ['No, cancel', 'no'],
+    ['no billing', null],
+    ['Stop it', 'no'],
+  ])('%s', (text, answer) => expect(matchAnswer(text)).toBe(answer));
 });

@@ -8,11 +8,11 @@ import { type Mode, openExplain } from './explain.ts';
 
 function useExplainActions(): Action[] {
   const target = useTarget();
-  const reviewId = useWorkspaceOrNull()?.review?.state.review.id;
+  const review = useWorkspaceOrNull()?.review;
   const { ready, model } = useAi();
   if (target?.kind !== 'box') return [];
   const { box } = target;
-  const start = (mode: Mode) => () => openExplain({ boxId: box.id, mode, reviewId, model }, ready);
+  const start = (mode: Mode) => () => openExplain({ boxId: box.id, mode, review, model }, ready);
   const group = 'Selected box';
   return [
     {

@@ -6,12 +6,13 @@ import {
   getBezierPath,
   Position,
   useInternalNode,
+  useNodes,
 } from '@xyflow/react';
 import clsx from 'clsx';
 import { memo } from 'react';
-import { type BoxNode, type LineEdge, lineWidth, rectOf } from './flow.ts';
+import { type BoxNode, isBox, type LineEdge, lineWidth, type MapNode, rectOf } from './flow.ts';
 import { type Anchor, anchors, type Rect } from './geometry.ts';
-import { endOf, middleOf, roundedPath } from './route.ts';
+import { curvePoints, endOf, freeSpot, roundedPath } from './route.ts';
 
 const sides = {
   top: Position.Top,
@@ -31,7 +32,7 @@ export const LineEdgeView = memo(function LineEdgeView({
   const to = useInternalNode<BoxNode>(target);
   if (!from || !to || !data) return null;
   const { line, dim } = data;
-  const { path, end, label } = shape(from, to, data);
+  const { path, end, points } = shape(from, to, data);
   const text = line.kind === 'link' ? line.reason : selected ? `${line.weight}` : undefined;
   return (
     <g
@@ -45,22 +46,33 @@ export const LineEdgeView = memo(function LineEdgeView({
     >
       <BaseEdge path={path} interactionWidth={18} style={{ strokeWidth: lineWidth(line.weight) }} />
       <path className="line-arrow" d={arrow(end)} />
-      {text && (
-        <EdgeLabelRenderer>
-          <div
-            style={{ transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)` }}
-            className={clsx(
-              'pointer-events-none absolute max-w-44 truncate rounded-full border border-edge bg-surface px-2 py-0.5 text-[11px] text-soft',
-              dim && 'opacity-30',
-            )}
-          >
-            {text}
-          </div>
-        </EdgeLabelRenderer>
-      )}
+      {text && <LineLabel text={text} points={points} dim={dim} />}
     </g>
   );
 });
+
+/** About the size of a label. The text is cut at the largest width. */
+const labelSize = (text: string) => ({ width: Math.min(176, text.length * 7 + 18), height: 22 });
+
+/** Sits on a free part of the line. Without one it is left out: the inspector has the text too. */
+function LineLabel({ text, points, dim }: { text: string; points: Point[]; dim: boolean }) {
+  const boxes = useNodes<MapNode>().filter(isBox).map(rectOf);
+  const spot = freeSpot(points, labelSize(text), boxes);
+  if (!spot) return null;
+  return (
+    <EdgeLabelRenderer>
+      <div
+        style={{ transform: `translate(-50%, -50%) translate(${spot.x}px, ${spot.y}px)` }}
+        className={clsx(
+          'pointer-events-none absolute max-w-44 truncate rounded-full border border-edge bg-surface px-2 py-0.5 text-tiny text-soft',
+          dim && 'opacity-30',
+        )}
+      >
+        {text}
+      </div>
+    </EdgeLabelRenderer>
+  );
+}
 
 type Placed = NonNullable<ReturnType<typeof useInternalNode<BoxNode>>>;
 
@@ -72,12 +84,12 @@ function shape(
   from: Placed,
   to: Placed,
   { route, slots }: NonNullable<LineEdge['data']>,
-): { path: string; end: Anchor; label: Point } {
+): { path: string; end: Anchor; points: Point[] } {
   const routeEnd = route && endOf(route.points);
   if (route && routeEnd && isAt(from, route.from) && isAt(to, route.to))
-    return { path: roundedPath(route.points), end: routeEnd, label: middleOf(route.points) };
+    return { path: roundedPath(route.points), end: routeEnd, points: route.points };
   const [start, end] = anchors(placedRect(from), placedRect(to), slots);
-  const [path, x, y] = getBezierPath({
+  const [path] = getBezierPath({
     sourceX: start.x,
     sourceY: start.y,
     sourcePosition: sides[start.side],
@@ -85,7 +97,14 @@ function shape(
     targetY: end.y,
     targetPosition: sides[end.side],
   });
-  return { path, end, label: { x, y } };
+  return { path, end, points: curvePoints(controls(path)) };
+}
+
+/** The four points of a curve, read from "Mx,y Cx,y x,y x,y". */
+function controls(path: string): [Point, Point, Point, Point] {
+  const numbers = path.match(/-?\d+(\.\d+)?(e-?\d+)?/g)?.map(Number) ?? [];
+  const at = (i: number): Point => ({ x: numbers[2 * i] ?? 0, y: numbers[2 * i + 1] ?? 0 });
+  return [at(0), at(1), at(2), at(3)];
 }
 
 const placedRect = ({ internals, data }: Placed): Rect =>

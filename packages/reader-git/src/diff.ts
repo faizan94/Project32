@@ -1,13 +1,13 @@
-import { copyFile, mkdtemp, mkdir, rm, stat, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
 import type { FileChange } from '@p32/core';
-import { fields, git, type Env } from './run.ts';
+import { withStagedDisk, type Blocked } from './disk.ts';
+import { blobText, type FileText } from './files.ts';
+import { git, gitFields, type Env } from './run.ts';
 
 const DIFF_ARGS = [
   'diff',
   '--raw',
   '--numstat',
+  '--no-abbrev',
   '-z',
   '-M',
   '-l0', // no limit on rename detection, or big moves show as remove plus add
@@ -26,15 +26,33 @@ const STATUS: Record<string, FileChange['status']> = {
   R: 'renamed',
 };
 
+/** What changed between two points, read in one go so the list and the content always match. */
+export interface Comparison {
+  files: FileChange[];
+  /** Content id and mode of each changed file before the change, by its old path. */
+  before: Record<string, string>;
+  /** The same after the change, by its new path. */
+  after: Record<string, string>;
+  /** Changed files whose content cannot be shown, with the reason. */
+  blocked: Record<string, string>;
+  /** What is on disk but not part of the comparison, in words for the person. */
+  warnings: string[];
+  /** The text on disk of the one file that was asked for. */
+  text?: FileText | null;
+}
+
 /** Parses `git diff --raw --numstat -z`: all raw records first, then all numstat records. */
-function parseDiff(output: string): FileChange[] {
-  const tokens = fields(output);
+function parseDiff(tokens: string[]): Comparison {
   const changes = new Map<string, FileChange>();
+  const before = new Map<string, string>();
+  const after = new Map<string, string>();
   let i = 0;
 
-  // Raw: ":modes shas STATUS", path. Renames and copies have old path, new path.
+  // Raw: ":mode mode sha sha STATUS", path. Renames and copies have old path, new path.
   while (tokens[i]?.startsWith(':')) {
-    const letter = tokens[i++]!.split(' ')[4]![0]!;
+    const [oldMode = '', mode = '', oldSha = '', sha = '', letters = ''] =
+      tokens[i++]!.slice(1).split(' ');
+    const letter = letters[0]!;
     const twoPaths = letter === 'R' || letter === 'C';
     const oldPath = twoPaths ? tokens[i++] : undefined;
     const path = tokens[i++]!;
@@ -47,6 +65,9 @@ function parseDiff(output: string): FileChange[] {
       deletions: 0,
       binary: false,
     });
+    // The mode is part of it, so making a file runnable counts as a change.
+    if (status !== 'added') before.set(oldPath ?? path, `${oldSha}:${oldMode}`);
+    if (status !== 'removed') after.set(path, `${sha}:${mode}`);
   }
 
   // Numstat: "added\tdeleted\tpath". Renames leave path empty, then old path, new path.
@@ -64,62 +85,104 @@ function parseDiff(output: string): FileChange[] {
     change.deletions = change.binary ? 0 : Number(deleted);
   }
 
-  return [...changes.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
+  return {
+    files: sorted([...changes.values()]),
+    before: Object.fromEntries(before),
+    after: Object.fromEntries(after),
+    blocked: {},
+    warnings: [],
+  };
 }
 
-export async function diffCommits(root: string, base: string, head: string): Promise<FileChange[]> {
-  return parseDiff(await git(root, [...DIFF_ARGS, base, head, '--']));
+const sorted = (files: FileChange[]): FileChange[] =>
+  files.sort((a, b) => (a.path < b.path ? -1 : 1));
+
+export async function compareCommits(
+  root: string,
+  base: string,
+  head: string,
+): Promise<Comparison> {
+  return parseDiff(await gitFields(root, [...DIFF_ARGS, base, head, '--']));
 }
 
-/**
- * Compares a commit with the files on disk. The disk state is staged into a throwaway
- * index and object folder, so untracked files and unstaged moves are seen, and the
- * repo itself is never written to.
- */
-export async function diffWorktree(root: string, base: string): Promise<FileChange[]> {
-  const temp = await mkdtemp(join(tmpdir(), 'p32-index-'));
-  try {
-    const [index = '', objects = ''] = (
-      await git(root, [
-        'rev-parse',
-        '--path-format=absolute',
-        '--git-path',
-        'index',
-        '--git-path',
-        'objects',
-      ])
-    ).split('\n');
-    const env: Env = {
-      GIT_INDEX_FILE: join(temp, 'index'),
-      GIT_OBJECT_DIRECTORY: join(temp, 'objects'),
-      GIT_ALTERNATE_OBJECT_DIRECTORIES: [objects, process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES]
-        .filter(Boolean)
-        .join(delimiter),
-    };
-    await mkdir(join(temp, 'objects'));
-    await copyIndex(index, join(temp, 'index'));
+/** Compares a commit with the files on disk. The text of `path` is from the same moment. */
+export function compareDisk(root: string, base: string, path?: string): Promise<Comparison> {
+  return withStagedDisk(root, async ({ env, blocked, warnings }) => {
+    const args = [...DIFF_ARGS, '--cached', base, '--'];
+    const found = withBlocked(parseDiff(await gitFields(root, args, { env })), blocked);
+    found.warnings = warnings;
+    if (path !== undefined && Object.hasOwn(found.after, path)) {
+      found.text = await blobText(root, found.after[path] ?? '', env);
+    }
+    return found;
+  });
+}
 
-    // No path here: with one, git fails when nothing is tracked yet.
-    await git(root, ['add', '-u'], { env });
-    const untracked = fields(
-      await git(root, ['ls-files', '-z', '--others', '--exclude-standard'], { env }),
-    ).filter((path) => !path.endsWith('/')); // a folder here is another repo, not a file
-    await git(root, ['update-index', '--add', '-z', '--stdin'], {
-      env,
-      input: untracked.map((path) => `${path}\0`).join(''),
-    });
-
-    return parseDiff(await git(root, [...DIFF_ARGS, '--cached', base, '--'], { env }));
-  } finally {
-    await rm(temp, { recursive: true, force: true });
+/** What cannot be read must not vanish from a review. It is listed, with nothing known. */
+function withBlocked(found: Comparison, blocked: Blocked[]): Comparison {
+  const reasons = new Map(blocked.map(({ path, reason }) => [path, reason]));
+  // git calls the files in a folder it cannot open deleted. They are only out of sight.
+  for (const file of found.files) {
+    const folder = blocked.find(({ path }) => file.path.startsWith(`${path}/`));
+    if (folder && file.status === 'removed') reasons.set(file.path, folder.reason);
   }
+  const files = new Map(found.files.map((file) => [file.path, file]));
+  const tracked = new Set(blocked.filter((item) => item.tracked).map((item) => item.path));
+  const after = new Map(Object.entries(found.after));
+  for (const path of reasons.keys()) {
+    const known = files.get(path);
+    // It is still on disk, so it was not removed.
+    if (known?.status === 'removed') known.status = 'modified';
+    if (!known) {
+      const status = tracked.has(path) ? 'modified' : 'added';
+      files.set(path, { path, status, additions: 0, deletions: 0, binary: false });
+    }
+    after.set(path, 'unknown');
+  }
+  return {
+    ...found,
+    files: sorted([...files.values()]),
+    after: Object.fromEntries(after),
+    blocked: Object.fromEntries(reasons),
+  };
 }
 
-async function copyIndex(from: string, to: string): Promise<void> {
-  const info = await stat(from).catch(() => null);
-  if (!info) return; // nothing was ever staged
-  await copyFile(from, to);
-  // git rehashes files that are not older than the index, so the copy must not look newer.
-  const time = Math.floor(info.mtimeMs / 1000) - 1;
-  await utimes(to, time, time);
+// Windows allows about 32,000 characters on one command line.
+const PATHS_PER_CALL = 16_000;
+
+/** Unified diff text for some changed files. */
+export async function patchText(
+  root: string,
+  range: string[],
+  files: FileChange[],
+  env?: Env,
+): Promise<string> {
+  const groups: string[][] = [[]];
+  let size = 0;
+  for (const file of files) {
+    // Both ends of a move stay in one call, or git shows a remove and an add.
+    const paths = file.oldPath ? [file.oldPath, file.path] : [file.path];
+    const length = paths.join(' ').length + 6;
+    if (size > 0 && size + length > PATHS_PER_CALL) {
+      groups.push([]);
+      size = 0;
+    }
+    groups.at(-1)?.push(...paths);
+    size += length;
+  }
+  const args = [
+    'diff',
+    '-M',
+    '--relative',
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+  ];
+  let text = '';
+  for (const paths of groups) {
+    if (paths.length > 0) text += await git(root, [...args, ...range, '--', ...paths], { env });
+  }
+  return text;
 }

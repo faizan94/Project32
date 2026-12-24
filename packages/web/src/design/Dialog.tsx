@@ -27,7 +27,8 @@ export function Dialog({ title, onClose, children, wide = false, bare = false }:
     if (!dialog) return;
     dialog.showModal();
     // React's autoFocus runs before the dialog is open, so it has no effect here.
-    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    // The browser would pick the first button. Then Enter closes the dialog.
+    (dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog).focus();
     useOpenDialogs.setState(({ dialogs }) => ({ dialogs: [...dialogs, dialog] }));
     return () => {
       useOpenDialogs.setState(({ dialogs }) => ({
@@ -40,6 +41,7 @@ export function Dialog({ title, onClose, children, wide = false, bare = false }:
     <dialog
       ref={ref}
       aria-label={title}
+      tabIndex={-1}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -47,7 +49,7 @@ export function Dialog({ title, onClose, children, wide = false, bare = false }:
       onMouseDown={(event) => {
         if (event.target === ref.current) onClose();
       }}
-      className="h-full max-h-none w-full max-w-none bg-transparent px-4 pt-[12vh] text-ink"
+      className="h-full max-h-none w-full max-w-none bg-transparent px-4 pt-[12vh] text-ink outline-none"
     >
       <div
         className={clsx(
@@ -57,7 +59,7 @@ export function Dialog({ title, onClose, children, wide = false, bare = false }:
       >
         {!bare && (
           <header className="flex items-center justify-between px-5 pt-4">
-            <h2 className="text-[15px] font-semibold">{title}</h2>
+            <h2 className="text-title font-semibold">{title}</h2>
             <IconButton icon={X} label="Close" onClick={onClose} />
           </header>
         )}

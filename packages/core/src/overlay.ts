@@ -27,6 +27,8 @@ export const OverlaySchema = z.object({
   /** Titles and summaries the person or the AI set, by box id. */
   titles: z.record(z.string(), z.string()),
   summaries: z.record(z.string(), z.string()),
+  /** Box ids whose summary the AI wrote and the person has not changed. */
+  aiSummaries: z.array(z.string()).optional(),
   /** Business floor boxes. */
   goals: z.array(BoxSchema),
   /** Lines the person drew, including goal to box lines. */

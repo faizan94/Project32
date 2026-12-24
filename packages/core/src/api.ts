@@ -2,6 +2,9 @@
  * The contract between the local server and the UI. All routes live under /api.
  *
  * GET    /project                      -> ProjectInfo
+ * GET    /projects                     -> ProjectList
+ * POST   /projects/pick                -> { path: string | null } (shows the system folder dialog)
+ * POST   /projects/open      OpenProjectRequest -> ProjectList (the server moves to that folder)
  * GET    /refs                         -> RefList
  * POST   /snapshots          { note? }  -> RefList (plain folders only)
  * GET    /map?ref=                     -> MapDoc (read map, no overlay)
@@ -19,6 +22,7 @@
  * POST   /reviews/:id/events SeenRequest -> ReviewState
  * POST   /reviews/:id/approval ApprovalRequest -> ReviewState
  * DELETE /reviews/:id/approval         -> ReviewState (reopens the review)
+ * POST   /reviews/:id/base   BaseRequest -> ReviewState (answers ReviewState.baseMoved)
  * GET    /reviews/:id/record           -> { markdown: string } (the approval record)
  * GET    /reviews/:id/diff             -> MapDiff (use this, not /diff, while in a review)
  * GET    /reviews/:id/patch?path=      -> FilePatch
@@ -28,8 +32,9 @@
  * POST   /ai/chat            ChatRequest -> text/event-stream of StreamEvent
  * POST   /ai/drift           DriftRequest -> DriftResult
  * POST   /ai/make            MakeRequest -> MakeResult
- * POST   /ai/brief           BriefRequest -> ExplainResult
- * POST   /ai/call            CallRequest -> CallReply
+ * POST   /ai/brief           BriefRequest -> ExplainResult, or null when only a saved one was asked for
+ * POST   /ai/call            CallRequest -> text/event-stream of StreamEvent, with one 'action'
+ * POST   /ai/describe        DescribeRequest -> DescribeResult
  *
  * Errors are JSON: ApiError, with a 4xx or 5xx status.
  */
@@ -38,6 +43,25 @@ import type { Review, ReviewProgress } from './review.ts';
 
 export interface ApiError {
   error: string;
+}
+
+/** A folder that was opened before on this computer. */
+export interface RecentProject {
+  root: string;
+  name: string;
+  openedAt: string;
+}
+
+export interface ProjectList {
+  /** The folder that is open now. */
+  current: string;
+  /** Newest first, the open one included. */
+  recent: RecentProject[];
+}
+
+export interface OpenProjectRequest {
+  /** The full path of a folder on this computer. */
+  path: string;
 }
 
 export interface ProjectInfo {
@@ -71,13 +95,22 @@ export interface FileContent {
 
 export interface FilePatch {
   path: string;
+  /**
+   * The fingerprint of exactly this text, the same kind as in ReviewState.
+   * Send this one with a verdict: it is what the person really looked at.
+   */
+  fingerprint: string;
   oldPath?: string;
   before: string;
   after: string;
   language: string;
   binary: boolean;
-  /** Set when there is no text to compare, such as a mode change or a link. */
+  /** Set when the text does not tell the whole story: a mode change, line endings, a locked file. */
   note?: string;
+  /** The change may hold more than this text shows. Say so before the person gives an OK. */
+  inexact?: boolean;
+  /** The content cannot be shown, so it takes no OK. `note` says why: locked, no access, a dirty submodule. */
+  locked?: boolean;
 }
 
 export interface ReviewSummary {
@@ -96,8 +129,18 @@ export interface ReviewState {
   fingerprints: Record<string, string>;
   /** True when the review is closed and the code has changed since. */
   movedOn: boolean;
+  /**
+   * Set when the base branch would now give another base commit than the one this review shows.
+   * The review keeps showing the change from `from`. It cannot be approved until the person
+   * picks one of the two with POST /reviews/:id/base.
+   */
+  baseMoved?: { from: string; to: string };
+  /** What the tool knows is there but not in this review, one sentence each. Always show these. */
+  warnings: string[];
   /** The readable copy of this review, kept up to date. Relative to the project folder. */
   recordPath: string;
+  /** Set when the review is saved but its readable copy could not be written. Says why. */
+  recordProblem?: string;
 }
 
 export interface NewReview {
@@ -127,6 +170,14 @@ export interface VerdictRequest {
   fingerprints?: Record<string, string>;
 }
 
+/**
+ * The base commit to go on with: `to` from ReviewState.baseMoved to follow the base branch, or
+ * `from` to stay with this one for good. Verdicts stay, but go stale where the change is different.
+ */
+export interface BaseRequest {
+  sha: string;
+}
+
 /** Records that the person opened a box or file during the review. */
 export interface SeenRequest {
   target: string;
@@ -142,6 +193,8 @@ export interface PullRequestRefs {
   base: string;
   head: string;
   headRef: string;
+  /** Set when the pull request needs a word of explanation, such as when it is already merged. */
+  note?: string;
 }
 
 export interface ModelList {
@@ -185,7 +238,11 @@ export interface ChatRequest {
 }
 
 export type StreamEvent =
-  { type: 'text'; text: string } | { type: 'done' } | { type: 'error'; message: string };
+  | { type: 'text'; text: string }
+  /** Only in a call: what the screen should do, sent after the last words. */
+  | ({ type: 'action' } & CallAction)
+  | { type: 'done' }
+  | { type: 'error'; message: string };
 
 export interface DriftRequest {
   reviewId: string;
@@ -228,6 +285,8 @@ export interface BriefRequest {
   reviewId: string;
   model?: string;
   fresh?: boolean;
+  /** Only give a guide that was made before for this exact change. Never asks the AI. */
+  saved?: boolean;
 }
 
 /** One spoken turn in call mode. */
@@ -239,16 +298,31 @@ export interface CallRequest {
   /** The box that is open, if any. */
   boxId?: string;
   reviewId?: string;
-  /** What the UI can do right now. The answer may pick one. */
-  commands: { id: string; title: string }[];
+  /**
+   * What the UI can do right now. The answer may pick one. Mark a command `danger` when it
+   * approves, rejects, reopens or deletes: the server never passes such a command on.
+   */
+  commands: { id: string; title: string; danger?: boolean }[];
   model?: string;
 }
 
-export interface CallReply {
-  /** Said out loud. One to three plain sentences. */
-  say: string;
+/** What a call answer asks the screen to do. The words come as 'text' events before it. */
+export interface CallAction {
   /** A command from the request to run, or ''. */
   commandId: string;
   /** A box to open, or ''. */
   boxId: string;
+}
+
+/** One line per box in a view, written by the AI for the person to keep or change. */
+export interface DescribeRequest {
+  /** The box whose children are described. */
+  viewId: string;
+  model?: string;
+}
+
+export interface DescribeResult {
+  /** By box id. Boxes the AI gave nothing for are left out. */
+  summaries: Record<string, string>;
+  model: string;
 }

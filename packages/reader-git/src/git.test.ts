@@ -1,10 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   renameSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -12,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { EMPTY, WORKTREE, type FileChange } from '@p32/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createFolderHistory, createGit } from './index.ts';
+import { createFolderHistory, createGit, insidePath, readOldHistory, type Git } from './index.ts';
 
 const temps: string[] = [];
 afterEach(() => {
@@ -50,6 +52,9 @@ function makeRepo(root = tempDir()) {
 const lines = (prefix: string, count = 10) =>
   Array.from({ length: count }, (_, i) => `${prefix} ${i}\n`).join('');
 
+const dirty = async (git: Git) =>
+  (await git.diskEntries()).filter((entry) => entry.dirty).map((entry) => entry.path);
+
 const change = (
   path: string,
   status: FileChange['status'],
@@ -57,6 +62,9 @@ const change = (
   deletions = 0,
   extra: Partial<FileChange> = {},
 ): FileChange => ({ path, status, additions, deletions, binary: false, ...extra });
+
+const changes = async (git: Git, base: string, head: string) =>
+  (await git.compare(base, head)).files;
 
 const byPath = (list: FileChange[]) => [...list].sort((a, b) => (a.path < b.path ? -1 : 1));
 
@@ -109,8 +117,8 @@ describe('changes', () => {
     const repo = seeded();
     applyChanges(repo);
     const head = repo.commit('head');
-    expect(await repo.git.changes(repo.base, head)).toEqual(expected);
-    expect(await repo.git.changes(head, head)).toEqual([]);
+    expect(await changes(repo.git, repo.base, head)).toEqual(expected);
+    expect(await changes(repo.git, head, head)).toEqual([]);
   });
 
   it('reads the same from unstaged and untracked files, without touching the repo', async () => {
@@ -118,7 +126,7 @@ describe('changes', () => {
     applyChanges(repo);
     const status = repo.run('status', '--porcelain');
     const objects = repo.run('count-objects');
-    expect(await repo.git.changes('HEAD', WORKTREE)).toEqual(expected);
+    expect(await changes(repo.git, 'HEAD', WORKTREE)).toEqual(expected);
     expect(repo.run('status', '--porcelain')).toBe(status);
     expect(repo.run('count-objects')).toBe(objects);
   });
@@ -143,7 +151,7 @@ describe('changes', () => {
     run('rm', '-q', '--cached', 'uncached.txt');
     write('untracked.txt', '1\n2\n3\n');
     write('debug.log', 'ignored\n');
-    expect(await git.changes('HEAD', WORKTREE)).toEqual([
+    expect(await changes(git, 'HEAD', WORKTREE)).toEqual([
       change('both.txt', 'modified', 2, 1),
       change('staged.txt', 'modified', 1, 0),
       change('unstaged.txt', 'modified', 1, 1),
@@ -157,7 +165,7 @@ describe('changes', () => {
     commit();
     mkdirSync(join(root, 'nested'));
     makeRepo(join(root, 'nested')).write('inner.txt', 'x\n');
-    expect(await git.changes('HEAD', WORKTREE)).toEqual([]);
+    expect(await changes(git, 'HEAD', WORKTREE)).toEqual([]);
   });
 
   it('shows a merge conflict as one modified file', async () => {
@@ -171,7 +179,7 @@ describe('changes', () => {
     write('a.txt', 'main\n');
     commit();
     expect(() => run('merge', 'side')).toThrow();
-    const result = await git.changes('HEAD', WORKTREE);
+    const result = await changes(git, 'HEAD', WORKTREE);
     expect(result.map((c) => [c.path, c.status])).toEqual([['a.txt', 'modified']]);
   });
 
@@ -184,7 +192,7 @@ describe('changes', () => {
     write('app/new.txt', 'n\n');
     write('other.txt', 'b\n');
     const git = createGit(join(root, 'app'));
-    expect((await git.changes('HEAD', WORKTREE)).map((c) => c.path)).toEqual(['a.txt', 'new.txt']);
+    expect((await changes(git, 'HEAD', WORKTREE)).map((c) => c.path)).toEqual(['a.txt', 'new.txt']);
     expect(await git.source('HEAD').list()).toEqual(['a.txt']);
     expect(await git.fileAt('HEAD', 'a.txt')).toBe('a\n');
   });
@@ -245,29 +253,20 @@ describe('reading files', () => {
     }
   });
 
-  it('changes the fingerprint only when content changes', async () => {
+  it('gives the content of both sides, the same for disk and for a commit', async () => {
     const { git, root, run, write, commit } = makeRepo();
     write('a.txt', 'one\n');
-    const first = commit();
-    const print = await git.fingerprint(first, 'a.txt');
-    const blob = run('rev-parse', `${first}:a.txt`);
-    expect(print).toBe(`${blob}:100644`);
-    expect(await git.fingerprint(WORKTREE, 'a.txt')).toBe(blob);
-    renameSync(join(root, 'a.txt'), join(root, 'b.txt'));
-    const second = commit();
-    expect(await git.fingerprint(second, 'b.txt')).toBe(print);
-    expect(await git.fingerprint(second, 'a.txt')).toBe('');
-    expect(await git.fingerprint(WORKTREE, 'a.txt')).toBe('');
     write('b.txt', 'two\n');
-    expect(await git.fingerprint(WORKTREE, 'b.txt')).not.toBe(print);
-
-    // The batch form gives the same answers as asking one by one.
-    for (const ref of [first, second, WORKTREE]) {
-      const many = await git.fingerprints(ref, ['a.txt', 'b.txt', 'nope.txt']);
-      for (const path of ['a.txt', 'b.txt', 'nope.txt']) {
-        expect(many[path]).toBe(await git.fingerprint(ref, path));
-      }
-    }
+    const first = commit();
+    const blob = run('rev-parse', `${first}:b.txt`);
+    write('a.txt', 'changed\n');
+    renameSync(join(root, 'b.txt'), join(root, 'c.txt'));
+    const disk = await git.compare(first, WORKTREE);
+    expect(disk.before['b.txt']).toBe(`${blob}:100644`);
+    expect(disk.after['c.txt']).toBe(`${blob}:100644`);
+    expect(disk.after['a.txt']).not.toBe(disk.before['a.txt']);
+    // Committing exactly what is on disk changes nothing.
+    expect(await git.compare(first, commit())).toEqual(disk);
   });
 });
 
@@ -283,13 +282,11 @@ describe('repo facts', () => {
     expect(await git.info()).toEqual({
       branch: 'main',
       headSha: '',
-      dirty: false,
       user: 'Tester',
     });
     expect(await git.refs()).toEqual({ branches: [], commits: [], defaultBase: 'main' });
     write('a.txt', 'a\n');
-    expect((await git.info()).dirty).toBe(true);
-    await expect(git.changes('HEAD', WORKTREE)).rejects.toThrow('Unknown ref: HEAD');
+    await expect(changes(git, 'HEAD', WORKTREE)).rejects.toThrow('Unknown ref: HEAD');
   });
 
   it('lists branches and commits', async () => {
@@ -346,21 +343,49 @@ describe('pull requests', () => {
     const git = createGit(local);
     expect(await git.fetchPullRequest(7)).toEqual({ base: shared, head });
     expect(await git.resolve('refs/p32/pr-7')).toBe(head);
-    expect(await git.changes(shared, head)).toEqual([change('pr.txt', 'added', 1, 0)]);
+    expect(await changes(git, shared, head)).toEqual([change('pr.txt', 'added', 1, 0)]);
   });
 });
 
-describe('dirtyPaths', () => {
+describe('a merged pull request', () => {
+  it('is compared with the base as it was before the merge, and says so', async () => {
+    const origin = makeRepo();
+    origin.write('a.txt', '1\n');
+    const shared = origin.commit('shared');
+    const local = tempDir();
+    execFileSync('git', ['clone', '-q', origin.root, local], { stdio: 'pipe' });
+    origin.run('checkout', '-q', '-b', 'topic');
+    origin.write('pr.txt', 'x\n');
+    const head = origin.commit('pr work');
+    origin.run('update-ref', 'refs/pull/7/head', head);
+    origin.run('checkout', '-q', 'main');
+    origin.run('merge', '-q', '--no-ff', '-m', 'merge', 'topic');
+    origin.write('later.txt', 'x\n');
+    origin.commit('main moved on');
+    const git = createGit(local);
+    const found = await git.fetchPullRequest(7);
+    expect(found).toMatchObject({ base: shared, head });
+    expect(found.note).toContain('Already merged');
+    // Fast forward: no merge commit says where it started.
+    origin.run('checkout', '-q', '-b', 'fast');
+    origin.run('update-ref', 'refs/pull/8/head', origin.commit('more'));
+    origin.run('checkout', '-q', 'main');
+    origin.run('merge', '-q', '--ff-only', 'fast');
+    await expect(git.fetchPullRequest(8)).rejects.toThrow('already part of origin/main');
+  });
+});
+
+describe('diskEntries', () => {
   it('lists edited, renamed and untracked files, and nothing when clean', async () => {
     const repo = makeRepo();
     repo.write('a.txt', 'one\n');
     repo.write('b b.txt', 'one\n');
     repo.commit('base');
-    expect(await repo.git.dirtyPaths()).toEqual([]);
+    expect(await dirty(repo.git)).toEqual([]);
     repo.write('a.txt', 'two\n');
     repo.write('new/c.txt', 'x\n');
     repo.run('mv', 'b b.txt', 'd.txt');
-    expect(await repo.git.dirtyPaths()).toEqual(['a.txt', 'b b.txt', 'd.txt', 'new/c.txt']);
+    expect(await dirty(repo.git)).toEqual(['a.txt', 'b b.txt', 'd.txt', 'new/c.txt']);
   });
 });
 
@@ -373,12 +398,12 @@ describe('patch', () => {
     repo.write('a.txt', 'two\n');
     repo.write('b.txt', 'two\n');
     const head = repo.commit('head');
-    const text = await repo.git.patch(base, head, ['a.txt']);
+    const text = await repo.git.patch(base, head, [change('a.txt', 'modified')]);
     expect(text).toContain('+two');
     expect(text).toContain('a.txt');
     expect(text).not.toContain('b.txt');
     repo.write('a.txt', 'three\n');
-    expect(await repo.git.patch(base, WORKTREE, ['a.txt'])).toContain('+three');
+    expect(await repo.git.patch(base, WORKTREE, [change('a.txt', 'modified')])).toContain('+three');
     expect(await repo.git.patch(base, head, [])).toBe('');
   });
 });
@@ -391,18 +416,18 @@ describe('from nothing', () => {
     repo.commit();
     repo.write('c.ts', lines('c', 1));
 
-    expect(await repo.git.changes(EMPTY, 'main')).toEqual([
+    expect(await changes(repo.git, EMPTY, 'main')).toEqual([
       change('a.ts', 'added', 3),
       change('src/b.ts', 'added', 2),
     ]);
-    expect((await repo.git.changes(EMPTY, WORKTREE)).map((file) => file.path)).toEqual([
+    expect((await changes(repo.git, EMPTY, WORKTREE)).map((file) => file.path)).toEqual([
       'a.ts',
       'c.ts',
       'src/b.ts',
     ]);
     expect(await repo.git.mergeBase(EMPTY, 'main')).toBe(await repo.git.resolve(EMPTY));
     expect(await repo.git.source(EMPTY).list()).toEqual([]);
-    expect(await repo.git.patch(EMPTY, 'main', ['a.ts'])).toContain('+a 0');
+    expect(await repo.git.patch(EMPTY, 'main', [change('a.ts', 'added')])).toContain('+a 0');
   });
 });
 
@@ -419,14 +444,14 @@ describe('a folder without git', () => {
     const git = await createFolderHistory(root, history);
 
     // Before the first snapshot everything is new. The tool's own folder is never part of it.
-    expect((await git.changes('HEAD', WORKTREE)).map((file) => file.path)).toEqual(['notes.md']);
+    expect((await changes(git, 'HEAD', WORKTREE)).map((file) => file.path)).toEqual(['notes.md']);
 
     const first = await git.snapshot('', 'Tester');
-    expect(await git.changes('HEAD', WORKTREE)).toEqual([]);
+    expect(await changes(git, 'HEAD', WORKTREE)).toEqual([]);
 
     write('notes.md', 'one\ntwo\n');
     write('src/app.ts', 'export {};\n');
-    expect(await git.changes(first, WORKTREE)).toEqual([
+    expect(await changes(git, first, WORKTREE)).toEqual([
       change('notes.md', 'modified', 1),
       change('src/app.ts', 'added', 1),
     ]);
@@ -441,5 +466,290 @@ describe('a folder without git', () => {
     // Opening it again finds the same history.
     const again = await createFolderHistory(root, history);
     expect(await again.resolve('HEAD')).toBe(first);
+  });
+});
+
+describe('a sub folder of a repo', () => {
+  /** The same file name at the top and in the project folder, with other content. */
+  function nestedProject() {
+    const repo = makeRepo();
+    repo.write('a.ts', 'top\n');
+    repo.write('pkg/a.ts', 'one\n');
+    repo.commit();
+    return { ...repo, project: createGit(join(repo.root, 'pkg')) };
+  }
+
+  it('reads the file in the folder, not the one with the same name at the top', async () => {
+    const { run, write, commit, project } = nestedProject();
+    write('pkg/a.ts', 'two\n');
+    const seen = await project.compare('HEAD', WORKTREE);
+    expect(seen.files).toEqual([change('a.ts', 'modified', 1, 1)]);
+    write('pkg/a.ts', 'three\n');
+    const later = await project.compare('HEAD', WORKTREE);
+    expect(later.after['a.ts']).not.toBe(seen.after['a.ts']);
+    commit();
+    expect(later.after['a.ts']).toBe(`${run('rev-parse', 'HEAD:pkg/a.ts')}:100644`);
+  });
+
+  it('gives dirty paths and disk files from the folder', async () => {
+    const { write, project } = nestedProject();
+    write('a.ts', 'top changed\n');
+    write('pkg/a.ts', 'two\n');
+    write('pkg/new.ts', 'x\n');
+    expect(await dirty(project)).toEqual(['a.ts', 'new.ts']);
+    expect(await project.diskFiles()).toEqual(['a.ts', 'new.ts']);
+  });
+});
+
+describe('isRepo', () => {
+  it('is false for a folder a bigger repo ignores, unless files in it are tracked', async () => {
+    const { root, run, write, commit } = makeRepo();
+    write('.gitignore', 'work/\n');
+    write('work/a.ts', 'a\n');
+    write('src/b.ts', 'b\n');
+    commit();
+    expect(await createGit(join(root, 'work')).isRepo()).toBe(false);
+    expect(await createGit(join(root, 'src')).isRepo()).toBe(true);
+    run('add', '-f', 'work/a.ts');
+    expect(await createGit(join(root, 'work')).isRepo()).toBe(true);
+  });
+
+  it('shows a git problem instead of calling the folder plain', async () => {
+    const { git } = makeRepo();
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+    try {
+      await expect(git.isRepo()).rejects.toThrow('dubious ownership');
+    } finally {
+      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    }
+  });
+});
+
+describe('patch of many files', () => {
+  it('has every file, moves in one piece, and new files on disk', async () => {
+    const repo = makeRepo();
+    repo.write('old.txt', lines('moved'));
+    repo.write('lib/a.ts', 'one\n');
+    const base = repo.commit();
+    renameSync(join(repo.root, 'old.txt'), join(repo.root, 'zz.txt'));
+    repo.write('lib/a.ts', 'two\n');
+    // The end of its path is the same as that of lib/a.ts.
+    repo.write('a.ts', 'brand new\n');
+    for (let i = 0; i < 700; i += 1) repo.write(`${'long-name-'.repeat(8)}/${i}.ts`, `f${i}\n`);
+    const files = await changes(repo.git, base, WORKTREE);
+    const text = await repo.git.patch(base, WORKTREE, files);
+    expect(text.match(/^diff --git /gm)).toHaveLength(files.length);
+    expect(text).toContain('+brand new');
+    expect(text).toContain('rename from old.txt');
+  });
+});
+
+describe('paths that lead out', () => {
+  const windows = process.platform === 'win32';
+
+  it('never reads outside the project, in .git or in the snapshots', async () => {
+    const outside = tempDir();
+    writeFileSync(join(outside, 'secret.txt'), 'SECRET');
+    const { root, git, write, commit } = makeRepo();
+    write('src/a.ts', 'fine\n');
+    write('.p32/history/config', 'SECRET');
+    commit();
+    symlinkSync(outside, join(root, 'link'), 'junction');
+    symlinkSync(join(root, '.git'), join(root, 'dotgit'), 'junction');
+    symlinkSync(join(root, '.p32'), join(root, 'own'), 'junction');
+    const paths = [
+      '',
+      '.',
+      '..',
+      '../secret.txt',
+      'src/../../x',
+      join(outside, 'secret.txt'),
+      '/etc/passwd',
+      '.git',
+      '.git/config',
+      '.GIT/config',
+      'src/../.git/config',
+      'dotgit/config',
+      'link/secret.txt',
+      '.p32/history/config',
+      '.P32/History/config',
+      'own/history/config',
+      'a\0b',
+      ...(windows
+        ? [
+            'GIT~1/config',
+            'git~1/config',
+            'P32~1/history/config',
+            '.git./config',
+            '.git /config',
+            '.git::$INDEX_ALLOCATION/config',
+            '.git\\config',
+            'src\\..\\.git\\config',
+            'src/a.ts:stream',
+            'src/a.ts::$DATA',
+            'C:secret.txt',
+            '\\\\?\\C:\\Windows\\win.ini',
+            '//localhost/C$/Windows/win.ini',
+          ]
+        : []),
+    ];
+    for (const path of paths) {
+      expect(await git.fileAt(WORKTREE, path), path).toBeNull();
+      expect(await git.fileAt('HEAD', path), path).toBeNull();
+      expect(await insidePath(root, path), path).toBeNull();
+    }
+    expect(await git.fileAt(WORKTREE, 'src/a.ts')).toBe('fine\n');
+    expect(await insidePath(root, 'new/folder/file.md')).not.toBeNull();
+    // Files behind a folder link are not the project's own files.
+    expect((await git.diskFiles()).filter((path) => path.startsWith('link'))).toEqual([]);
+    expect((await changes(git, 'HEAD', WORKTREE)).map((c) => c.path)).not.toContain(
+      'link/secret.txt',
+    );
+  });
+});
+
+describe('snapshots', () => {
+  async function plain() {
+    const root = tempDir();
+    const write = (path: string, content: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    };
+    write('a.ts', 'one\n');
+    const dir = join(root, '.p32', 'history');
+    return { root, write, dir, git: await createFolderHistory(root, dir) };
+  }
+
+  it('includes the files of a repo inside the folder', async () => {
+    const { root, write, git } = await plain();
+    write('.gitignore', '*.tmp\n');
+    write('lib/b.ts', 'one\n');
+    write('lib/x.tmp', 'x\n');
+    write('lib/skip.log', 'x\n');
+    write('lib/.gitignore', '*.log\n');
+    makeRepo(join(root, 'lib')).write('deep/c.ts', 'one\n');
+    makeRepo(join(root, 'lib', 'deep'));
+    const all = ['.gitignore', 'a.ts', 'lib/.gitignore', 'lib/b.ts', 'lib/deep/c.ts'];
+    expect((await changes(git, EMPTY, WORKTREE)).map((c) => c.path)).toEqual(all);
+    expect(await git.diskFiles()).toEqual(all);
+    expect(await dirty(git)).toEqual(all);
+    const sha = await git.snapshot('', 'Tester');
+    expect(await git.source(sha).list()).toEqual(all);
+    write('lib/b.ts', 'two\n');
+    write('lib/new.ts', 'new\n');
+    expect((await changes(git, sha, WORKTREE)).map((c) => c.path)).toEqual([
+      'lib/b.ts',
+      'lib/new.ts',
+    ]);
+  });
+
+  it('saves nothing when the check refuses', async () => {
+    const { git } = await plain();
+    const before = await git.resolve('HEAD');
+    const refuse = async (sha: string) => {
+      expect(await git.fileAt(sha, 'a.ts')).toBe('one\n');
+      throw new Error('no');
+    };
+    await expect(git.snapshot('', 'T', refuse)).rejects.toThrow('no');
+    expect(await git.resolve('HEAD')).toBe(before);
+    expect((await changes(git, 'HEAD', WORKTREE)).map((c) => c.path)).toEqual(['a.ts']);
+  });
+
+  it('works for a folder with no files, and after a crash left locks behind', async () => {
+    const { root, dir, git } = await plain();
+    unlinkSync(join(root, 'a.ts'));
+    await git.snapshot('empty', 'T');
+    for (const name of ['index.lock', 'HEAD.lock', 'refs/heads/snapshots.lock'])
+      writeFileSync(join(dir, name), '');
+    mkdirSync(join(dir, 'stage-old'));
+    const again = await createFolderHistory(root, dir);
+    await again.snapshot('works', 'T');
+    expect((await again.refs()).commits[0]?.subject).toBe('works');
+    expect(existsSync(join(dir, 'stage-old'))).toBe(false);
+  });
+
+  it("ignores the person's own git settings: hooks, ignore lists, line endings", async () => {
+    const config = tempDir();
+    mkdirSync(join(config, 'hooks'));
+    const hook = '#!/bin/sh\necho ran >> "$(dirname "$0")/ran.txt"\n';
+    for (const name of ['post-commit', 'reference-transaction', 'pre-commit'])
+      writeFileSync(join(config, 'hooks', name), hook, { mode: 0o755 });
+    writeFileSync(join(config, 'ignore'), '*.ts\n');
+    const slashes = config.replaceAll('\\', '/');
+    writeFileSync(
+      join(config, 'config'),
+      `[core]\nhooksPath = "${slashes}/hooks"\nexcludesFile = "${slashes}/ignore"\nautocrlf = true\nsafecrlf = true\n`,
+    );
+    process.env.GIT_CONFIG_GLOBAL = join(config, 'config');
+    try {
+      const { write, git } = await plain();
+      write('b.ts', 'crlf\r\nmixed\n');
+      const sha = await git.snapshot('', 'T');
+      expect(await git.source(sha).list()).toEqual(['a.ts', 'b.ts']);
+      expect(await git.fileAt(sha, 'b.ts')).toBe('crlf\r\nmixed\n');
+      expect(existsSync(join(config, 'hooks', 'ran.txt'))).toBe(false);
+    } finally {
+      delete process.env.GIT_CONFIG_GLOBAL;
+    }
+  });
+
+  it('hold the exact bytes, whatever .gitattributes in the folder says', async () => {
+    const { write, git } = await plain();
+    write('.gitattributes', '* text=auto ident\n');
+    write('b.ts', 'one $Id$\r\ntwo\r\n');
+    const sha = await git.snapshot('', 'T');
+    expect(await git.fileAt(sha, 'b.ts')).toBe('one $Id$\r\ntwo\r\n');
+  });
+
+  it('stay readable after the folder becomes a repo', async () => {
+    const { root, write, dir, git } = await plain();
+    const old = await git.snapshot('', 'T');
+    // Another path to the same folder, because this process still ties the first one to its history.
+    const same = join(tempDir(), 'same');
+    symlinkSync(root, same, 'junction');
+    makeRepo(same);
+    write('a.ts', 'two\n');
+    const repo = createGit(same);
+    await expect(repo.resolve(old)).rejects.toThrow('Unknown ref');
+    readOldHistory(same, dir);
+    expect(await changes(repo, old, WORKTREE)).toContainEqual(change('a.ts', 'modified', 1, 1));
+  });
+});
+
+describe.runIf(process.platform === 'win32')('a file another program keeps locked', () => {
+  /** Opens a file so that nobody else can read it, until the returned function is called. */
+  async function lockFile(path: string): Promise<() => Promise<void>> {
+    const script = `$f=[IO.File]::Open('${path}','Open','ReadWrite','None'); 'ready'; [Console]::In.ReadLine()`;
+    const child = spawn('powershell', ['-NoProfile', '-Command', script]);
+    await once(child.stdout, 'data');
+    return async () => {
+      child.stdin.end('\n');
+      await once(child, 'close');
+    };
+  }
+
+  it('is listed as unreadable and does not block the rest', async () => {
+    const { root, git, write, commit } = makeRepo();
+    write('a.txt', 'one\n');
+    write('tracked.db', 'one\n');
+    commit();
+    write('a.txt', 'two\n');
+    write('tracked.db', 'two, longer\n');
+    write('new.db', 'x\n');
+    write('new.txt', 'x\n');
+    const free = [await lockFile(join(root, 'tracked.db')), await lockFile(join(root, 'new.db'))];
+    try {
+      const found = await git.compare('HEAD', WORKTREE);
+      expect(found.files).toEqual([
+        change('a.txt', 'modified', 1, 1),
+        change('new.db', 'added'),
+        change('new.txt', 'added', 1),
+        change('tracked.db', 'modified'),
+      ]);
+      expect(Object.keys(found.blocked).sort()).toEqual(['new.db', 'tracked.db']);
+    } finally {
+      for (const done of free) await done();
+    }
+    expect((await git.compare('HEAD', WORKTREE)).blocked).toEqual({});
   });
 });

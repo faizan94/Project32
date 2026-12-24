@@ -2,9 +2,10 @@ import type {
   ApiError,
   ApprovalRequest,
   BriefRequest,
-  CallReply,
   CallRequest,
   ChatRequest,
+  DescribeRequest,
+  DescribeResult,
   DriftRequest,
   DriftResult,
   ExplainRequest,
@@ -30,6 +31,15 @@ import type {
 } from '@p32/core';
 import { readEvents } from './sse.ts';
 
+/** An answer of the server that says no. The status tells what kind of no. */
+export class ServerError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 type Params = Record<string, string | undefined>;
 
 function url(path: string, params: Params = {}): string {
@@ -53,8 +63,9 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
   if (response.ok) return response;
   const body: unknown = await response.json().catch(() => null);
-  throw new Error(
+  throw new ServerError(
     isApiError(body) ? body.error : `The server answered with status ${response.status}.`,
+    response.status,
   );
 }
 
@@ -82,6 +93,19 @@ async function remove<T>(path: string): Promise<T> {
   return (await (await send(url(path), { method: 'DELETE' })).json()) as T;
 }
 
+/** Sends a question and gives the answer in pieces. Throws when it stops before it is done. */
+async function* ask(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+  const response = await send(url(path), withBody('POST', body, signal));
+  let isWhole = false;
+  if (response.body) {
+    for await (const event of readEvents(response.body)) {
+      if (event.type === 'done' || event.type === 'error') isWhole = true;
+      yield event;
+    }
+  }
+  if (!isWhole) throw new Error('The answer was cut off. Ask again.');
+}
+
 const review = (id: string): string => `/reviews/${encodeURIComponent(id)}`;
 
 /** One function for every route in core/api.ts. */
@@ -91,9 +115,6 @@ export const api = {
   saveSnapshot: (note: string) => write<RefList>('POST', '/snapshots', { note }),
   map: (ref?: string) => get<MapDoc>('/map', { ref }),
   file: (path: string, ref?: string) => get<FileContent>('/file', { path, ref }),
-  diff: (base: string, head: string) => get<MapDiff>('/diff', { base, head }),
-  patch: (base: string, head: string, path: string) =>
-    get<FilePatch>('/patch', { base, head, path }),
 
   overlay: () => get<Overlay>('/overlay'),
   saveOverlay: (overlay: Overlay) => write<Overlay>('PUT', '/overlay', overlay),
@@ -124,12 +145,13 @@ export const api = {
     write<MakeResult>('POST', '/ai/make', body, signal),
   brief: (body: BriefRequest, signal: AbortSignal) =>
     write<ExplainResult>('POST', '/ai/brief', body, signal),
-  call: (body: CallRequest, signal: AbortSignal) =>
-    write<CallReply>('POST', '/ai/call', body, signal),
-  async *chat(body: ChatRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
-    const response = await send(url('/ai/chat'), withBody('POST', body, signal));
-    if (response.body) yield* readEvents(response.body);
-  },
+  /** The guide made before for this exact change, or null. Never asks the AI. */
+  savedBrief: (reviewId: string, signal: AbortSignal) =>
+    write<ExplainResult | null>('POST', '/ai/brief', { reviewId, saved: true }, signal),
+  describe: (body: DescribeRequest, signal: AbortSignal) =>
+    write<DescribeResult>('POST', '/ai/describe', body, signal),
+  call: (body: CallRequest, signal: AbortSignal) => ask('/ai/call', body, signal),
+  chat: (body: ChatRequest, signal: AbortSignal) => ask('/ai/chat', body, signal),
 };
 
 export const errorText = (error: unknown): string =>

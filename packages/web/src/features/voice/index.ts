@@ -1,4 +1,5 @@
-import { Mic, MicOff, Phone, PhoneOff } from 'lucide-react';
+import { Mic, Phone, PhoneOff } from 'lucide-react';
+import { useSettings } from '../../state/settings.ts';
 import type { Action, Feature } from '../../plugins/types.ts';
 import './call.css';
 import { MapCallBar } from './CallBar.tsx';
@@ -6,13 +7,13 @@ import { CallButton } from './CallButton.tsx';
 import { CallSession } from './CallSession.tsx';
 import { MicButton } from './MicButton.tsx';
 import { canDictate } from './recognition.ts';
-import { hangUp, startCall, useCall } from './store.ts';
+import { hangUp, setOpenMic, startCall, useCall } from './store.ts';
 
 const group = 'App';
 
 function useCallActions(): Action[] {
   const on = useCall((store) => store.on);
-  const muted = useCall((store) => store.state.muted);
+  const openMic = useSettings((settings) => settings.openMic);
   if (!on) {
     const keywords = 'voice talk speak ai';
     return [{ id: 'call', title: 'Start a call', group, keywords, icon: Phone, run: startCall }];
@@ -29,12 +30,13 @@ function useCallActions(): Action[] {
   ];
   if (canDictate)
     actions.push({
-      id: 'mute',
-      title: muted ? 'Unmute' : 'Mute',
+      id: 'open-mic',
+      title: openMic ? 'Hold to talk' : 'Keep the microphone open',
       group,
-      keywords: 'microphone',
-      icon: muted ? Mic : MicOff,
-      run: () => useCall.getState().call?.toggleMute(),
+      keywords: 'microphone mute push to talk',
+      icon: Mic,
+      phrases: openMic ? ['mute', 'close the microphone'] : ['unmute', 'open the microphone'],
+      run: () => setOpenMic(!openMic),
     });
   return actions;
 }

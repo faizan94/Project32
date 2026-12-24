@@ -17,11 +17,20 @@ interface Pending extends Question {
   resolve: (answer: string | null) => void;
 }
 
-const useAsk = create<{ pending: Pending | null }>(() => ({ pending: null }));
+const useAsk = create<{ pending: Pending | null; quiet: boolean }>(() => ({
+  pending: null,
+  quiet: false,
+}));
 
-/** Asks the person to confirm. Gives null on cancel, or the typed text ('' without an input). */
+/** quiet: no button of a question gets the focus, so an Enter meant for something else is safe. */
+export const setQuietFocus = (quiet: boolean): void => useAsk.setState({ quiet });
+
+/**
+ * Asks the person to confirm. Gives null on cancel, or the typed text ('' without an input).
+ * A question that is already open stays, with what was typed. The new one then gives null.
+ */
 export function ask(question: Question): Promise<string | null> {
-  useAsk.getState().pending?.resolve(null);
+  if (openQuestion()) return Promise.resolve(null);
   return new Promise((resolve) =>
     useAsk.setState({
       pending: { ...question, text: question.input?.initial ?? '', resolve },
@@ -59,6 +68,8 @@ export function AskHost() {
 
 function AskDialog({ question }: { question: Pending }) {
   const { title, body, confirm, danger, input, text } = question;
+  const quiet = useAsk((state) => state.quiet);
+  const first = input ? 'text' : quiet ? 'none' : danger ? 'cancel' : 'confirm';
   return (
     <Dialog title={title} onClose={cancelAnswer}>
       <form
@@ -81,14 +92,19 @@ function AskDialog({ question }: { question: Pending }) {
           </Field>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={cancelAnswer}>
+          <Button
+            variant="ghost"
+            onClick={cancelAnswer}
+            // Enter must not delete something by accident.
+            data-autofocus={first === 'cancel' || undefined}
+          >
             Cancel
           </Button>
           <Button
             type="submit"
             variant={danger ? 'danger' : 'primary'}
             disabled={!isReady(question)}
-            data-autofocus={input ? undefined : true}
+            data-autofocus={first === 'confirm' || undefined}
           >
             {confirm}
           </Button>

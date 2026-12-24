@@ -1,19 +1,28 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../api/client.ts';
-import { ask, cancelAnswer, confirmAnswer, openQuestion, typeAnswer } from '../../design/ask.tsx';
+import {
+  ask,
+  cancelAnswer,
+  confirmAnswer,
+  openQuestion,
+  setQuietFocus,
+  typeAnswer,
+} from '../../design/ask.tsx';
 import { useTopDialog } from '../../design/Dialog.tsx';
 import { onToast } from '../../design/toast.tsx';
 import { useAllActions } from '../../plugins/registry.tsx';
+import { useSettings } from '../../state/settings.ts';
 import { usePlace } from '../../state/place.ts';
-import { createCall, type Questions } from './call.ts';
+import { type CallDeps, createCall, type Questions } from './call.ts';
 import { CallBar } from './CallBar.tsx';
 import { browserEars } from './recognition.ts';
+import { createRenderWaiter } from './renders.ts';
+import { holdWithSpace } from './space.ts';
 import { browserVoice } from './speech.ts';
 import { useCall } from './store.ts';
-
-/** Long enough for the page to draw a new selection. */
-const DRAW_MS = 60;
+import { watchTyping } from './typing.ts';
+import { watchTalk } from './talk.ts';
 
 const questions: Questions = {
   open: () => {
@@ -21,8 +30,7 @@ const questions: Questions = {
     if (!question) return null;
     const { title, input, text } = question;
     const needsText = input?.required === true && text.trim() === '';
-    const wants = !input ? 'nothing' : input.required ? 'an answer' : 'a note';
-    return { title, wants, needsText };
+    return { title, needsText, text };
   },
   type: typeAnswer,
   confirm: confirmAnswer,
@@ -46,14 +54,17 @@ export function CallSession() {
 function Session() {
   const actions = useAllActions();
   const latest = useRef(actions);
+  const [renders] = useState(createRenderWaiter);
   useEffect(() => {
     latest.current = actions;
+    renders.drawn();
   });
   useEffect(() => {
-    const call = createCall({
+    const deps: CallDeps = {
       ears: browserEars,
       // Who types gets text back.
       voice: browserEars && browserVoice,
+      watchTalk,
       questions,
       actions: () => latest.current,
       about: () => {
@@ -64,20 +75,26 @@ function Session() {
         };
       },
       ask: api.call,
-      settled: () => new Promise((resolve) => setTimeout(resolve, DRAW_MS)),
+      settled: renders.next,
       onChange: (state) => useCall.setState({ state }),
-    });
+    };
+    const call = createCall(deps, useSettings.getState().openMic);
     useCall.setState({ call });
     const stopToasts = onToast(({ text, tone }) => {
       if (tone === 'removed') call.announce(text);
     });
-    window.addEventListener('keydown', call.interrupt);
+    // Enter in the call must never press a button of a question.
+    setQuietFocus(true);
+    const stopTyping = watchTyping((typing) => useCall.setState({ typing }));
+    const stopSpace = browserEars && holdWithSpace(call);
     return () => {
-      window.removeEventListener('keydown', call.interrupt);
+      stopSpace?.();
+      stopTyping();
+      setQuietFocus(false);
       stopToasts();
       call.end();
       useCall.setState({ call: null });
     };
-  }, []);
+  }, [renders]);
   return null;
 }

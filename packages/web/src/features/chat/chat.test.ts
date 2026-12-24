@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { applyEvent, emptyThread, finish, type Thread } from './chat.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyEvent, emptyThread, finish, sendMessage, type Thread, useThreads } from './chat.ts';
 
 const asked: Thread = { messages: [{ role: 'user', text: 'why?' }], answer: '', error: '' };
 
@@ -21,5 +21,24 @@ describe('chat thread', () => {
   it('adds no empty answer', () => {
     expect(finish(asked).messages).toHaveLength(1);
     expect(finish(emptyThread)).toEqual(emptyThread);
+  });
+});
+
+describe('sendMessage', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  const answerWith = (body: string) =>
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(body)));
+
+  it('says so when the answer was cut off', async () => {
+    answerWith('data: {"type":"text","text":"It is safe unless"}\n\n');
+    await sendMessage('cut', 'safe?', { boxId: 'b' });
+    const thread = useThreads.getState()['cut'];
+    expect(thread?.error).toContain('cut off');
+    expect(thread?.messages.at(-1)?.text).toBe('It is safe unless');
+  });
+  it('has no error when the answer is whole', async () => {
+    answerWith('data: {"type":"text","text":"Yes."}\n\ndata: {"type":"done"}\n\n');
+    await sendMessage('whole', 'safe?', { boxId: 'b' });
+    expect(useThreads.getState()['whole']?.error).toBe('');
   });
 });

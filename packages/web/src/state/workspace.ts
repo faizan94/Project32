@@ -1,7 +1,6 @@
 import {
   applyOverlay,
   type Box,
-  changedFilesUnder,
   type FileChange,
   indexMap,
   type MapDiff,
@@ -11,8 +10,9 @@ import {
   type ReviewState,
 } from '@p32/core';
 import { createContext, useContext, useMemo } from 'react';
-import { errorText } from '../api/client.ts';
+import { errorText, ServerError } from '../api/client.ts';
 import { refreshAll, useMapDoc, useOverlay, useReview, useReviewDiff } from '../api/queries.ts';
+import { filesByBox, inReadingOrder } from './changes.ts';
 import { parseLineId } from './lines.ts';
 import { type Selection, usePlace } from './place.ts';
 
@@ -22,13 +22,40 @@ export interface Workspace {
   map: MapDoc;
   index: MapIndex;
   overlay: Overlay;
-  review?: { state: ReviewState; diff: MapDiff };
+  review?: CurrentReview;
 }
+
+export interface CurrentReview {
+  state: ReviewState;
+  diff: MapDiff;
+  /** Changed files by box id. */
+  changed: Map<string, FileChange[]>;
+  /** Differs when the code or the intent is different. An AI answer belongs to one version. */
+  version: string;
+}
+
+export const versionOf = ({ fingerprints, review }: ReviewState): string =>
+  JSON.stringify([fingerprints, review.intent]);
 
 export type WorkspaceState =
   | { status: 'loading' }
   | { status: 'error'; error: string; retry: () => void }
-  | { status: 'ready'; workspace: Workspace };
+  /** problem: the last try to read it again failed, so what is on screen may be old. */
+  | { status: 'ready'; workspace: Workspace; problem?: { error: string; retry: () => void } };
+
+/** Old data stays usable when a refresh fails, except when the review itself is gone. */
+export function toState(
+  workspace: Workspace | undefined,
+  error: Error | null,
+  retry: () => void,
+): WorkspaceState {
+  const isGone = error instanceof ServerError && error.status === 404;
+  if (workspace && !isGone) {
+    if (!error) return { status: 'ready', workspace };
+    return { status: 'ready', workspace, problem: { error: errorText(error), retry } };
+  }
+  return error ? { status: 'error', error: errorText(error), retry } : { status: 'loading' };
+}
 
 export function useLoadWorkspace(): WorkspaceState {
   const reviewId = usePlace((place) => place.reviewId);
@@ -37,32 +64,33 @@ export function useLoadWorkspace(): WorkspaceState {
     () => state && JSON.stringify([state.fingerprints, state.review.approval?.headSha]),
     [state],
   );
-  const { data: diff, error: diffError } = useReviewDiff(reviewId, stamp);
+  const { data: readDiff, error: diffError } = useReviewDiff(reviewId, stamp);
+  const diff = useMemo(() => readDiff && inReadingOrder(readDiff), [readDiff]);
   const { data: plain, error: plainError } = useMapDoc(reviewId === null);
   const { data: overlay, error: overlayError, refetch } = useOverlay();
 
   const read = reviewId ? diff?.map : plain;
   const map = useMemo(() => read && overlay && applyOverlay(read, overlay), [read, overlay]);
   const index = useMemo(() => map && indexMap(map), [map]);
+  const changed = useMemo(() => diff && index && filesByBox(diff.files, index), [diff, index]);
+  const version = useMemo(() => state && versionOf(state), [state]);
   const error = overlayError ?? (reviewId ? (reviewError ?? diffError) : plainError);
 
-  return useMemo((): WorkspaceState => {
-    if (map && index && overlay) {
-      if (!reviewId) return { status: 'ready', workspace: { map, index, overlay } };
-      if (state && diff) {
-        return {
-          status: 'ready',
-          workspace: { map, index, overlay, review: { state, diff } },
-        };
-      }
-    }
-    if (!error) return { status: 'loading' };
+  const workspace = useMemo((): Workspace | undefined => {
+    if (!map || !index || !overlay) return undefined;
+    if (!reviewId) return { map, index, overlay };
+    if (!state || !diff || !changed || version === undefined) return undefined;
+    return { map, index, overlay, review: { state, diff, changed, version } };
+  }, [map, index, overlay, reviewId, state, diff, changed, version]);
+
+  return useMemo(() => {
     const retry = () => {
-      void refetch();
+      // An overlay that is there may hold edits that are not saved yet.
+      if (!overlay) void refetch();
       refreshAll();
     };
-    return { status: 'error', error: errorText(error), retry };
-  }, [map, index, overlay, reviewId, state, diff, error, refetch]);
+    return toState(workspace, error, retry);
+  }, [workspace, error, overlay, refetch]);
 }
 
 export const WorkspaceContext = createContext<WorkspaceState>({ status: 'loading' });
@@ -96,9 +124,7 @@ export function findTarget(workspace: Workspace, selection: Selection | null): T
   const box = workspace.index.byId.get(selection.id);
   if (!box) return null;
   const { path } = selection;
-  const under = workspace.review
-    ? changedFilesUnder(workspace.review.diff, workspace.index, box.id)
-    : [];
+  const under = workspace.review?.changed.get(box.id) ?? [];
   if (!path) return { kind: 'box', box, changed: under };
   return { kind: 'box', box, path, changed: under.filter((file) => file.path === path) };
 }

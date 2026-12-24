@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +22,7 @@ import {
 import { createApp } from './app.ts';
 import { createProject, withoutOwnFiles } from './project.ts';
 import { batches, findBox } from './routes/ai.ts';
+import { whyNot } from './routes/reviews.ts';
 
 let root = '';
 let app: ReturnType<typeof createApp>;
@@ -79,8 +88,81 @@ describe('safety', () => {
       (await call('GET', '/project', undefined, { origin: 'https://evil.example' })).status,
     ).toBe(403);
     expect((await call('GET', '/project', undefined, { host: 'evil.example' })).status).toBe(403);
+    // Another page on this machine is another site too.
+    for (const [site, status] of [
+      ['same-site', 403],
+      ['cross-site', 403],
+      ['same-origin', 200],
+      ['none', 200],
+    ] as const) {
+      const answer = await call('GET', '/project', undefined, { 'sec-fetch-site': site });
+      expect(answer.status, site).toBe(status);
+    }
     expect((await call('GET', '/file?path=../secret')).status).toBe(400);
     expect((await call('GET', '/file?path=C:/secret')).status).toBe(400);
+  });
+});
+
+describe('dirty', () => {
+  it('is about the code, not about what this tool saves', async () => {
+    write('.p32/reviews/x.json', '{}');
+    await settle();
+    expect((await call<{ dirty: boolean }>('GET', '/project')).data.dirty).toBe(false);
+    write('src/new.ts', 'x\n');
+    await settle();
+    expect((await call<{ dirty: boolean }>('GET', '/project')).data.dirty).toBe(true);
+    rmSync(join(root, 'src/new.ts'));
+    rmSync(join(root, '.p32'), { recursive: true });
+    await settle();
+  });
+});
+
+describe('/file', () => {
+  it('gives nothing from .git, from the snapshots or from outside the project', async () => {
+    write('.p32/history/config', 'SECRET');
+    symlinkSync(tmpdir(), join(root, 'link'), 'junction');
+    const outside = join(tmpdir(), 'p32-secret.txt');
+    writeFileSync(outside, 'SECRET');
+    const tricks = [
+      '.git/config',
+      '.GIT/config',
+      'GIT~1/config',
+      '.git./config',
+      '.git::$INDEX_ALLOCATION/config',
+      '.p32/history/config',
+      '.P32/HISTORY/config',
+      'link/p32-secret.txt',
+      '../p32-secret.txt',
+      '..\\p32-secret.txt',
+      outside,
+      '//localhost/C$/Windows/win.ini',
+    ];
+    for (const path of tricks) {
+      const { status, data } = await call<{ text?: string }>(
+        'GET',
+        `/file?path=${encodeURIComponent(path)}`,
+      );
+      expect(status, path).toBeLessThan(500);
+      expect(data.text ?? '', path).toBe('');
+    }
+    rmSync(outside);
+    unlinkSync(join(root, 'link'));
+    rmSync(join(root, '.p32'), { recursive: true });
+  });
+
+  it('writes nothing through a .p32 that is a link to somewhere else', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'p32 outside-'));
+    symlinkSync(outside, join(root, '.p32'), 'junction');
+    const { status } = await call('POST', '/reviews', {
+      title: 'x',
+      intent: '',
+      base: 'main',
+      head: 'feature',
+    });
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(readdirSync(outside)).toEqual([]);
+    unlinkSync(join(root, '.p32'));
+    rmSync(outside, { recursive: true });
   });
 });
 
@@ -286,14 +368,18 @@ describe('withoutOwnFiles', () => {
     });
     const out = withoutOwnFiles([
       change('.p32/overlay.json', 'modified'),
-      change('.p32/b.ts', 'renamed', 'src/b.ts'),
-      change('src/c.ts', 'renamed', '.p32/c.ts'),
+      change('.p32/reviews/b.md', 'renamed', 'src/b.md'),
+      change('src/c.md', 'renamed', '.p32/artifacts/c.md'),
+      change('.p32/evil.ts', 'modified'),
+      change('.p32/reviews/evil.ts', 'modified'),
       change('src/a.ts', 'modified'),
     ]);
     expect(out.map((f) => `${f.status} ${f.path}`)).toEqual([
+      'modified .p32/evil.ts',
+      'modified .p32/reviews/evil.ts',
       'modified src/a.ts',
-      'removed src/b.ts',
-      'added src/c.ts',
+      'removed src/b.md',
+      'added src/c.md',
     ]);
   });
 });
@@ -322,5 +408,24 @@ describe('findBox', () => {
     expect(findBox(map, 'db/query.ts')).toBe(id);
     expect(findBox(map, 'billing')).toBe('');
     expect(findBox(map, undefined)).toBe('');
+  });
+});
+
+describe('whyNot', () => {
+  const base = { total: 3, ok: 0, concern: 0, stale: [], open: [], canApprove: false };
+  it('names the files that stand in the way', () => {
+    const text = whyNot({
+      progress: { ...base, ok: 1, concern: 1, stale: ['a.ts'], open: ['a.ts', 'b.ts'] },
+      blocked: {},
+    });
+    expect(text).toContain('The code changed after your verdict: a.ts.');
+    expect(text).toContain('Not looked at yet: b.ts.');
+    expect(text).toContain('1 file has a concern.');
+  });
+  it('keeps a long list short', () => {
+    const open = ['a', 'b', 'c', 'd', 'e'];
+    expect(whyNot({ progress: { ...base, total: 5, open }, blocked: {} })).toContain(
+      'a, b, c and 2 more',
+    );
   });
 });

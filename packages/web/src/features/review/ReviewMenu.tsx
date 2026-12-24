@@ -1,16 +1,15 @@
 import type { ReviewSummary } from '@p32/core';
 import { ChevronDown, GitPullRequestArrow, Plus, Trash2, X } from 'lucide-react';
-import { api, errorText } from '../../api/client.ts';
-import { keys, queryClient, useReviews } from '../../api/queries.ts';
-import { ask } from '../../design/ask.tsx';
+import { errorText } from '../../api/client.ts';
+import { useReviews } from '../../api/queries.ts';
 import { Badge } from '../../design/Badge.tsx';
 import { Button, IconButton } from '../../design/Button.tsx';
 import { dateTime } from '../../design/format.ts';
 import { Popover } from '../../design/Popover.tsx';
 import { Failed, Loading } from '../../design/States.tsx';
-import { toast } from '../../design/toast.tsx';
 import type { Tone } from '../../design/tone.ts';
 import { openReview, usePlace } from '../../state/place.ts';
+import { askDelete } from './questions.ts';
 import { reviewScope } from './review.ts';
 import { openDialog } from './ui.ts';
 import { useRefContext } from './useRefContext.ts';
@@ -95,21 +94,4 @@ function ReviewList({ onStart, onOpen }: { onStart: () => void; onOpen: (id: str
       ))}
     </div>
   );
-}
-
-async function askDelete(review: ReviewSummary): Promise<void> {
-  const yes = await ask({
-    title: `Delete "${review.title}"?`,
-    body: 'Its verdicts, its log and its approval record are lost. This cannot be undone.',
-    confirm: 'Delete review',
-    danger: true,
-  });
-  if (yes === null) return;
-  try {
-    await api.deleteReview(review.id);
-    if (usePlace.getState().reviewId === review.id) openReview(null);
-    void queryClient.invalidateQueries({ queryKey: keys.reviews });
-  } catch (error) {
-    toast(errorText(error), 'removed');
-  }
 }

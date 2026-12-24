@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldRows, lineDiff } from './lineDiff.ts';
+import { foldRows, lineDiff, toSections } from './lineDiff.ts';
 
 describe('lineDiff', () => {
   it('numbers lines on both sides', () => {
@@ -31,4 +31,23 @@ describe('foldRows', () => {
     ]);
     expect(blocks.flatMap((block) => block.rows)).toEqual(rows);
   });
+});
+
+it('cuts long changes into numbered parts and loses no line', () => {
+  const rows = lineDiff('', Array.from({ length: 30 }, (_, i) => `new ${i}`).join('\n'));
+  const sections = toSections(foldRows(rows));
+  expect(sections.map((section) => section.rows.length)).toEqual([12, 12, 6]);
+  expect(sections.flatMap((section) => ('part' in section ? [section.part] : []))).toEqual([
+    0, 1, 2,
+  ]);
+  expect(sections.flatMap((section) => section.rows)).toEqual(rows);
+});
+
+it('numbers changes on both sides of a fold', () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `line ${i}`);
+  const after = lines.with(5, 'A').with(30, 'B');
+  const sections = toSections(foldRows(lineDiff(lines.join('\n'), after.join('\n'))));
+  expect(sections.map((section) => section.kind).join(' ')).toBe(
+    'hidden same changed same hidden same changed same hidden',
+  );
 });

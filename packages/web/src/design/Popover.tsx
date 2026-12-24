@@ -20,6 +20,9 @@ export function Popover({ trigger, children, align = 'left' }: PopoverProps) {
       if (event.key !== 'Escape') return;
       // This Escape is used up. It must not also clear the selection on the map.
       event.stopPropagation();
+      // The focused part goes away, so the focus goes back to the button that opened it.
+      if (ref.current?.contains(document.activeElement))
+        ref.current.querySelector('button')?.focus();
       setOpen(false);
     };
     document.addEventListener('pointerdown', onPointer);

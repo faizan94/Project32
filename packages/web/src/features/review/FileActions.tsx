@@ -12,6 +12,7 @@ export function FileActions({ path }: { path: string }) {
   const actions = useReviewActions(state);
   if (!state) return null;
   const { review, progress } = state;
+  const blocked = actions.blocked([path]);
   return (
     <div className="flex items-center gap-0.5">
       <SettleIcon state={settleState([path], review, progress)} />
@@ -19,13 +20,15 @@ export function FileActions({ path }: { path: string }) {
         <>
           <IconButton
             icon={Check}
-            label={`OK for ${path}`}
+            label={blocked || `OK for ${path}`}
+            disabled={actions.busy || blocked !== ''}
             onClick={() => void giveOk(actions, review, [path])}
           />
           <IconButton
             icon={MessageSquareWarning}
-            label={`Concern about ${path}`}
-            onClick={() => void askConcern(actions, [path], review.files[path]?.comment)}
+            label={blocked || `Concern about ${path}`}
+            disabled={actions.busy || blocked !== ''}
+            onClick={() => void askConcern(actions, review, [path])}
           />
         </>
       )}

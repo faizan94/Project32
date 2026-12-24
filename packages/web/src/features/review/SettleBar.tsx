@@ -1,16 +1,19 @@
 import { type DriftFinding, settleState } from '@p32/core';
-import { Check, MessageSquareWarning, Undo2 } from 'lucide-react';
+import { ArrowDown, Check, MessageSquareWarning, Undo2 } from 'lucide-react';
 import { Button, IconButton } from '../../design/Button.tsx';
-import { fileName } from '../../design/format.ts';
+import { dateTime, fileName } from '../../design/format.ts';
 import { Notice } from '../../design/States.tsx';
 import { toneText } from '../../design/tone.ts';
 import type { ToolProps } from '../../plugins/types.ts';
+import { drawnKey, jumpToUnseen, useDrawn } from '../../state/drawn.ts';
+import { go } from '../../state/place.ts';
 import { useDrift } from './drift.ts';
 import { fitMarks } from './marks.ts';
-import { askConcern, giveOk } from './questions.ts';
+import { askClear, askConcern, giveOk } from './questions.ts';
 import { useRefused } from './refused.ts';
-import { findingsFor, settleLabel } from './review.ts';
+import { findingsFor, nextPath, settleLabel, withoutOk, withUnseenParts } from './review.ts';
 import { SettleIcon } from './SettleIcon.tsx';
+import { useOpenFile } from './useOpenFile.ts';
 import { useReviewActions } from './useReviewActions.ts';
 
 /** Settles everything that changed in the selected box. Stays in sight under every tab. */
@@ -18,11 +21,19 @@ export function SettleBar({ target, workspace }: ToolProps) {
   const state = workspace.review?.state;
   const actions = useReviewActions(state);
   const refused = useRefused((store) => store.refused);
-  const { data: drift } = useDrift(state?.review.id ?? '');
+  const drawn = useDrawn();
+  const openFile = useOpenFile();
+  const { data: drift } = useDrift(workspace.review);
   if (!state || target.kind !== 'box' || target.changed.length === 0) return null;
   const { review, progress } = state;
   const paths = target.changed.map((file) => file.path);
   const settled = settleState(paths, review, progress);
+  const left = withoutOk(paths, review, progress);
+  const blocked = actions.blocked(left);
+  const unseen = withUnseenParts(left, state, drawn);
+  const verdict = paths.length === 1 ? review.files[paths[0] ?? ''] : undefined;
+  const files = workspace.review?.diff.files.map((file) => file.path) ?? [];
+  const concernBlocked = actions.blocked(paths);
   const done = paths.filter((path) => !progress.open.includes(path)).length;
   const comments = [...new Set(paths.map((path) => review.files[path]?.comment).filter(Boolean))];
   const doubts = findingsFor(drift?.findings ?? [], paths).filter(
@@ -43,39 +54,67 @@ export function SettleBar({ target, workspace }: ToolProps) {
       {refused?.reviewId === review.id && refused.paths.some((path) => paths.includes(path)) && (
         <Notice tone="removed">Your verdict was not saved. {refused.text}</Notice>
       )}
-      <div className="flex items-center gap-2">
+      {settled === 'stale' && verdict && (
+        <p className="text-soft">
+          You marked this {verdict.verdict === 'ok' ? 'OK' : 'with a concern'} on{' '}
+          {dateTime(verdict.at)}. It changed since.
+        </p>
+      )}
+      {!review.approval && blocked && (
+        <div className="flex min-h-8 items-center gap-2 text-xs text-changed">
+          <p className="min-w-0 flex-1">{blocked}</p>
+          {unseen && (
+            <Button
+              onClick={() => {
+                go({ tool: 'changes' });
+                jumpToUnseen(drawnKey(review.id, unseen));
+              }}
+            >
+              Go to next unseen part
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <SettleIcon state={settled} />
-        <span className="min-w-0 flex-1 truncate text-soft">
+        <span className="min-w-24 flex-1 truncate text-soft">
           {settleLabel[settled]}
-          {paths.length > 1 && `, ${done} of ${paths.length} files settled`}
+          {paths.length > 1 && `, ${done} of ${paths.length} files looked at`}
         </span>
+        {!review.approval && done > 0 && (
+          <IconButton
+            icon={Undo2}
+            label="Clear verdict"
+            disabled={actions.busy}
+            onClick={() => void askClear(actions, review, paths)}
+          />
+        )}
         {!review.approval && (
           <>
-            {done > 0 && (
-              <IconButton
-                icon={Undo2}
-                label="Clear verdict"
-                disabled={actions.busy}
-                onClick={() => actions.settle({ paths, verdict: null })}
-              />
-            )}
             <Button
               icon={MessageSquareWarning}
-              disabled={actions.busy}
-              onClick={() => void askConcern(actions, paths, comments[0])}
+              disabled={actions.busy || concernBlocked !== ''}
+              title={concernBlocked || undefined}
+              onClick={() => void askConcern(actions, review, paths)}
             >
               Concern
             </Button>
             <Button
               icon={Check}
               variant={settled === 'ok' ? 'soft' : 'primary'}
-              disabled={actions.busy || settled === 'ok'}
-              onClick={() => void giveOk(actions, review, paths)}
+              disabled={actions.busy || settled === 'ok' || blocked !== ''}
+              onClick={() => void giveOk(actions, review, left)}
             >
-              {paths.length > 1 ? `OK all ${paths.length}` : 'OK'}
+              {left.length > 1 ? `OK all ${left.length}` : 'OK'}
             </Button>
           </>
         )}
+        <Button
+          icon={ArrowDown}
+          onClick={() => openFile(nextPath(files, paths.at(-1), progress.open))}
+        >
+          Next file
+        </Button>
       </div>
     </footer>
   );

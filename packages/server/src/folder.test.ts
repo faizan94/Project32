@@ -1,8 +1,6 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
 import {
   EMPTY,
   WORKTREE,
@@ -11,39 +9,19 @@ import {
   type RefList,
   type ReviewState,
 } from '@p32/core';
-import { createApp } from './app.ts';
-import { createProject } from './project.ts';
+import { commitAll, git, makeRepo, openApp, settle, tempFolder, writeIn } from './test-folder.ts';
 
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-});
-
-/** A project folder with its own app, plus helpers to change it. */
+/** Two small files in a folder of their own, and the app on it. */
 async function open(prepare: (root: string) => void = () => {}) {
-  const root = mkdtempSync(join(tmpdir(), 'p32 folder-'));
-  roots.push(root);
-  const write = (path: string, text: string) => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
-  };
+  const root = tempFolder();
+  const write = (path: string, text: string) => writeIn(root, path, text);
   write('src/app.ts', "import { price } from './price.ts';\nexport const total = price * 2;\n");
   write('src/price.ts', 'export const price = 5;\n');
   prepare(root);
-  const app = createApp(await createProject(root), join(root, 'no-ui'));
-  async function call<T>(method: string, path: string, body?: unknown) {
-    const response = await app.request(`http://localhost/api${path}`, {
-      method,
-      headers: { host: 'localhost', 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: response.status, data: (await response.json()) as T };
-  }
+  const { call } = await openApp(root);
   return { root, write, call };
 }
 
-// Reads reuse git lookups for a moment.
-const settle = () => new Promise((done) => setTimeout(done, 800));
 const start = (base: string, head: string) => ({ title: 'Check', intent: '', base, head });
 
 describe('a folder without git', () => {
@@ -100,17 +78,10 @@ describe('a folder without git', () => {
 });
 
 describe('a git repo', () => {
-  const git = (root: string, ...args: string[]) =>
-    execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' });
-
   it('reviews a whole branch by itself, with every file new', async () => {
     const { call } = await open((root) => {
-      git(root, 'init', '-q', '-b', 'main');
-      git(root, 'config', 'user.name', 'Tester');
-      git(root, 'config', 'user.email', 't@example.test');
-      git(root, 'config', 'commit.gpgsign', 'false');
-      git(root, 'add', '-A');
-      git(root, 'commit', '-q', '-m', 'first');
+      makeRepo(root);
+      commitAll(root, 'first');
     });
     const made = await call<ReviewState>('POST', '/reviews', start(EMPTY, 'main'));
     expect(made.status).toBe(200);

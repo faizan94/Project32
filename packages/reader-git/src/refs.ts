@@ -1,5 +1,5 @@
 import type { RefList } from '@p32/core';
-import { fields, git, gitMaybe } from './run.ts';
+import { git, gitFields, gitMaybe } from './run.ts';
 
 const COMMIT_LIMIT = 50;
 
@@ -51,7 +51,7 @@ async function branches(root: string): Promise<RefList['branches']> {
 
 async function commits(root: string): Promise<RefList['commits']> {
   if (!(await findCommit(root, 'HEAD'))) return [];
-  const output = await git(root, [
+  const values = await gitFields(root, [
     'log',
     `--max-count=${COMMIT_LIMIT}`,
     '-z',
@@ -60,7 +60,6 @@ async function commits(root: string): Promise<RefList['commits']> {
     'HEAD',
     '--',
   ]);
-  const values = fields(output);
   const list: RefList['commits'] = [];
   for (let i = 0; i + 3 < values.length; i += 4) {
     const [sha = '', subject = '', author = '', date = ''] = values.slice(i, i + 4);

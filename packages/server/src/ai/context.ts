@@ -46,6 +46,47 @@ function overview(map: MapDoc): string {
   );
 }
 
+// Files on the other end of a box's lines whose start is shown, and how much of each.
+const NEAR_FILES = 8;
+const NEAR_LIMIT = 2_500;
+
+/**
+ * The files a box imports or is imported by, outside the box itself, with the start of their code.
+ * Without this the AI cannot answer "what happens to the value this returns".
+ */
+async function connectedFiles(
+  project: Project,
+  map: MapDoc,
+  inside: Box[],
+  ref: string,
+): Promise<string> {
+  const own = new Set(inside.map((file) => file.id));
+  const byId = new Map(map.boxes.map((box) => [box.id, box]));
+  const found = new Map<string, string>();
+  for (const line of map.lines) {
+    if (line.kind !== 'import') continue;
+    if (own.has(line.from) && !own.has(line.to)) found.set(line.to, 'used by this box');
+    else if (own.has(line.to) && !own.has(line.from) && !found.has(line.from))
+      found.set(line.from, 'uses this box');
+  }
+  const near = [...found.keys()]
+    .sort()
+    .slice(0, NEAR_FILES)
+    .flatMap((id) => byId.get(id) ?? []);
+  if (near.length === 0) return '';
+  const texts = await pool(near, 8, (file) => project.git.fileAt(ref, file.path ?? ''));
+  const parts = near.map((file, i) => {
+    const text = texts[i];
+    const head = `### ${file.path} (${found.get(file.id)})`;
+    return text == null
+      ? head
+      : `${head}\n\`\`\`${file.language ?? ''}\n${clip(text.replace(/\r\n/g, '\n'), NEAR_LIMIT)}\n\`\`\``;
+  });
+  const more =
+    found.size > near.length ? `\n\n... and ${found.size - near.length} more connected files.` : '';
+  return `## Connected files (start of each)\n${parts.join('\n\n')}${more}`;
+}
+
 /** Who a box uses and who uses it, among the boxes next to it. */
 function neighbours(map: MapDoc, box: Box): string {
   if (box.parentId === null) return '';
@@ -95,6 +136,13 @@ export async function changedUnder(
   return changedFilesUnder(diff, indexMap(diff.map), boxId);
 }
 
+/** Keeps a long new file from pushing the rest of the diff out. */
+const clipNewFiles = (patch: string): string =>
+  patch
+    .split(/^(?=diff --git )/m)
+    .map((part) => (/^new file mode /m.test(part) ? clip(part, GROUP_FILE_LIMIT) : part))
+    .join('');
+
 /** The given changed files of a review as text: a list, then the diff. */
 export async function changeText(
   project: Project,
@@ -106,17 +154,8 @@ export async function changeText(
     const from = file.oldPath ? ` (was ${file.oldPath})` : '';
     return `- ${file.status} ${file.path}${from} +${file.additions} -${file.deletions}${file.binary ? ' binary' : ''}`;
   });
-  const paths = files.flatMap((file) => (file.oldPath ? [file.oldPath, file.path] : [file.path]));
   const { base, head } = await project.reviewDiff(review);
-  let patch = await project.git.patch(base.sha, head.sha, paths);
-  if (head.sha === WORKTREE) {
-    // New files that git does not track yet are not in the patch. Add their content.
-    for (const file of files) {
-      if (file.status !== 'added' || file.binary || patch.includes(`b/${file.path}`)) continue;
-      const text = await project.git.fileAt(WORKTREE, file.path);
-      if (text !== null) patch += `\nNew file ${file.path}:\n${clip(text, GROUP_FILE_LIMIT)}\n`;
-    }
-  }
+  const patch = clipNewFiles(await project.git.patch(base.sha, head.sha, files));
   return [
     '### Changed files',
     ...list,
@@ -126,6 +165,16 @@ export async function changeText(
     clip(patch, PATCH_BUDGET),
     '```',
   ].join('\n');
+}
+
+/** The map a question is about, with what the person added: the reviewed change, or one point. */
+export async function contextMap(
+  project: Project,
+  ref: string | undefined,
+  review: Review | null,
+): Promise<MapDoc> {
+  const read = review ? (await project.reviewDiff(review)).map : await project.mapAt(ref);
+  return applyOverlay(read, await project.store.readOverlay());
 }
 
 /**
@@ -139,8 +188,7 @@ export async function boxContext(
   review: Review | null,
 ): Promise<string> {
   const overlay = await project.store.readOverlay();
-  const read = review ? (await project.reviewDiff(review)).map : await project.mapAt(ref);
-  const map = applyOverlay(read, overlay);
+  const map = await contextMap(project, ref, review);
   const index = indexMap(map);
   const box = index.byId.get(boxId);
   if (!box) throw missing('This box is not on the map.');
@@ -162,8 +210,12 @@ export async function boxContext(
   } else {
     const near = neighbours(map, box);
     if (near) parts.push(near);
-    const codeRef = review ? review.head.ref : ref || WORKTREE;
-    parts.push(`## Code\n${await code(project, filesUnder(index, box.id), codeRef)}`);
+    // The exact point, so a closed review is answered from the code that was approved.
+    const codeRef = review ? (await project.reviewDiff(review)).head.sha : ref || WORKTREE;
+    const inside = filesUnder(index, box.id);
+    parts.push(`## Code\n${await code(project, inside, codeRef)}`);
+    const connected = await connectedFiles(project, map, inside, codeRef);
+    if (connected) parts.push(connected);
   }
 
   const notes = overlay.notes.filter((note) => note.targetId === box.id);

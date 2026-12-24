@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createEars, type RecognitionClass } from './recognition.ts';
+import { canListenHere, createEars, type RecognitionClass } from './recognition.ts';
 import { createTalkDetector } from './talk.ts';
 
 type Recognition = InstanceType<RecognitionClass>;
@@ -13,6 +13,7 @@ class FakeRecognition implements Recognition {
   onerror: Recognition['onerror'] = null;
   onend: Recognition['onend'] = null;
   start = vi.fn();
+  stop = vi.fn();
   abort = vi.fn();
   constructor() {
     made.push(this);
@@ -21,11 +22,11 @@ class FakeRecognition implements Recognition {
 const said = (transcript: string, isFinal: boolean) => Object.assign([{ transcript }], { isFinal });
 
 function listen() {
-  const on = { onLive: vi.fn(), onHeard: vi.fn(), onProblem: vi.fn() };
-  const stop = createEars(FakeRecognition).start(on);
+  const on = { onLive: vi.fn(), onHeard: vi.fn(), onProblem: vi.fn(), onEnd: vi.fn() };
+  const { stop, finish } = createEars(FakeRecognition).start(on);
   const recognition = made.at(-1);
   if (!recognition) throw new Error('Nothing was started');
-  return { ...on, stop, recognition };
+  return { ...on, stop, finish, recognition };
 }
 
 beforeEach(() => void vi.useFakeTimers());
@@ -51,6 +52,31 @@ it('starts again when the browser stops, until it is told to stop', () => {
   recognition.onend?.();
   vi.runAllTimers();
   expect(recognition.start).toHaveBeenCalledTimes(2);
+});
+
+it('gives the last words after finish, and does not start again', () => {
+  const { recognition, finish, onHeard, onEnd } = listen();
+  finish();
+  expect(recognition.stop).toHaveBeenCalledOnce();
+  recognition.onresult?.({ resultIndex: 0, results: [said('open billing', true)] });
+  recognition.onend?.();
+  vi.runAllTimers();
+  expect(onHeard).toHaveBeenCalledWith('open billing');
+  expect(onEnd).toHaveBeenCalledOnce();
+  expect(recognition.start).toHaveBeenCalledOnce();
+});
+
+it('says "on this device" only when the browser is sure', async () => {
+  const withAnswer = (status: string) =>
+    class extends FakeRecognition {
+      static available = () => Promise.resolve(status);
+      get processLocally() {
+        return false;
+      }
+    };
+  expect(await canListenHere(FakeRecognition, 'en-US')).toBe(false);
+  expect(await canListenHere(withAnswer('downloadable'), 'en-US')).toBe(false);
+  expect(await canListenHere(withAnswer('available'), 'en-US')).toBe(true);
 });
 
 it('gives up when the microphone is blocked, but not after silence', () => {

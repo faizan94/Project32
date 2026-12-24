@@ -24,12 +24,12 @@ const intro = {
 export function ExplainTool({ target, workspace }: ToolProps) {
   const mode = useMode((state) => state.mode);
   const { ready, reason, model } = useAi();
-  const reviewId = workspace.review?.state.review.id;
+  const { review } = workspace;
   const boxId = target.kind === 'box' ? target.box.id : '';
-  const key = explainKey({ boxId, mode, reviewId });
+  const key = explainKey({ boxId, mode, review });
   const { running, data, error } = useAiTask<ExplainResult>(key);
   if (target.kind !== 'box') return null;
-  const start = (fresh: boolean) => runExplain({ boxId, mode, reviewId, model }, fresh);
+  const start = (fresh: boolean) => runExplain({ boxId, mode, review, model }, fresh);
   const aboutChange = target.changed.length > 0;
   return (
     <div className="space-y-4 p-4">
@@ -65,7 +65,7 @@ export function ExplainTool({ target, workspace }: ToolProps) {
           <Markdown text={data.markdown} />
           <p className="mt-4 text-xs text-faint">
             {data.model}
-            {data.cached && ', saved answer (the code did not change since)'}
+            {data.cached && ', saved answer'}
           </p>
         </div>
       )}

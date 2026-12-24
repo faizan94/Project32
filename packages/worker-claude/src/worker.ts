@@ -79,6 +79,7 @@ export function createClaudeWorker(options: ClaudeWorkerOptions = {}): ClaudeWor
         timeoutMs,
         signal: request.signal,
         onLine: output.line,
+        isDone: () => output.result() !== undefined,
       });
 
       const result = output.result();

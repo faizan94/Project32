@@ -1,10 +1,10 @@
-import { type Approval, type ReviewState, WORKTREE } from '@p32/core';
+import type { Approval, ReviewState } from '@p32/core';
 import { FileCheck2, Stamp, Undo2 } from 'lucide-react';
 import { Button } from '../../design/Button.tsx';
-import { dateTime, shortSha } from '../../design/format.ts';
+import { dateTime } from '../../design/format.ts';
 import { Notice } from '../../design/States.tsx';
 import { askApprove, askReject, askReopen } from './questions.ts';
-import { whyNot } from './review.ts';
+import { decidedVersion, whyNot } from './review.ts';
 import { openDialog } from './ui.ts';
 import { useRefContext } from './useRefContext.ts';
 import type { ReviewActions } from './useReviewActions.ts';
@@ -67,11 +67,7 @@ function Decided({
         </p>
         <p className="text-xs">
           {dateTime(approval.at)}
-          {!plainFolder && approval.headSha !== WORKTREE && (
-            <>
-              , commit <span className="font-mono">{shortSha(approval.headSha)}</span>
-            </>
-          )}
+          {!plainFolder && `, ${decidedVersion(approval.headSha)}`}
         </p>
         {approval.note && <p className="mt-1.5 text-ink">{approval.note}</p>}
       </Notice>

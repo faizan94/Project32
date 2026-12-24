@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
-import { OverlaySchema, WORKTREE, type FileContent, type FilePatch, type MapDiff } from '@p32/core';
+import { z } from 'zod';
+import { OverlaySchema, WORKTREE, type FileContent, type FilePatch } from '@p32/core';
 import { languageOf } from '@p32/reader-code';
 import { bad } from '../errors.ts';
-import type { Project } from '../project.ts';
+import type { ChangedFile, Project } from '../project.ts';
 
 /** Paths come from the browser, so they must stay inside the project. */
 export function safePath(path: string | undefined): string {
@@ -17,34 +18,44 @@ export function safePath(path: string | undefined): string {
   return path.replace(/\\/g, '/');
 }
 
+const SnapshotBody = z.object({ note: z.string().optional() });
+
 // Files on disk may use Windows line ends while commits do not. Compare like with like.
 const unix = (text: string): string => text.replace(/\r\n/g, '\n');
 
-/** Both sides of one changed file. */
-export async function filePatch(project: Project, diff: MapDiff, path: string): Promise<FilePatch> {
-  const change = diff.files.find((file) => file.path === path);
-  if (!change) throw bad(`${path} did not change between these two points.`);
-  const [before, after] = change.binary
-    ? [null, null]
-    : await Promise.all([
-        change.status === 'added'
-          ? null
-          : project.git.fileAt(diff.base.sha, change.oldPath ?? path),
-        change.status === 'removed' ? null : project.git.fileAt(diff.head.sha, path),
-      ]);
+/** One changed file as the UI draws it. */
+export function filePatch(found: ChangedFile): FilePatch {
+  const { file: change, before, after, fingerprint, blocked } = found;
+  const texts = [before, after].filter((text) => text !== null);
+  // Git also calls a file binary when .gitattributes says so. Text must not hide behind that.
+  const binary = change.binary && (texts.length === 0 || texts.some((text) => text.binary));
   const patch: FilePatch = {
-    path,
-    before: unix(before ?? ''),
-    after: unix(after ?? ''),
-    language: languageOf(path),
-    binary: change.binary,
+    path: change.path,
+    fingerprint,
+    before: binary ? '' : unix(before?.text ?? ''),
+    after: binary ? '' : unix(after?.text ?? ''),
+    language: languageOf(change.path),
+    binary,
   };
   if (change.oldPath) patch.oldPath = change.oldPath;
-  // Git saw a change but there is no text difference to show.
-  if (!change.binary && change.status === 'modified' && patch.before === patch.after) {
-    patch.note =
-      'The text is the same. The file mode, a link target or a submodule version changed.';
+  if (blocked) return { ...patch, locked: true, note: blocked };
+  if (binary) return patch;
+
+  const notes: string[] = [];
+  if (change.binary)
+    notes.push('Git is told to treat this file as binary, so its lines are not counted.');
+  if (texts.some((text) => !text.exact)) {
+    patch.inexact = true;
+    notes.push('This file is not valid UTF-8, so the text may not show every change.');
+  } else if (patch.before === patch.after && !['added', 'removed'].includes(change.status)) {
+    // Git saw a change but there is no text difference to show. Git does count changed line endings.
+    if (before?.text !== after?.text) notes.push('Only the line endings changed.');
+    else if (change.status === 'modified')
+      notes.push(
+        'The text is the same. The file mode, a link target or a submodule version changed.',
+      );
   }
+  if (notes.length > 0) patch.note = notes.join(' ');
   return patch;
 }
 
@@ -59,8 +70,10 @@ export function mapRoutes(project: Project): Hono {
   });
 
   app.post('/snapshots', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { note?: unknown };
-    await project.snapshot(typeof body.note === 'string' ? body.note.slice(0, 200) : '');
+    // The note is optional, and so is the body.
+    const body = SnapshotBody.nullable().safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw bad('Bad request.');
+    await project.snapshot(body.data?.note?.slice(0, 200) ?? '');
     return c.json(await git.refs());
   });
 
@@ -93,9 +106,8 @@ export function mapRoutes(project: Project): Hono {
     const base = c.req.query('base');
     const head = c.req.query('head');
     if (!base || !head) throw bad('Both base and head are needed.');
-    return c.json(
-      await filePatch(project, await project.diff(base, head), safePath(c.req.query('path'))),
-    );
+    const path = safePath(c.req.query('path'));
+    return c.json(filePatch(await project.changedFile(base, head, path)));
   });
 
   app.get('/overlay', async (c) => c.json(await store.readOverlay()));
