@@ -1,14 +1,17 @@
-import { EMPTY, type RefList, WORKTREE } from '@p32/core';
+import { EMPTY, type PullRequestRefs, type RefList, WORKTREE } from '@p32/core';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../api/client.ts';
 import { useFreshRefs, useFreshReviews, useProject } from '../../api/queries.ts';
 import { Button } from '../../design/Button.tsx';
 import { Dialog } from '../../design/Dialog.tsx';
-import { Field, Input, Select, TextArea } from '../../design/Field.tsx';
+import { Field, Input, RoomLeft, Select, TextArea } from '../../design/Field.tsx';
 import { Segmented } from '../../design/Segmented.tsx';
 import { Failed, Loading, Notice } from '../../design/States.tsx';
 import { openReview } from '../../state/place.ts';
+import { defaultRange, sameSides } from './branches.ts';
+import { BranchUpdate } from './BranchUpdate.tsx';
+import { MAX_TEXT, MAX_TITLE } from './limits.ts';
 import { RefSelect } from './RefSelect.tsx';
 import { lastApproval, reviewScope, sinceLabel } from './review.ts';
 import { startReview } from './startReview.ts';
@@ -43,23 +46,26 @@ export function StartDialog() {
 function StartForm({ refs, approved }: { refs: RefList; approved: string | undefined }) {
   const context = useRefContext();
   const { plainFolder } = context;
+  const { data: project } = useProject();
   const current = refs.branches.find((branch) => branch.current)?.name;
+  const usual = defaultRange(refs, WORKTREE);
   const canCompare = refs.commits.length > 0;
   const [kind, setKind] = useState<Kind>(canCompare ? 'compare' : 'whole');
   const [base, setBase] = useState(
-    plainFolder ? (approved ?? refs.commits[0]?.sha ?? EMPTY) : refs.defaultBase,
+    plainFolder ? (approved ?? refs.commits[0]?.sha ?? EMPTY) : usual.base,
   );
-  const [head, setHead] = useState(
-    current && current !== refs.defaultBase && !plainFolder ? current : WORKTREE,
-  );
+  const [head, setHead] = useState(plainFolder ? WORKTREE : usual.head);
   const [whole, setWhole] = useState(plainFolder ? WORKTREE : (current ?? WORKTREE));
   const [pull, setPull] = useState('');
   const [title, setTitle] = useState('');
+  const [fetched, setFetched] = useState<{ number: number; refs: PullRequestRefs }>();
   const [intent, setIntent] = useState('');
 
   const withPull = kind === 'compare' && pull.trim() !== '';
   const pullNumber = withPull ? /^\s*#?(\d+)\s*$/.exec(pull)?.[1] : undefined;
   const pullIsWrong = withPull && !pullNumber;
+  const read = fetched && fetched.number === Number(pullNumber) ? fetched.refs : undefined;
+  const same = kind === 'compare' && !withPull ? sameSides(base, head, refs) : '';
   const range = kind === 'whole' ? { base: EMPTY, head: whole } : { base, head };
   const suggested = pullNumber ? `PR #${pullNumber}` : reviewScope(range.base, range.head, context);
 
@@ -80,8 +86,14 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
       const controller = new AbortController();
       running.current = controller;
       return startReview(
-        { title: title.trim() || suggested, intent: intent.trim(), ...range },
-        pullNumber ? Number(pullNumber) : undefined,
+        { title: (title.trim() || suggested).slice(0, MAX_TITLE), intent: intent.trim(), ...range },
+        pullNumber
+          ? {
+              number: Number(pullNumber),
+              read,
+              onNote: (found) => setFetched({ number: Number(pullNumber), refs: found }),
+            }
+          : undefined,
         controller.signal,
       );
     },
@@ -100,7 +112,7 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
       onChange={() => start.error && start.reset()}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!pullIsWrong) start.mutate();
+        if (!pullIsWrong && !same) start.mutate();
       }}
     >
       {canCompare && (
@@ -126,7 +138,13 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
       )}
       {kind === 'whole' && !plainFolder && (
         <Field label="Review everything in">
-          <RefSelect withFiles refs={refs} value={whole} onChange={setWhole} />
+          <RefSelect
+            label="Review everything in"
+            withFiles
+            refs={refs}
+            value={whole}
+            onChange={setWhole}
+          />
         </Field>
       )}
       {kind === 'compare' && plainFolder && (
@@ -147,10 +165,17 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
         <>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Compare against">
-              <RefSelect refs={refs} value={base} disabled={withPull} onChange={setBase} />
+              <RefSelect
+                label="Compare against"
+                refs={refs}
+                value={base}
+                disabled={withPull}
+                onChange={setBase}
+              />
             </Field>
             <Field label="Changes in">
               <RefSelect
+                label="Changes in"
                 withFiles
                 refs={refs}
                 value={head}
@@ -159,6 +184,13 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
               />
             </Field>
           </div>
+          {same && <Notice tone="changed">{same}</Notice>}
+          {project?.dirty && !withPull && head === current && (
+            <p className="text-xs text-faint">
+              Your files on disk differ from the last commit. Pick &quot;Files on disk&quot; to
+              review those too.
+            </p>
+          )}
           <Field
             label="Or a pull request number"
             hint={
@@ -174,27 +206,45 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
               onChange={(event) => setPull(event.target.value)}
             />
           </Field>
+          {read?.note && (
+            <Notice tone="changed">
+              {read.note} Press &quot;Start review&quot; again to go on.
+            </Notice>
+          )}
         </>
       )}
+      {!plainFolder && <BranchUpdate refs={refs} />}
       <Field label="Title">
         <Input
           value={title}
+          maxLength={MAX_TITLE}
           placeholder={suggested}
           onChange={(event) => setTitle(event.target.value)}
         />
+        <RoomLeft text={title} max={MAX_TITLE} />
       </Field>
       <Field
         label={`What ${kind === 'whole' ? 'is this code' : 'was this change'} meant to do?`}
         hint="You can leave it empty and let the AI explain it first."
       >
-        <TextArea rows={3} value={intent} onChange={(event) => setIntent(event.target.value)} />
+        <TextArea
+          rows={3}
+          value={intent}
+          maxLength={MAX_TEXT}
+          onChange={(event) => setIntent(event.target.value)}
+        />
+        <RoomLeft text={intent} max={MAX_TEXT} />
       </Field>
       {start.error && <Notice tone="removed">{errorText(start.error)}</Notice>}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={closeDialog}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" disabled={start.isPending || pullIsWrong}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={start.isPending || pullIsWrong || same !== ''}
+        >
           {start.isPending ? 'Reading' : 'Start review'}
         </Button>
       </div>

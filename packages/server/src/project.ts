@@ -31,6 +31,7 @@ import {
 import { createClaudeWorker, type ClaudeCheck } from '@p32/worker-claude';
 import { HttpError, bad } from './errors.ts';
 import { OWN_FILE_LINES, createStore, hash, isOwnFile, type Store } from './store.ts';
+import { DATA_DIR } from '@p32/core';
 
 /** A change, read in one go. */
 export interface Change {
@@ -187,7 +188,7 @@ export async function createProject(folder: string): Promise<Project> {
   // A folder without git gets its own history, so it can be reviewed the same way.
   const plainFolder = !(await repo.isRepo());
   const store = createStore(root);
-  const history = join(root, '.p32', 'history');
+  const history = join(root, DATA_DIR, 'history');
   // The history must stay out of git before it exists, in case the folder becomes a repo.
   if (plainFolder || existsSync(history)) await store.prepare();
   const git = plainFolder ? await createFolderHistory(root, history, OWN_FILE_LINES) : repo;

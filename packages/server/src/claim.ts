@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import { tmpdir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { hash } from './store.ts';
+import { PRODUCT } from '@p32/core';
 
 interface Claim {
   pid: number;
@@ -26,7 +27,7 @@ export async function folderKey(root: string): Promise<string> {
 export async function claimFolder(root: string, port: number, dir = tmpdir()): Promise<() => void> {
   const name = await folderKey(root);
   // Outside the project: only looking at a folder must not write to it.
-  const path = join(dir, `p32-${hash(name).slice(0, 16)}.lock`);
+  const path = join(dir, `${PRODUCT.id}-${hash(name).slice(0, 16)}.lock`);
   const mine = JSON.stringify({ pid: process.pid, port, at: Date.now() } satisfies Claim);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {

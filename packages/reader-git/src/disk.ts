@@ -12,6 +12,7 @@ import {
   readObjectsFrom,
   type Env,
 } from './run.ts';
+import { PRODUCT } from '@p32/core';
 
 // The one place that decides which files on disk belong to the project.
 // The map, the change list and the snapshots all use it, so they can never disagree.
@@ -295,7 +296,7 @@ export async function withStagedDisk<T>(
   root: string,
   work: (disk: StagedDisk) => Promise<T>,
 ): Promise<T> {
-  const temp = await mkdtemp(join(tmpdir(), 'p32-index-'));
+  const temp = await mkdtemp(join(tmpdir(), `${PRODUCT.id}-index-`));
   try {
     const [index = '', objects = ''] = (
       await git(root, [
@@ -332,7 +333,8 @@ export async function stage(root: string, env: Env): Promise<Omit<StagedDisk, 'e
   await updateIndex(root, env, '--no-skip-worktree', await reallyThere(root, files.skipped));
   try {
     // No path here: with one, git fails when nothing is tracked yet.
-    await git(root, ['add', '-u', '--ignore-errors'], { env });
+    // --sparse: a file that is there counts, also outside the part a sparse checkout asked for.
+    await git(root, ['add', '-u', '--ignore-errors', '--sparse'], { env });
   } catch (error) {
     // What still differs from the index is what could not be read.
     const args = ['diff-files', '-z', '--name-only', '--ignore-submodules=dirty'];

@@ -1,6 +1,7 @@
 import type {
   ApiError,
   ApprovalRequest,
+  BaseRequest,
   BriefRequest,
   CallRequest,
   ChatRequest,
@@ -10,6 +11,7 @@ import type {
   DriftResult,
   ExplainRequest,
   ExplainResult,
+  FetchResult,
   FileContent,
   FilePatch,
   MakeRequest,
@@ -126,6 +128,8 @@ export const api = {
     write<{ path: string | null }>('POST', '/projects/pick', {}, signal),
   openProject: (body: OpenProjectRequest) => write<ProjectList>('POST', '/projects/open', body),
   refs: () => get<RefList>('/refs'),
+  /** Uses the network. The server gives up after a minute. */
+  fetchRefs: () => write<FetchResult>('POST', '/refs/fetch', {}),
   saveSnapshot: (note: string) => write<RefList>('POST', '/snapshots', { note }),
   map: (ref?: string) => get<MapDoc>('/map', { ref }),
   file: (path: string, ref?: string) => get<FileContent>('/file', { path, ref }),
@@ -144,6 +148,8 @@ export const api = {
     write<ReviewState>('POST', `${review(id)}/events`, body),
   settle: (id: string, body: ApprovalRequest) =>
     write<ReviewState>('POST', `${review(id)}/approval`, body),
+  moveBase: (id: string, body: BaseRequest) =>
+    write<ReviewState>('POST', `${review(id)}/base`, body),
   reopen: (id: string) => remove<ReviewState>(`${review(id)}/approval`),
   reviewDiff: (id: string) => get<MapDiff>(`${review(id)}/diff`),
   reviewPatch: (id: string, path: string) => get<FilePatch>(`${review(id)}/patch`, { path }),

@@ -18,7 +18,7 @@ const { values, positionals } = parseArgs({
 
 if (values.help) {
   console.log(
-    'Usage: p32 [folder] [--port 4320] [--no-open]\nOpens the map of a project folder. Default folder: the current one.',
+    `Usage: ${PRODUCT.id} [folder] [--port 4320] [--no-open]\nOpens the map of a project folder. Default folder: the current one.`,
   );
   process.exit(0);
 }

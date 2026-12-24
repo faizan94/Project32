@@ -187,6 +187,10 @@ describe('files git keeps quiet about', () => {
     writeIn(root, 'in/a.ts', '2\n');
     const { start } = await openApp(root);
     expect(paths((await start('main', WORKTREE)).data)).toEqual(['in/a.ts']);
+    // Put there by hand, so it is no longer left out.
+    writeIn(root, 'out/b.ts', 'EVIL\n');
+    await settle();
+    expect(paths((await start('main', WORKTREE)).data)).toEqual(['in/a.ts', 'out/b.ts']);
   });
 
   it.runIf(process.platform === 'win32')('lists a rename in upper and lower case', async () => {

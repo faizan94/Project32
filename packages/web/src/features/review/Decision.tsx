@@ -23,7 +23,7 @@ export function Decision({ state, actions }: DecisionProps) {
         <Decided approval={review.approval} movedOn={state.movedOn} actions={actions} />
       ) : (
         <>
-          {!progress.canApprove && <p className="text-xs text-faint">{whyNot(progress)}</p>}
+          {!progress.canApprove && <p className="text-xs text-faint">{whyNot(state)}</p>}
           <div className="flex gap-2">
             <Button
               icon={Stamp}

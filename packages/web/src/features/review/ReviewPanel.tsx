@@ -4,6 +4,7 @@ import { Button, IconButton } from '../../design/Button.tsx';
 import { fileName } from '../../design/format.ts';
 import { Notice } from '../../design/States.tsx';
 import { type CurrentReview, useTarget, useWorkspace } from '../../state/workspace.ts';
+import { Attention } from './Attention.tsx';
 import { BriefSection } from './BriefSection.tsx';
 import { ChangedFiles } from './ChangedFiles.tsx';
 import { Decision } from './Decision.tsx';
@@ -77,6 +78,7 @@ export function ReviewPanel() {
           </div>
         )}
       </div>
+      <Attention state={current.state} actions={actions} />
       <Decision state={current.state} actions={actions} />
     </aside>
   );

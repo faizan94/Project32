@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { Button } from './Button.tsx';
 import { Dialog } from './Dialog.tsx';
-import { Field, TextArea } from './Field.tsx';
+import { Field, RoomLeft, TextArea } from './Field.tsx';
 
 interface Question {
   title: string;
@@ -9,7 +9,13 @@ interface Question {
   confirm: string;
   danger?: boolean;
   /** Adds a text box. The answer is its text. */
-  input?: { label: string; placeholder?: string; initial?: string; required?: boolean };
+  input?: {
+    label: string;
+    placeholder?: string;
+    initial?: string;
+    required?: boolean;
+    maxLength?: number;
+  };
 }
 
 interface Pending extends Question {
@@ -87,8 +93,10 @@ function AskDialog({ question }: { question: Pending }) {
               rows={3}
               value={text}
               placeholder={input.placeholder}
+              maxLength={input.maxLength}
               onChange={(event) => typeAnswer(event.target.value)}
             />
+            {input.maxLength && <RoomLeft text={text} max={input.maxLength} />}
           </Field>
         )}
         <div className="flex justify-end gap-2">

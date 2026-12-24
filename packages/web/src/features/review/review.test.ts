@@ -20,6 +20,7 @@ import {
   refName,
   reviewScope,
   type RefContext,
+  whyNot,
   whyNoVerdict,
 } from './review.ts';
 
@@ -89,6 +90,8 @@ describe('a verdict', () => {
     total: 2,
     seen: new Set(Array.from({ length: seen }, (_, i) => i)),
     locked,
+    inexact: false,
+    checked: false,
   });
 
   it('needs the code that is there now to be on screen', () => {
@@ -106,8 +109,15 @@ describe('a verdict', () => {
   });
   it('says that a locked file cannot be read, without a part to go to', () => {
     const locked = { 'r|a.ts': drawn('v2', 0, true) };
-    expect(whyNoVerdict(['a.ts'], state, locked)).toContain('cannot be read');
+    expect(whyNoVerdict(['a.ts'], state, locked)).toContain('cannot be shown');
     expect(withUnseenParts(['a.ts'], state, locked)).toBeUndefined();
+  });
+  it('needs an extra tick when the text may hide changes', () => {
+    const inexact = { ...drawn('v2'), inexact: true };
+    expect(whyNoVerdict(['a.ts'], state, { 'r|a.ts': inexact })).toContain('another way');
+    // There is no part to scroll to.
+    expect(withUnseenParts(['a.ts'], state, { 'r|a.ts': inexact })).toBeUndefined();
+    expect(whyNoVerdict(['a.ts'], state, { 'r|a.ts': { ...inexact, checked: true } })).toBe('');
   });
   it('needs every file of a group', () => {
     const one = { 'r|a.ts': drawn('v2') };
@@ -178,4 +188,19 @@ it('names the version a decision was made on', () => {
   expect(decidedVersion('no commit yet plus uncommitted files')).toBe(
     'files on disk, no commit yet',
   );
+});
+
+describe('why a review cannot be approved', () => {
+  const why = (progress: object, more: object = {}) =>
+    whyNot({
+      progress: { total: 2, open: [], concern: 0, ...progress },
+      review: { base: { ref: 'main' } },
+      ...more,
+    } as unknown as ReviewState);
+  it('names the reason', () => {
+    expect(why({}, { baseMoved: { from: 'a', to: 'b' } })).toContain('main has moved');
+    expect(why({ open: ['a'] })).toContain('the last open file');
+    expect(why({ concern: 1 })).toBe('One file has a concern.');
+  });
+  it('never says that 0 files have a concern', () => expect(why({})).toContain('cannot be read'));
 });

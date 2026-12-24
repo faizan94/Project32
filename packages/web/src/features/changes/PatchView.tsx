@@ -8,8 +8,8 @@ import { errorText } from '../../api/client.ts';
 import { keys, queryClient, useReviewPatch } from '../../api/queries.ts';
 import { Button, IconButton } from '../../design/Button.tsx';
 import { CodeText } from '../../design/CodeLines.tsx';
-import { Empty, Failed, Loading } from '../../design/States.tsx';
-import { drawnKey, markDrawn } from '../../state/drawn.ts';
+import { Empty, Failed, Loading, Notice } from '../../design/States.tsx';
+import { CHECKED, drawnKey, markDrawn, setChecked, useDrawn } from '../../state/drawn.ts';
 import { useSettings } from '../../state/settings.ts';
 import { type DiffRow, type DiffSection, foldRows, lineDiff, toSections } from './lineDiff.ts';
 import { edgeOf, useSeenParts } from './useSeenParts.ts';
@@ -20,16 +20,16 @@ export function PatchView({ change, state }: { change: FileChange; state: Review
   const fingerprint = state.fingerprints[path];
   const { data, error, refetch } = useReviewPatch(id, path, fingerprint);
   const drawn = data?.fingerprint;
-  const hasText = data !== undefined && !data.note && !data.binary && data.before !== data.after;
-  const locked = data?.locked ?? false;
+  const { locked = false, inexact = false, note } = data ?? {};
+  const hasText = data !== undefined && !locked && !data.binary && data.before !== data.after;
   const key = drawnKey(id, path);
   useEffect(() => {
     if (drawn === undefined) return;
     // Text is only seen when its changed parts were in view. The diff keeps track of that.
-    if (!hasText) markDrawn(key, { fingerprint: drawn, total: 0, locked });
+    if (!hasText) markDrawn(key, { fingerprint: drawn, total: 0, locked, inexact });
     // The code changed between the two reads. Read the review again, so both fit.
     if (drawn !== fingerprint) void queryClient.invalidateQueries({ queryKey: keys.review(id) });
-  }, [drawn, hasText, locked, id, key, fingerprint]);
+  }, [drawn, hasText, locked, inexact, id, key, fingerprint]);
   // What was read stays on screen when reading it again fails, because an OK on it still counts.
   if (!data)
     return error ? <Failed error={errorText(error)} onRetry={() => void refetch()} /> : <Loading />;
@@ -40,30 +40,48 @@ export function PatchView({ change, state }: { change: FileChange; state: Review
           Moved from {data.oldPath}
         </p>
       )}
-      {data.note ? (
-        <Empty title={data.note}>
+      {hasText && note && (
+        <div className="px-4 pt-3">
+          <Notice tone="changed">{note}</Notice>
+        </div>
+      )}
+      {!hasText && (
+        <Empty title={note ?? (data.binary ? 'This is not a text file' : 'The text is the same')}>
+          {!note && data.binary && 'Its content cannot be shown here.'}
           {/* A locked file can be free by now. */}
           {(locked || drawn !== fingerprint) && (
             <Button onClick={() => void refetch()}>Read again</Button>
           )}
         </Empty>
-      ) : data.binary ? (
-        <Empty title="This is not a text file">Its content cannot be shown here.</Empty>
-      ) : data.before === data.after ? (
-        <Empty title="The text is the same" />
-      ) : (
-        <Diff key={drawn} patch={data} drawnAs={key} />
       )}
+      {inexact && !state.review.approval && <CheckedTick drawnAs={key} patch={data} />}
+      {hasText && <Diff key={drawn} patch={data} drawnAs={key} />}
     </>
   );
 }
 
+/** The page cannot promise that this text is the whole change, so the person has to. */
+function CheckedTick({ patch, drawnAs }: { patch: FilePatch; drawnAs: string }) {
+  const checked = useDrawn((all) => all[drawnAs]?.checked ?? false);
+  return (
+    <label className="flex items-center gap-2 px-4 pt-3 font-medium">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => setChecked(drawnAs, patch.fingerprint, event.target.checked)}
+        className="accent-(--accent)"
+      />
+      {CHECKED}
+    </label>
+  );
+}
+
 function Diff({ patch, drawnAs }: { patch: FilePatch; drawnAs: string }) {
-  const { before, after, path, oldPath, language, fingerprint } = patch;
+  const { before, after, path, oldPath, language, fingerprint, inexact = false } = patch;
   const wrap = useSettings((settings) => settings.wrapLines);
   const sections = useMemo(() => toSections(foldRows(lineDiff(before, after))), [before, after]);
   const total = sections.filter((section) => section.kind === 'changed').length;
-  const box = useSeenParts(drawnAs, fingerprint, total);
+  const box = useSeenParts(drawnAs, fingerprint, total, inexact);
   const beforeTokens = useHighlight(before, oldPath ?? path, language);
   const afterTokens = useHighlight(after, path, language);
   const tokensFor = (row: DiffRow): CodeToken[] | undefined =>

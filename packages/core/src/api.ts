@@ -41,6 +41,7 @@
  */
 import type { ModelInfo } from './plugins.ts';
 import type { Review, ReviewProgress } from './review.ts';
+import { PRODUCT } from './product.ts';
 
 export interface ApiError {
   error: string;
@@ -50,7 +51,7 @@ export interface ApiError {
  * Every answer names the open folder in this header, URI encoded. The page sends it back,
  * and is refused with 409 when the server has moved to another folder since.
  */
-export const PROJECT_HEADER = 'x-p32-project';
+export const PROJECT_HEADER = `x-${PRODUCT.id}-project`;
 
 /** A folder that was opened before on this computer. */
 export interface RecentProject {

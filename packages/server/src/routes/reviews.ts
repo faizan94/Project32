@@ -5,6 +5,7 @@ import {
   EMPTY,
   WORKTREE,
   byPath,
+  pullRequestRef,
   reviewState,
   setByPath,
   type PullRequestRefs,
@@ -341,7 +342,7 @@ export function reviewRoutes(project: Project): Hono {
     try {
       const refs = await store.lock('fetch', () => git.fetchPullRequest(number));
       project.refresh();
-      const body: PullRequestRefs = { ...refs, headRef: `refs/p32/pr-${number}` };
+      const body: PullRequestRefs = { ...refs, headRef: pullRequestRef(number) };
       return c.json(body);
     } catch (error) {
       throw bad(

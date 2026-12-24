@@ -16,13 +16,14 @@ export function useSeenParts(
   key: string,
   fingerprint: string,
   total: number,
+  inexact: boolean,
 ): RefObject<HTMLDivElement | null> {
   const box = useRef<HTMLDivElement>(null);
   const edges = useRef(new Set<string>());
   useEffect(() => {
     const seen = new Set<string>();
     edges.current = seen;
-    markDrawn(key, { fingerprint, total, locked: false });
+    markDrawn(key, { fingerprint, total, locked: false, inexact });
     const observer = new IntersectionObserver((entries) => {
       const parts: number[] = [];
       for (const { target, isIntersecting } of entries) {
@@ -35,7 +36,7 @@ export function useSeenParts(
     });
     box.current?.querySelectorAll('[data-part]').forEach((edge) => observer.observe(edge));
     return () => observer.disconnect();
-  }, [key, fingerprint, total]);
+  }, [key, fingerprint, total, inexact]);
 
   const isAsked = useJump((jump) => jump.key === key);
   useEffect(() => {

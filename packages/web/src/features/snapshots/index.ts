@@ -27,7 +27,7 @@ async function askSnapshot(): Promise<void> {
     title: 'Save a snapshot?',
     body: 'A snapshot remembers how every file in this folder looks now. Later you can review what changed since then. Your files stay as they are.',
     confirm: 'Save snapshot',
-    input: { label: 'Note (optional)', placeholder: 'Before the new pricing' },
+    input: { label: 'Note (optional)', placeholder: 'Before the new pricing', maxLength: 200 },
   });
   if (note === null) return;
   try {

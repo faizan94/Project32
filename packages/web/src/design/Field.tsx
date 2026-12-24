@@ -31,6 +31,19 @@ export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectEl
   return <select className={clsx(control, 'h-8', className)} {...rest} />;
 }
 
+/** Says how much room is left, only when the text comes close to the limit. */
+export function RoomLeft({ text, max }: { text: string; max: number }) {
+  if (text.length < max * 0.9) return null;
+  const left = max - text.length;
+  return (
+    <span role="status" className="block text-xs text-changed">
+      {left > 0
+        ? `${left.toLocaleString('en')} characters left`
+        : `This is the limit of ${max.toLocaleString('en')} characters. Text after it is cut off.`}
+    </span>
+  );
+}
+
 export function Field({
   label,
   hint,

@@ -7,8 +7,11 @@ export interface Drawn {
   total: number;
   /** The numbers of the parts that were in view. */
   seen: ReadonlySet<number>;
-  /** Another program keeps the file locked, so there is nothing to see. */
+  /** The content cannot be shown, so there is nothing to see. */
   locked: boolean;
+  /** The text may hide changes. Then the person also says that they checked it another way. */
+  inexact: boolean;
+  checked: boolean;
 }
 
 /** What was on screen last for each changed file, by drawnKey. */
@@ -19,11 +22,22 @@ export const drawnKey = (reviewId: string, path: string): string => `${reviewId}
 /** Call when a change is on the page. Parts seen before still count when the code is the same. */
 export function markDrawn(
   key: string,
-  { fingerprint, total, locked }: Pick<Drawn, 'fingerprint' | 'total' | 'locked'>,
+  patch: Pick<Drawn, 'fingerprint' | 'total' | 'locked' | 'inexact'>,
 ): void {
   const before = useDrawn.getState()[key];
-  const seen = before?.fingerprint === fingerprint ? before.seen : new Set<number>();
-  useDrawn.setState({ [key]: { fingerprint, total, locked, seen } });
+  const { seen, checked } =
+    before?.fingerprint === patch.fingerprint
+      ? before
+      : { seen: new Set<number>(), checked: false };
+  useDrawn.setState({ [key]: { ...patch, seen, checked } });
+}
+
+/** What the person ticks for a text that may hide changes. */
+export const CHECKED = 'I checked this file another way';
+
+export function setChecked(key: string, fingerprint: string, checked: boolean): void {
+  const drawn = useDrawn.getState()[key];
+  if (drawn?.fingerprint === fingerprint) useDrawn.setState({ [key]: { ...drawn, checked } });
 }
 
 /** Call when parts of the change came into view. */
@@ -33,7 +47,11 @@ export function markParts(key: string, fingerprint: string, parts: number[]): vo
   useDrawn.setState({ [key]: { ...drawn, seen: new Set([...drawn.seen, ...parts]) } });
 }
 
-export const isAllSeen = ({ total, seen, locked }: Drawn): boolean => !locked && seen.size >= total;
+export const hasUnseen = ({ total, seen }: Drawn): boolean => seen.size < total;
+
+/** Everything a verdict needs. */
+export const isAllSeen = (drawn: Drawn): boolean =>
+  !drawn.locked && !hasUnseen(drawn) && (!drawn.inexact || drawn.checked);
 
 /** The change that is asked to scroll to its next unseen part, by drawnKey. */
 export const useJump = create<{ key: string | null }>(() => ({ key: null }));

@@ -1,19 +1,32 @@
-import type { NewReview, ReviewState } from '@p32/core';
+import type { NewReview, PullRequestRefs, ReviewState } from '@p32/core';
 import { api } from '../../api/client.ts';
 import { forgetReview, keys, queryClient } from '../../api/queries.ts';
 
+export interface Pull {
+  number: number;
+  /** Fetched before, and its note was on screen. */
+  read?: PullRequestRefs | undefined;
+  /** Gets a pull request that needs a word of explanation. Nothing is started then. */
+  onNote: (refs: PullRequestRefs) => void;
+}
+
 /**
- * Creates a review, of a pull request when a number is given. null when the person cancelled
- * meanwhile. The server cannot stop half way, so a review that still came out is deleted.
+ * Creates a review, of a pull request when one is given. null when the person cancelled
+ * meanwhile, or first has a note to read. The server cannot stop half way, so a review that
+ * still came out is deleted.
  */
 export async function startReview(
   request: NewReview,
-  pullNumber: number | undefined,
+  pull: Pull | undefined,
   signal: AbortSignal,
 ): Promise<ReviewState | null> {
-  const pull = pullNumber === undefined ? null : await api.pullRequest(pullNumber);
+  const refs = pull && (pull.read ?? (await api.pullRequest(pull.number)));
   if (signal.aborted) return null;
-  const range = pull ? { base: pull.base, head: pull.headRef } : {};
+  if (refs?.note && !pull?.read) {
+    pull?.onNote(refs);
+    return null;
+  }
+  const range = refs ? { base: refs.base, head: refs.headRef } : {};
   const state = await api.createReview({ ...request, ...range });
   const { id } = state.review;
   if (signal.aborted) await api.deleteReview(id);

@@ -3,6 +3,7 @@ import { GitError, git, gitMaybe, startGit, type Env } from './run.ts';
 
 // Long enough for a slow connection, short enough that a click never seems lost.
 const LIMIT_MS = 60_000;
+const STOP_MS = 5000;
 
 /** Settings that make git and ssh fail when they would ask for a password or a key. */
 async function neverAsk(root: string): Promise<Env> {
@@ -43,14 +44,23 @@ export async function fetchFrom(
   const env = await neverAsk(root);
   const { child, done } = startGit(root, args, { env });
   let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
   const tooLate = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
+      stopped = true;
       stop(child);
-      reject(new Error(`${remote} did not answer within ${limit / 1000} seconds. Try again.`));
+      const late = () =>
+        reject(new Error(`${remote} did not answer within ${limit / 1000} seconds. Try again.`));
+      // Wait until it is really gone, or the next fetch could meet its locks. But not for ever.
+      child.on('close', late);
+      setTimeout(late, STOP_MS).unref();
     }, limit);
   });
   try {
-    await Promise.race([done, tooLate]);
+    await Promise.race([done, tooLate]).catch((error) => {
+      if (stopped) return tooLate;
+      throw error;
+    });
   } catch (error) {
     if (!(error instanceof GitError) || !error.said) throw error;
     throw new Error(explain(remote, error.said), { cause: error });

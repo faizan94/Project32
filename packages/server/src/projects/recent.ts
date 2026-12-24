@@ -2,11 +2,12 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { RecentProject } from '@p32/core';
+import { DATA_DIR } from '@p32/core';
 
 const KEPT = 12;
 
 /** Folders opened before. Kept in the person's home folder, never inside a project. */
-export function createRecent(file = join(homedir(), '.p32', 'recent.json')) {
+export function createRecent(file = join(homedir(), DATA_DIR, 'recent.json')) {
   async function list(): Promise<RecentProject[]> {
     try {
       const found: unknown = JSON.parse(await readFile(file, 'utf8'));

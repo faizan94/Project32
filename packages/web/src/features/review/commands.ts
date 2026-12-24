@@ -9,6 +9,7 @@ import {
   MessageSquareWarning,
   Plus,
   Radar,
+  RefreshCw,
   Sparkles,
   Stamp,
   Trash2,
@@ -16,12 +17,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAi } from '../../api/ai.ts';
-import { useReviews } from '../../api/queries.ts';
+import { useProject, useReviews } from '../../api/queries.ts';
 import { dateTime } from '../../design/format.ts';
 import { toast } from '../../design/toast.tsx';
 import type { Action } from '../../plugins/types.ts';
 import { openReview, usePlace } from '../../state/place.ts';
 import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
+import { updateBranches } from './branches.ts';
 import { runBrief } from './brief.ts';
 import { checkDrift } from './drift.ts';
 import { usePanelOpen } from './panelOpen.ts';
@@ -52,6 +54,7 @@ export function useReviewCommands(): Action[] {
   const target = useTarget();
   const { ready, model } = useAi();
   const actions = useReviewActions(state);
+  const { data: project } = useProject();
   const [panelOpen, togglePanel] = usePanelOpen();
 
   const list: Action[] = [
@@ -65,6 +68,23 @@ export function useReviewCommands(): Action[] {
       run: () => openDialog('start'),
     },
   ];
+  if (project && !project.plainFolder)
+    list.push({
+      id: 'update-branches',
+      title: 'Get latest branches',
+      group,
+      keywords: 'fetch pull remote origin update refresh git',
+      icon: RefreshCw,
+      phrases: ['update the branches', 'fetch the branches'],
+      // It uses the network, so an answer of the AI alone must not start it.
+      askFirst: 'Get the latest branches from the remote?',
+      run: () => {
+        toast('Getting the latest branches');
+        void updateBranches().then((problem) =>
+          problem ? toast(problem, 'removed') : toast('Branches are up to date', 'added'),
+        );
+      },
+    });
   if (workspace && current && state) {
     const { review, progress } = state;
     const paths = current.diff.files.map((file) => file.path);
@@ -181,7 +201,7 @@ export function useReviewCommands(): Action[] {
           icon: Stamp,
           phrases: ['approve', 'approve this', 'approve review', 'sign off', 'what is left'],
           run: () => {
-            const answer = whyNot(progress);
+            const answer = whyNot(state);
             toast(answer);
             return answer;
           },

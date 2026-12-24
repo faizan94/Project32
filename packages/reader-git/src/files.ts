@@ -4,6 +4,7 @@ import { lstat, readFile, readlink, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { gitBytes, type Env } from './run.ts';
 import { lsTree, type TreeEntry } from './tree.ts';
+import { DATA_DIR } from '@p32/core';
 
 /** The file or submodule at a path in a commit, or null. */
 export async function entryAt(root: string, sha: string, path: string): Promise<TreeEntry | null> {
@@ -106,7 +107,7 @@ function isOpen(inside: string): boolean {
   // Windows ignores case, and dots and spaces at the end of a name.
   const parts = inside.split(sep).map((part) => part.toLowerCase().replace(/(?!^)[. ]+$/, ''));
   if (inside.split(sep)[0] === '..' || parts.includes('.git')) return false;
-  return !(parts[0] === '.p32' && parts[1] === 'history');
+  return !(parts[0] === DATA_DIR && parts[1] === 'history');
 }
 
 function missing(error: NodeJS.ErrnoException): null {

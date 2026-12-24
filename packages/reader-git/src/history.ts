@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { copyIndex, stage } from './disk.ts';
 import { findCommit } from './refs.ts';
 import { git, gitFields, historyOf, keepHistoryIn, type Env } from './run.ts';
+import { PRODUCT } from '@p32/core';
 
 /** Left out of a plain folder's snapshots. The folder's own .gitignore files count too. */
 const NOT_SNAPSHOT = ['node_modules/', '.venv/', '__pycache__/'];
@@ -61,7 +62,7 @@ async function addCommit(
   check?: SnapshotCheck,
 ): Promise<string> {
   const parent = await findCommit(root, 'HEAD');
-  const who = ['-c', `user.name=${by || 'p32'}`, '-c', 'user.email=p32@localhost'];
+  const who = ['-c', `user.name=${by || PRODUCT.id}`, '-c', `user.email=${PRODUCT.id}@localhost`];
   const onTop = parent ? ['-p', parent] : [];
   const sha = (await git(root, [...who, 'commit-tree', ...onTop, '-m', note, tree])).trim();
   await check?.(sha);

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { EMPTY, WORKTREE, type FileChange, type RefList } from '@p32/core';
+import { EMPTY, WORKTREE, pullRequestRef, type FileChange, type RefList } from '@p32/core';
 import { compareCommits, compareDisk, patchText, type Comparison } from './diff.ts';
 import { diskEntries, diskFiles, withStagedDisk, type DiskEntry } from './disk.ts';
 import { blobText, diskText, entryAt, readDisk, type FileText } from './files.ts';
@@ -202,7 +202,7 @@ function gitFor(root: string): Git {
       if ((await gitMaybe(root, ['config', 'remote.origin.url'])) === null) {
         throw new Error('This repo has no "origin" remote, so pull requests cannot be fetched.');
       }
-      const ref = `refs/p32/pr-${number}`;
+      const ref = pullRequestRef(number);
       // The branches are refreshed too: a stale base would add commits to the review.
       await fetchFrom(root, 'origin', [branchesOf('origin'), `+pull/${number}/head:${ref}`]);
       const name = await defaultBase(root);

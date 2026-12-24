@@ -1,8 +1,9 @@
 import { posix } from 'node:path';
+import { DATA_DIR } from '@p32/core';
 
 export const MAX_BYTES = 1024 * 1024;
 
-const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', '.git', '.p32']);
+const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', '.git', DATA_DIR]);
 const LOCK_FILES = new Set([
   'package-lock.json',
   'npm-shrinkwrap.json',

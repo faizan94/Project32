@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ModelInfo, WorkRequest, WorkResult, Worker } from '@p32/core';
 import { createOutputReader } from './output.ts';
 import { runCli } from './process.ts';
+import { PRODUCT } from '@p32/core';
 
 export interface ClaudeWorkerOptions {
   /** Program name, path, or a .js file to run with node. */
@@ -41,7 +42,7 @@ export function createClaudeWorker(options: ClaudeWorkerOptions = {}): ClaudeWor
   async function run(request: WorkRequest, onText?: (piece: string) => void): Promise<WorkResult> {
     const started = Date.now();
     const model = request.model ?? defaultModel;
-    const temp = await mkdtemp(join(tmpdir(), 'p32-claude-'));
+    const temp = await mkdtemp(join(tmpdir(), `${PRODUCT.id}-claude-`));
     try {
       // A file keeps long, multi line system prompts off the command line.
       const systemFile = join(temp, 'system.txt');

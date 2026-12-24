@@ -3,6 +3,7 @@ import { errorText } from '../../api/client.ts';
 import { ask } from '../../design/ask.tsx';
 import { toast } from '../../design/toast.tsx';
 import { openReview, usePlace } from '../../state/place.ts';
+import { MAX_TEXT, MAX_TITLE } from './limits.ts';
 import { deleteReview } from './startReview.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
@@ -46,6 +47,7 @@ export async function askConcern(
       label: 'Comment',
       initial: said ?? (paths.length === 1 ? review.files[paths[0] ?? '']?.comment : ''),
       required: true,
+      maxLength: MAX_TEXT,
       placeholder: 'It goes into the approval record',
     },
   });
@@ -82,7 +84,7 @@ export async function askApprove(actions: ReviewActions, title: string): Promise
     title: `Approve "${title}"?`,
     body: 'The record keeps your name, the time and the exact version of the code.',
     confirm: 'Approve',
-    input: { label: 'Note for the record (optional)' },
+    input: { label: 'Note for the record (optional)', maxLength: MAX_TEXT },
   });
   if (note !== null) actions.close({ verdict: 'approved', note });
 }
@@ -92,7 +94,7 @@ export async function askReject(actions: ReviewActions, title: string): Promise<
     title: `Reject "${title}"?`,
     confirm: 'Reject',
     danger: true,
-    input: { label: 'What has to change?', required: true },
+    input: { label: 'What has to change?', required: true, maxLength: MAX_TEXT },
   });
   if (note !== null) actions.close({ verdict: 'rejected', note });
 }
@@ -112,7 +114,7 @@ export async function askIntent(actions: ReviewActions, review: Review): Promise
   const text = await ask({
     title: isWhole ? 'What is this code meant to do?' : 'What was this change meant to do?',
     confirm: 'Save',
-    input: { label: 'Intent, in your own words', initial: review.intent },
+    input: { label: 'Intent, in your own words', initial: review.intent, maxLength: MAX_TEXT },
   });
   if (text !== null) actions.edit({ intent: text });
 }
@@ -121,7 +123,7 @@ export async function askTitle(actions: ReviewActions, title: string): Promise<v
   const text = await ask({
     title: 'Rename review',
     confirm: 'Save',
-    input: { label: 'Title', initial: title, required: true },
+    input: { label: 'Title', initial: title, required: true, maxLength: MAX_TITLE },
   });
   if (text !== null) actions.edit({ title: text });
 }

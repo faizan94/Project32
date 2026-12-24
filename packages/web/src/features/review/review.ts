@@ -3,15 +3,15 @@ import {
   EMPTY,
   type RefList,
   type Review,
-  type ReviewProgress,
   type ReviewState,
   type ReviewSummary,
   settleState,
   type SettleState,
   WORKTREE,
+  type ReviewProgress,
 } from '@p32/core';
 import { dateTime, day, shortSha } from '../../design/format.ts';
-import { type Drawn, drawnKey, isAllSeen } from '../../state/drawn.ts';
+import { CHECKED, type Drawn, drawnKey, hasUnseen, isAllSeen } from '../../state/drawn.ts';
 import type { Target } from '../../state/workspace.ts';
 
 const FIT_ORDER = { beyond: 0, unclear: 1, fits: 2 };
@@ -91,10 +91,14 @@ export function nextPath(paths: string[], current: string | undefined, open: str
 }
 
 /** What still has to happen before the review can be approved. */
-export function whyNot({ total, open, concern }: ReviewProgress): string {
+export function whyNot({ progress, baseMoved, review }: ReviewState): string {
+  const { total, open, concern } = progress;
+  if (baseMoved)
+    return `${shortSha(review.base.ref)} has moved. Compare with the new state to approve.`;
   if (total === 0) return 'Nothing changed, so there is nothing to approve.';
   if (open.length > 0)
     return `Look at ${open.length === 1 ? 'the last open file' : `${open.length} more files`} to approve.`;
+  if (concern === 0) return 'A file cannot be read now, so this cannot be approved.';
   return concern === 1 ? 'One file has a concern.' : `${concern} files have a concern.`;
 }
 
@@ -122,14 +126,15 @@ export function whyNoVerdict(paths: string[], state: ReviewState, drawn: AllDraw
   const [first] = missing;
   if (first === undefined) return '';
   if (paths.length > 1)
-    return `Look at every change first. ${missing.length} of ${paths.length} files were not fully on screen yet.`;
+    return `Look at every change first. ${missing.length} of ${paths.length} files were not fully looked at yet.`;
   const found = drawn[drawnKey(state.review.id, first)];
   if (!found) return 'Open the changes first. They were not on screen yet.';
   if (found.locked)
-    return 'This file cannot be read now. Close it in the other program, then read it again.';
+    return 'This file cannot be shown now, so it takes no verdict. The Changes tab says why.';
   if (found.fingerprint !== state.fingerprints[first])
     return 'This is not the code as it is now. Look at the changes again first.';
-  return `${found.seen.size} of ${found.total} changed parts seen.`;
+  if (hasUnseen(found)) return `${found.seen.size} of ${found.total} changed parts seen.`;
+  return `This text may hide changes. Tick "${CHECKED}" in the Changes tab first.`;
 }
 
 /** The first of these files that is open on the page and has parts that were not in view yet. */
@@ -140,7 +145,8 @@ export const withUnseenParts = (
 ): string | undefined =>
   notSeen(paths, state, drawn).find((path) => {
     const found = drawn[drawnKey(state.review.id, path)];
-    return found?.fingerprint === state.fingerprints[path] && !found?.locked;
+    if (!found || found.locked) return false;
+    return found.fingerprint === state.fingerprints[path] && hasUnseen(found);
   });
 
 /** The versions that were on screen, to send with a verdict. */

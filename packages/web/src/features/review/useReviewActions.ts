@@ -18,6 +18,8 @@ export interface ReviewActions {
   edit: (edit: ReviewEdit) => void;
   close: (request: ApprovalRequest) => void;
   reopen: () => void;
+  /** Compares with another commit of the base branch. */
+  moveBase: (sha: string) => void;
   busy: boolean;
 }
 
@@ -60,6 +62,7 @@ export function useReviewActions(state: ReviewState | undefined): ReviewActions 
     markSeen,
     edit: (edit) => run(() => api.editReview(id, edit)),
     close: (request) => mutate({ id, kind: 'decision', send: () => api.settle(id, request) }),
+    moveBase: (sha) => run(() => api.moveBase(id, { sha })),
     reopen: () => run(() => api.reopen(id)),
     busy: isPending,
   };

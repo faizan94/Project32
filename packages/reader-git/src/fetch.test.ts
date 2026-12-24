@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer as createHttp } from 'node:http';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,7 @@ const servers: Server[] = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) server.close();
   for (const dir of temps.splice(0))
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 function tempDir(): string {
@@ -148,7 +149,7 @@ describe('fetching branches', () => {
   });
 
   it('gives up on a server that never answers, and shows no password', async () => {
-    const url = await listen(createServer(() => {}));
+    const url = await listen(createServer((socket) => void socket.on('error', () => {})));
     const { root, run } = repo();
     run('remote', 'add', 'origin', url);
     const start = Date.now();

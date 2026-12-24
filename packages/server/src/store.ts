@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OverlaySchema, ReviewSchema, emptyOverlay, type Overlay, type Review } from '@p32/core';
 import { insidePath } from '@p32/reader-git';
+import { DATA_DIR } from '@p32/core';
 
 /**
  * Everything the tool saves, as plain files in `<project>/.p32`.
@@ -72,7 +73,7 @@ function createLocks() {
 }
 
 export function createStore(root: string): Store {
-  const dir = join(root, '.p32');
+  const dir = join(root, DATA_DIR);
   const lock = createLocks();
   // Reads and writes of one file never overlap. On Windows an overlap fails.
   const file = <T>(path: string, work: () => Promise<T>): Promise<T> =>
