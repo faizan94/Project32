@@ -1,0 +1,81 @@
+import { Command } from 'cmdk';
+import { useEffect, useState } from 'react';
+import { Dialog } from '../../design/Dialog.tsx';
+import { Slot, useAllActions } from '../../plugins/registry.tsx';
+import type { Action } from '../../plugins/types.ts';
+import { searchActions } from './search.ts';
+import { setPalette, usePalette } from './store.ts';
+
+/** Every action in the app, by typing or speaking. Opens with Ctrl K or Cmd K. */
+export function Palette() {
+  const open = usePalette((state) => state.open);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      setPalette(!usePalette.getState().open);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return open && <PaletteDialog />;
+}
+
+function PaletteDialog() {
+  const [text, setText] = useState('');
+  const actions = useAllActions();
+  const found = searchActions(actions, text);
+  const groups = Map.groupBy(found, (action) => action.group);
+  const run = (action: Action) => {
+    setPalette(false);
+    action.run();
+  };
+  return (
+    <Dialog bare title="Search or run a command" onClose={() => setPalette(false)}>
+      <Command shouldFilter={false} loop label="Commands" className="flex max-h-[60vh] flex-col">
+        <div className="flex items-center gap-2 border-b border-edge px-4">
+          <Command.Input
+            data-autofocus
+            value={text}
+            onValueChange={setText}
+            placeholder="Go to a box, or run a command"
+            className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
+          />
+          <Slot name="dictation" props={{ onText: setText }} />
+        </div>
+        <Command.List className="min-h-0 flex-1 overflow-auto p-1.5">
+          <Command.Empty className="p-8 text-center text-faint">
+            Nothing fits that text.
+          </Command.Empty>
+          {[...groups].map(([group, items]) => (
+            <Command.Group
+              key={group}
+              heading={group}
+              className="**:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-faint"
+            >
+              {items.map((action) => (
+                <Command.Item
+                  key={action.id}
+                  value={action.id}
+                  onSelect={() => run(action)}
+                  className="flex h-9 cursor-pointer items-center gap-2.5 rounded-control px-2.5 data-[selected=true]:bg-hover"
+                >
+                  {action.icon && (
+                    <action.icon size={15} className="shrink-0 text-faint" aria-hidden />
+                  )}
+                  <span className="shrink-0 truncate">{action.title}</span>
+                  {action.detail && (
+                    <span className="min-w-0 truncate text-xs text-faint">{action.detail}</span>
+                  )}
+                  {action.hint && (
+                    <span className="ml-auto shrink-0 text-xs text-faint">{action.hint}</span>
+                  )}
+                </Command.Item>
+              ))}
+            </Command.Group>
+          ))}
+        </Command.List>
+      </Command>
+    </Dialog>
+  );
+}

@@ -1,0 +1,47 @@
+import clsx from 'clsx';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+
+interface PopoverProps {
+  /** Draws the button that opens it. */
+  trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
+  children: (close: () => void) => ReactNode;
+  align?: 'left' | 'right';
+}
+
+export function Popover({ trigger, children, align = 'left' }: PopoverProps) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // This Escape is used up. It must not also clear the selection on the map.
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      {trigger({ open, toggle: () => setOpen(!open) })}
+      {open && (
+        <div
+          className={clsx(
+            'appear absolute top-full z-40 mt-2 max-h-[70vh] w-80 overflow-auto rounded-panel border border-edge bg-surface p-1.5 shadow-float',
+            align === 'left' ? 'left-0' : 'right-0',
+          )}
+        >
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}

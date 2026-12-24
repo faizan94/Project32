@@ -1,0 +1,87 @@
+import type { Box } from '@p32/core';
+import type { LucideIcon } from 'lucide-react';
+import type { ComponentType } from 'react';
+import type { Tone } from '../design/tone.ts';
+import type { Target, Workspace } from '../state/workspace.ts';
+
+export interface ToolProps {
+  target: Target;
+  workspace: Workspace;
+}
+
+/** A tab in the inspector. */
+export interface Tool {
+  id: string;
+  title: string;
+  icon: LucideIcon;
+  /** Lower comes first. The first tool that fits is open by default. */
+  order: number;
+  when: (props: ToolProps) => boolean;
+  Panel: ComponentType<ToolProps>;
+}
+
+/** Something the person can run from the command palette. */
+export interface Action {
+  id: string;
+  title: string;
+  group: string;
+  keywords?: string;
+  /** Faint text after the title, such as a path. Also searched. */
+  detail?: string;
+  icon?: LucideIcon;
+  /** Short text on the right, such as a key. */
+  hint?: string;
+  run: () => void;
+}
+
+/** A small sign on a box in the map. */
+export interface Mark {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  tone: Tone;
+}
+
+export interface Marks {
+  /** Signs by box id. */
+  signs: Record<string, Mark[]>;
+  /** Boxes to point out. The others are dimmed. */
+  highlight?: string[];
+}
+
+/** Named places in the page, and what a part gets when it is drawn there. */
+export interface SlotProps {
+  'top-left': object;
+  'top-center': object;
+  'top-right': object;
+  /** Left column. Drawn when the map is loaded. */
+  side: object;
+  /** Center of the page. Drawn when the map is loaded. */
+  main: object;
+  /** On top of the map. Drawn when the map is loaded. */
+  canvas: object;
+  /** Below the open inspector tab. */
+  'inspector-footer': ToolProps;
+  /** Next to the name of a changed file. */
+  'file-actions': { path: string };
+  /** Next to a text box. Gives spoken text. */
+  dictation: { onText: (text: string) => void };
+  /** Dialogs, key listeners and other parts without a fixed place. */
+  overlay: object;
+}
+export type SlotName = keyof SlotProps;
+
+export type Part = {
+  [S in SlotName]: { id: string; slot: S; order?: number; Component: ComponentType<SlotProps[S]> };
+}[SlotName];
+
+/** Everything one feature adds to the app. The shell knows only this shape. */
+export interface Feature {
+  id: string;
+  tools?: Tool[];
+  parts?: Part[];
+  /** A hook. Runs while the command palette is open. */
+  useActions?: () => Action[];
+  /** A hook. Gets the boxes on screen. */
+  useMarks?: (boxes: Box[]) => Marks;
+}

@@ -1,0 +1,171 @@
+@layer theme, base, xyflow, components, utilities;
+@import 'tailwindcss';
+@import './tokens.css';
+
+@theme inline {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-edge: var(--edge);
+  --color-edge-strong: var(--edge-strong);
+  --color-ink: var(--text);
+  --color-soft: var(--text-soft);
+  --color-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-added: var(--added);
+  --color-changed: var(--changed);
+  --color-removed: var(--removed);
+  --color-moved: var(--moved);
+  --radius-control: var(--radius-control);
+  --radius-panel: var(--radius-panel);
+  --shadow-box: var(--shadow-box);
+  --shadow-float: var(--shadow-float);
+  --default-transition-duration: var(--motion-fast);
+  --default-transition-timing-function: var(--ease);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  * {
+    border-color: var(--edge);
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge-strong) transparent;
+  }
+  /* A reviewer must see the exact characters, so => is never drawn as one arrow. */
+  code,
+  pre,
+  .font-mono {
+    font-variant-ligatures: none;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  dialog::backdrop {
+    background: var(--scrim);
+  }
+}
+
+@layer components {
+  .appear {
+    animation: appear var(--motion-soft) var(--ease);
+  }
+  /* Only seen when the wait is long enough to notice. */
+  .appear-late {
+    animation: appear var(--motion-soft) var(--ease) 400ms backwards;
+  }
+  .slide-in {
+    animation: slide-in var(--motion-soft) var(--ease);
+  }
+
+  .prose-answer {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .prose-answer > * + * {
+    margin-top: 0.75em;
+  }
+  .prose-answer :is(h1, h2, h3, h4) {
+    margin-top: 1.4em;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .prose-answer > :first-child {
+    margin-top: 0;
+  }
+  .prose-answer h1 {
+    font-size: 1.25em;
+  }
+  .prose-answer h2 {
+    font-size: 1.12em;
+  }
+  .prose-answer ul {
+    list-style: disc;
+  }
+  .prose-answer ol {
+    list-style: decimal;
+  }
+  .prose-answer :is(ul, ol) {
+    padding-left: 1.4em;
+  }
+  .prose-answer li + li {
+    margin-top: 0.3em;
+  }
+  .prose-answer code {
+    font-family: var(--font-code);
+    font-size: 0.9em;
+    background: var(--hover);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+  }
+  .prose-answer pre {
+    background: var(--canvas);
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-control);
+    padding: 0.75em 1em;
+    overflow-x: auto;
+  }
+  .prose-answer pre code {
+    background: none;
+    padding: 0;
+  }
+  .prose-answer a {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .prose-answer blockquote {
+    color: var(--text-soft);
+    border-left: 2px solid var(--edge-strong);
+    padding-left: 1em;
+  }
+  .prose-answer table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  .prose-answer :is(th, td) {
+    border: 1px solid var(--edge);
+    padding: 0.35em 0.7em;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .code-token {
+    color: var(--token-dark);
+  }
+  :root[data-theme='light'] .code-token {
+    color: var(--token-light);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}

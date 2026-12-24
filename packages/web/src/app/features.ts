@@ -1,0 +1,31 @@
+import { changes } from '../features/changes/index.ts';
+import { chat } from '../features/chat/index.ts';
+import { code } from '../features/code/index.ts';
+import { commandPalette } from '../features/command-palette/index.ts';
+import { explain } from '../features/explain/index.ts';
+import { goals } from '../features/goals/index.ts';
+import { make } from '../features/make/index.ts';
+import { map } from '../features/map/index.ts';
+import { model } from '../features/model/index.ts';
+import { notes } from '../features/notes/index.ts';
+import { review } from '../features/review/index.ts';
+import { theme } from '../features/theme/index.ts';
+import { voice } from '../features/voice/index.ts';
+import type { Feature } from '../plugins/types.ts';
+
+/** Every feature in the app. Remove a line and its folder to remove the feature. */
+export const features: Feature[] = [
+  map,
+  review,
+  goals,
+  code,
+  changes,
+  explain,
+  chat,
+  notes,
+  make,
+  model,
+  theme,
+  voice,
+  commandPalette,
+];

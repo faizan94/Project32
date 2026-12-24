@@ -1,0 +1,18 @@
+{
+  "name": "@p32/reader-code",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@p32/core": "workspace:*",
+    "oxc-parser": "^0.164.0",
+    "p-limit": "^7.3.3",
+    "strip-json-comments": "^5.0.3"
+  }
+}

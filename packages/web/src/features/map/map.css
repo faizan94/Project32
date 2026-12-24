@@ -1,0 +1,118 @@
+/* Look of the React Flow parts. All values come from the design tokens. */
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-dots-color-default: var(--dots);
+  --xy-connectionline-stroke: var(--accent);
+  --xy-connectionline-stroke-width: 2;
+  --xy-minimap-background-color: var(--surface);
+  --xy-minimap-mask-background-color: color-mix(in oklab, var(--canvas) 70%, transparent);
+  --xy-attribution-background-color: transparent;
+}
+.react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-panel);
+}
+.react-flow__minimap svg {
+  display: block;
+  width: 128px;
+  height: 86px;
+}
+.react-flow__attribution {
+  opacity: 0.5;
+}
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  box-shadow: none;
+}
+.react-flow__controls-button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: var(--surface);
+  color: var(--text-soft);
+  transition: background-color var(--motion-fast) var(--ease);
+}
+.react-flow__controls-button:hover {
+  background: var(--hover);
+}
+.react-flow__node {
+  border-radius: var(--radius-panel);
+  cursor: pointer;
+}
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.box {
+  transition:
+    opacity var(--motion-soft) var(--ease),
+    border-color var(--motion-fast) var(--ease),
+    background-color var(--motion-soft) var(--ease);
+}
+/* A second sheet behind the box says: there is more inside. */
+.box.box-stack {
+  box-shadow:
+    0 6px 0 -3px var(--surface),
+    0 6px 0 -2px var(--edge-strong);
+}
+.box .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease);
+}
+.react-flow__node:hover .react-flow__handle.source,
+.react-flow__handle.connectingto {
+  opacity: 1;
+}
+
+.line {
+  --line-color: var(--wire);
+  transition: opacity var(--motion-soft) var(--ease);
+}
+.line .react-flow__edge-path {
+  stroke: var(--line-color);
+  transition: stroke var(--motion-fast) var(--ease);
+}
+.line-arrow {
+  fill: var(--line-color);
+}
+.react-flow__edge {
+  cursor: pointer;
+}
+.react-flow__edge:hover .line {
+  --line-color: var(--text-soft);
+}
+.line-link {
+  --line-color: var(--accent);
+}
+.line-link .react-flow__edge-path {
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+}
+.line-added {
+  --line-color: var(--added);
+}
+.line-changed {
+  --line-color: var(--changed);
+}
+.line-removed {
+  --line-color: var(--removed);
+}
+.line-removed .react-flow__edge-path {
+  stroke-dasharray: 6 5;
+}
+.line-dim {
+  opacity: 0.35;
+}
+.line-selected,
+.react-flow__edge:hover .line-selected {
+  --line-color: var(--accent);
+}
