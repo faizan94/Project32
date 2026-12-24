@@ -59,7 +59,7 @@ export async function createHost(folder: string, port: number, options: HostOpti
     // Back to a folder that is still finishing. It is claimed already, by this server.
     const back = [...held].find((item) => item.key === key);
     if (back) return back;
-    // Claimed first: two servers on one folder would overwrite each other's verdicts.
+    // Claimed first: two servers on one folder would overwrite each other's decisions.
     const release = await claimFolder(root, port);
     try {
       const project = await createProject(root);

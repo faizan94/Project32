@@ -3,7 +3,16 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EMPTY, WORKTREE, type FilePatch, type MapDiff, type ReviewState } from '@p32/core';
-import { commitAll, git, makeRepo, openApp, settle, tempFolder, writeIn } from './test-folder.ts';
+import {
+  commitAll,
+  git,
+  makeRepo,
+  openApp,
+  pointOn,
+  settle,
+  tempFolder,
+  writeIn,
+} from './test-folder.ts';
 
 // Ways a change could be there without the person being told.
 
@@ -41,20 +50,24 @@ describe('a base that moves', () => {
     expect(moved.data.baseMoved).toEqual({ from, to });
     expect(paths(moved.data)).toEqual(['a.ts', 'b.ts']);
     const settled = await okAll(moved.data);
-    expect(settled.data.progress).toMatchObject({ ok: 2, canApprove: false });
+    expect(settled.data.standing).toMatchObject({ accepted: 1, canSign: true });
     const refused = await close(id);
     expect(refused.status).toBe(400);
     expect(refused.data.error).toContain('The base moved');
   });
 
   it('follows the branch when asked, and the record names what left and the exact commits', async () => {
-    const { root, id, from, to, state, okAll, choose, close, call } = await halfCommitted();
+    const { root, project, id, from, to, state, okAll, choose, close, call } =
+      await halfCommitted();
     expect((await choose('0'.repeat(40))).status).toBe(409);
+    const review = (await project.store.readReview(id))!;
+    await project.saveReview({ ...review, points: [pointOn('a.ts'), pointOn('b.ts')] });
     await okAll((await state(id)).data);
     const accepted = await choose(to);
     expect(accepted.data.baseMoved).toBeUndefined();
     expect(paths(accepted.data)).toEqual(['a.ts']);
-    expect(accepted.data.progress.canApprove).toBe(true); // the verdict on a.ts still holds
+    // The decision on a.ts still holds, because nothing in it changed.
+    expect(accepted.data.standing).toMatchObject({ total: 1, canSign: true });
     const closed = await close(id);
     expect(closed.data.review.approval?.baseSha).toBe(to);
     const record = readFileSync(join(root, closed.data.recordPath), 'utf8');
@@ -254,7 +267,7 @@ describe('files git keeps quiet about', () => {
     expect(paths(data)).toEqual(['<E8>.ts', '<E9>.ts', 'a.ts']);
     const url = `/reviews/${data.review.id}/patch?path=${encodeURIComponent('<E9>.ts')}`;
     expect((await call<FilePatch>('GET', url)).data.after).toBe('EVIL\n');
-    expect((await okAll(data)).data.progress.canApprove).toBe(true);
+    expect((await okAll(data)).data.standing.canSign).toBe(true);
   });
 
   it('shows the commit itself, not what a local "git replace" puts in its place', async () => {
@@ -352,7 +365,7 @@ describe('a submodule', () => {
     await settle();
     const second = await state(id);
     expect(second.data.fingerprints.lib).not.toBe(first.data.fingerprints.lib);
-    expect((await okAll(second.data)).data.progress.canApprove).toBe(true);
+    expect((await okAll(second.data)).data.standing.canSign).toBe(true);
   });
 });
 
@@ -366,7 +379,8 @@ describe('the record and the requests', () => {
     const id = data.review.id;
     const order = async () => {
       const record = await call<{ markdown: string }>('GET', `/reviews/${id}/record`);
-      return [...record.data.markdown.matchAll(/^\| (\S+\.ts) /gm)].map((match) => match[1]);
+      const files = /^- Files: (.*)$/m.exec(record.data.markdown)?.[1] ?? '';
+      return [...files.matchAll(/(\S+\.ts) \(/g)].map((match) => match[1]);
     };
     await okAll(data);
     expect(await order()).toEqual(['z.ts', 'a.ts']);
@@ -376,13 +390,13 @@ describe('the record and the requests', () => {
     expect(await order()).toEqual(['z.ts', 'a.ts']);
   });
 
-  it('takes an OK for a file named __proto__, and keeps it', async () => {
+  it('takes a decision on a file named __proto__, and keeps it', async () => {
     const root = tempFolder();
     writeIn(root, '__proto__', 'x\n');
     const { start, okAll, state, close } = await openApp(root);
     const { data } = await start(EMPTY, WORKTREE);
-    expect((await okAll(data)).data.progress).toMatchObject({ ok: 1, canApprove: true });
-    expect((await state(data.review.id)).data.progress.ok).toBe(1);
+    expect((await okAll(data)).data.standing.canSign).toBe(true);
+    expect((await state(data.review.id)).data.standing.canSign).toBe(true);
     expect((await close(data.review.id)).data.movedOn).toBe(false);
     expect((await state(data.review.id)).data.movedOn).toBe(false);
   });

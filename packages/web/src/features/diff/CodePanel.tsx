@@ -3,16 +3,9 @@ import clsx from 'clsx';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { LineCounts } from '../../design/Badge.tsx';
-import { statusLabel, statusTone, toneText } from '../../design/tone.ts';
+import { fileStatus, statusLabel, statusTone, toneText } from '../../design/tone.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 import { PatchView } from './PatchView.tsx';
-
-const statusOf = {
-  added: 'added',
-  modified: 'changed',
-  removed: 'removed',
-  renamed: 'moved',
-} as const;
 
 /** The changed lines of some files of the open change. One file is open at a time. */
 export function CodePanel({ paths }: { paths: string[] }) {
@@ -49,7 +42,7 @@ interface FileRowProps {
 }
 
 function FileRow({ file, open, onToggle }: FileRowProps) {
-  const status = statusOf[file.status];
+  const status = fileStatus[file.status];
   return (
     <button
       type="button"

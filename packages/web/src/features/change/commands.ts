@@ -42,7 +42,8 @@ import { type CurrentPoint, useCurrentPoint } from './useCurrentPoint.ts';
 import { type ReviewActions, useReviewActions } from './useReviewActions.ts';
 import { signStep } from './words.ts';
 
-const group = 'Change';
+/** Every command here is listed under the same name. */
+type Command = Omit<Action, 'group'>;
 
 /**
  * For steps only the person may take, on the page or in the palette. The server drops a command
@@ -68,7 +69,6 @@ export function useChangeCommands(): Action[] {
     {
       id: 'start-review',
       title: 'Start a change',
-      group,
       keywords: 'new review branch pull request check',
       icon: Plus,
       phrases: ['start a review', 'new change', 'new review'],
@@ -79,13 +79,12 @@ export function useChangeCommands(): Action[] {
     ...(state ? readCommands(state, actions, current) : []),
     ...(reviewId ? [leave] : []),
     ...reviews.flatMap((summary) => listed(summary, reviewId)),
-  ];
+  ].map((command) => ({ ...command, group: 'Change' }));
 }
 
-const branches: Action = {
+const branches: Command = {
   id: 'update-branches',
   title: 'Get latest branches',
-  group,
   keywords: 'fetch pull remote origin update refresh git',
   icon: RefreshCw,
   phrases: ['update the branches', 'fetch the branches'],
@@ -99,10 +98,9 @@ const branches: Action = {
   },
 };
 
-const leave: Action = {
+const leave: Command = {
   id: 'leave-review',
   title: 'Go back Home',
-  group,
   keywords: 'exit close leave',
   icon: LogOut,
   phrases: ['go home', 'go back'],
@@ -115,7 +113,7 @@ function openCommands(
   actions: ReviewActions,
   current: CurrentPoint,
   ai: AiStatus,
-): Action[] {
+): Command[] {
   const { review, standing } = state;
   const examples = review.examples?.length ?? 0;
   const { label, verdict } = signStep(state);
@@ -126,7 +124,6 @@ function openCommands(
           {
             id: 'run-examples',
             title: `Run ${plural(examples, 'example')}`,
-            group,
             keywords: 'test try check',
             icon: Play,
             ...byHand,
@@ -140,7 +137,6 @@ function openCommands(
           {
             id: 'sign',
             title: label,
-            group,
             keywords: 'approve sign off finish',
             icon: Stamp,
             ...byHand,
@@ -151,7 +147,6 @@ function openCommands(
           {
             id: 'whats-left',
             title: 'What is left before I can sign?',
-            group,
             keywords: 'approve sign off open',
             icon: Stamp,
             phrases: ['what is left', 'can i sign'],
@@ -161,7 +156,6 @@ function openCommands(
     {
       id: 'send-back-change',
       title: 'Send the whole change back',
-      group,
       keywords: 'reject',
       icon: CornerUpLeft,
       ...byHand,
@@ -172,7 +166,6 @@ function openCommands(
           {
             id: 'check-change',
             title: review.points ? 'Let the AI read this change again' : 'Check this change',
-            group,
             keywords: 'ai points examples draft',
             icon: Sparkles,
             askFirst: 'Let the AI read this change?',
@@ -183,7 +176,6 @@ function openCommands(
     {
       id: 'edit-intent',
       title: 'Change what I wanted',
-      group,
       keywords: 'intent goal meant',
       icon: Pencil,
       run: () => void askIntent(actions, review),
@@ -191,7 +183,6 @@ function openCommands(
     {
       id: 'rename-review',
       title: 'Rename this change',
-      group,
       keywords: 'title',
       icon: Pencil,
       run: () => void askTitle(actions, review.title),
@@ -200,11 +191,10 @@ function openCommands(
 }
 
 /** The same path as the buttons and keys, so what is not on screen cannot be decided here either. */
-const decisions = ({ decide }: CurrentPoint): Action[] => [
+const decisions = ({ decide }: CurrentPoint): Command[] => [
   {
     id: 'accept-point',
     title: 'Accept this point',
-    group,
     keywords: 'ok yes',
     hint: 'A',
     icon: Check,
@@ -214,7 +204,6 @@ const decisions = ({ decide }: CurrentPoint): Action[] => [
   {
     id: 'send-back-point',
     title: 'Send this point back',
-    group,
     keywords: 'no wrong reject',
     hint: 'B',
     icon: CornerUpLeft,
@@ -224,7 +213,6 @@ const decisions = ({ decide }: CurrentPoint): Action[] => [
   {
     id: 'engineer-point',
     title: 'Send this point to an engineer',
-    group,
     keywords: 'help ask',
     hint: 'E',
     icon: UserCog,
@@ -238,7 +226,7 @@ function readCommands(
   { review, standing }: ReviewState,
   actions: ReviewActions,
   { points, point }: CurrentPoint,
-): Action[] {
+): Command[] {
   const ids = points.map(({ id }) => id);
   const next = nextOpen(ids, point?.id ?? null, standing.open.length > 0 ? standing.open : ids);
   return [
@@ -247,7 +235,6 @@ function readCommands(
           {
             id: 'next-point',
             title: 'Next point',
-            group,
             keywords: 'open undecided',
             icon: ArrowDown,
             phrases: ['next', 'next one', 'next point'],
@@ -260,7 +247,6 @@ function readCommands(
           {
             id: 'show-code',
             title: 'Show or hide the code',
-            group,
             keywords: 'diff files changes',
             hint: 'C',
             icon: Code,
@@ -272,7 +258,6 @@ function readCommands(
     {
       id: 'record',
       title: 'Show the record',
-      group,
       keywords: 'approval export',
       icon: FileCheck2,
       phrases: ['show the record', 'open the record'],
@@ -283,7 +268,6 @@ function readCommands(
           {
             id: 'reopen',
             title: 'Reopen this change',
-            group,
             icon: Undo2,
             ...byHand,
             run: () => void askReopen(actions),
@@ -295,15 +279,14 @@ function readCommands(
 
 const STATE = { open: 'open', approved: 'signed', rejected: 'sent back' };
 
-function listed(summary: ReviewSummary, reviewId: string | null): Action[] {
+function listed(summary: ReviewSummary, reviewId: string | null): Command[] {
   const { id, title, state } = summary;
   // Changes can have the same title.
   const detail = dateTime(summary.createdAt);
-  const remove: Action = {
+  const remove: Command = {
     id: `delete-${id}`,
     title: `Delete ${title}`,
     detail,
-    group,
     keywords: 'remove',
     icon: Trash2,
     danger: true,
@@ -316,7 +299,6 @@ function listed(summary: ReviewSummary, reviewId: string | null): Action[] {
       id: `review-${id}`,
       title: `Open ${title}`,
       detail,
-      group,
       keywords: 'switch review',
       hint: STATE[state],
       icon: GitPullRequestArrow,

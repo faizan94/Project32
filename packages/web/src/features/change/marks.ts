@@ -46,7 +46,7 @@ const verdictMarks = {
 const staleMark: PointMark = { label: 'Look again', icon: History, tone: 'changed' };
 
 /** What the examples of a point gave together. One that failed or was not tried is never hidden. */
-export function resultOf(state: ReviewState, pointId: string): keyof typeof resultMarks {
+function resultOf(state: ReviewState, pointId: string): keyof typeof resultMarks {
   const results = examplesOf(state, pointId).map(
     ({ id }) => ownValue(state.outcomes, id)?.result ?? 'not tried',
   );
@@ -63,7 +63,7 @@ export const notCoveredMark: PointMark = {
 };
 
 /** The word for the kind of a point. A kind the AI chose is a guess, a label is not. */
-export function kindMark(point: ChangePoint): PointMark | null {
+function kindMark(point: ChangePoint): PointMark | null {
   const kind = kindOf(point);
   if (kind === 'rest') return notCoveredMark;
   if (kind !== 'extra') return null;

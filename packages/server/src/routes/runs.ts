@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { PRODUCT, type Example, type Run, type Runner } from '@p32/core';
 import { createNodeRunner } from '@p32/runner-node';
+import { hidesErrors } from '../ai/examples.ts';
 import { HttpError, bad } from '../errors.ts';
 import { pool, type Project } from '../project.ts';
 import { createReviewing, mustBeOpen, now, parse } from '../reviewing.ts';
@@ -17,6 +18,8 @@ const RunsBody = z.object({
 
 const TIME_LIMIT_MS = 10_000;
 const AT_ONCE = 4;
+const HIDES_ERRORS =
+  'its script catches errors, so its value could be a guess. Draft the examples again.';
 // What is kept of all that the code printed.
 const MAX_OUTPUT = 4_000;
 
@@ -37,13 +40,13 @@ export function runRoutes(project: Project, runner: Runner = createNodeRunner())
     if (reason) throw new HttpError(503, reason);
     if (busy) throw new HttpError(409, 'Examples are running already. Wait until they are done.');
 
+    const signal = c.req.raw.signal;
     busy = true;
     try {
       project.refresh();
       const { version, baseSha, headSha, blocked } = await project.reviewChange(review);
       const [locked] = Object.keys(blocked);
       if (locked) throw new HttpError(409, `${locked} cannot be read, so nothing was run.`);
-      const signal = c.req.raw.signal;
       const runs = await runBoth(project, runner, examples, { baseSha, headSha, version }, signal);
 
       const state = await update(review.id, async (latest) => {
@@ -62,6 +65,8 @@ export function runRoutes(project: Project, runner: Runner = createNodeRunner())
         return note(latest, { type: 'runs', detail: `agreed to run examples: ${examples.length}` });
       });
       return c.json(state);
+    } catch (error) {
+      throw signal.aborted ? new HttpError(409, 'The run was stopped.') : error;
     } finally {
       busy = false;
     }
@@ -106,7 +111,9 @@ async function runBoth(
     );
     const jobs = examples.flatMap(({ id, script }) => sides.map((at) => ({ ...at, id, script })));
     return await allDone(jobs, AT_ONCE, async ({ id, script, side, sha, dir }): Promise<Run> => {
-      const answer = await runner.run({ dir, script, timeoutMs: TIME_LIMIT_MS, signal });
+      const answer = hidesErrors(script)
+        ? { problem: HIDES_ERRORS, output: '', ms: 0 }
+        : await runner.run({ dir, script, timeoutMs: TIME_LIMIT_MS, signal });
       return {
         exampleId: id,
         side,

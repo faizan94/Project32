@@ -99,17 +99,15 @@ export function mapRoutes(project: Project): Hono {
     return c.json(await git.refs());
   });
 
-  app.get('/map', async (c) => c.json(await project.mapAt(c.req.query('ref'))));
+  app.get('/map', async (c) => c.json(await project.mapAt()));
 
   app.get('/file', async (c) => {
     const path = safePath(c.req.query('path'));
-    const ref = c.req.query('ref') || WORKTREE;
-    const text = await git.fileAt(ref, path).catch((error: Error) => {
+    const text = await git.fileAt(WORKTREE, path).catch((error: Error) => {
       throw bad(error.message.split('\n')[0] ?? 'Cannot read this file.');
     });
     const body: FileContent = {
       path,
-      ref,
       text: unix(text ?? ''),
       language: languageOf(path),
       missing: text === null,

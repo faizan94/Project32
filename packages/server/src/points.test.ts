@@ -7,17 +7,18 @@ import {
   type ReviewState,
   type ReviewSummary,
 } from '@p32/core';
-import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from './test-folder.ts';
+import {
+  commitAll,
+  git,
+  makeRepo,
+  openApp,
+  pointOn,
+  tempFolder,
+  writeIn,
+  type Answer,
+} from './test-folder.ts';
 
-type Answer = ReviewState & { error?: string };
-const point = (id: string, files: string[]): ChangePoint => ({
-  id,
-  text: `Text ${id}`,
-  kind: 'asked',
-  files,
-  worry: '',
-  by: 'ai',
-});
+const point = (id: string, files: string[]): ChangePoint => ({ ...pointOn(...files), id });
 const example = (id: string, pointId: string): Example => ({
   id,
   pointId,
@@ -195,7 +196,9 @@ describe('signing', () => {
     const refused = await close(id);
     expect(refused.status).toBe(400);
     expect(refused.data.error).toContain('1 point to decide');
-    expect((await close(id, 'rejected')).status).toBe(400);
+    const { version } = (await state(id)).data;
+    const send = (body: object) => call<Answer>('POST', `${at}/approval`, body);
+    expect((await send({ verdict: 'rejected', note: ' ', version })).status).toBe(400);
 
     await accept('p');
     const signed = (await close(id)).data;
@@ -222,6 +225,25 @@ describe('signing', () => {
     // Opened again, it shows the code of today.
     await call('DELETE', `${at}/approval`);
     expect((await state(id)).data.standing).toMatchObject({ stale: ['p'], canSign: false });
+  });
+});
+
+describe('a signature on a version that is not on screen any more', () => {
+  it('is refused, and so is a send back', async () => {
+    const { call, accept, commit, state, id, at } = await reviewed([
+      point('p', ['b.ts', 'c.ts', 'pay/a.ts']),
+    ]);
+    const { version } = (await accept('p')).data;
+    const send = (verdict: string, seen?: string) =>
+      call<Answer>('POST', `${at}/approval`, { verdict, note: 'Fine.', version: seen });
+    commit('b.ts', 'export const v = 3;\n');
+    await accept('p');
+    for (const verdict of ['approved', 'rejected']) {
+      expect((await send(verdict, version)).status).toBe(409);
+      expect((await send(verdict)).status).toBe(400);
+    }
+    expect((await state(id)).data.review.approval).toBeUndefined();
+    expect((await send('approved', (await state(id)).data.version)).status).toBe(200);
   });
 });
 

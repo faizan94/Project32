@@ -35,7 +35,8 @@ export const mainPoint = (points: ChangePoint[]): ChangePoint | undefined =>
 
 /**
  * Worked cases for a change, each with a script that gives one value. Nothing is run here.
- * `kept` are the examples that stay. `dropped` counts the ones about something nobody asked for.
+ * `kept` are the examples that stay. `dropped` counts the ones about something nobody asked for,
+ * `unclear` the ones whose script could pass an error off as a value.
  */
 export async function draftExamples(
   project: Project,
@@ -45,7 +46,7 @@ export async function draftExamples(
   kept: Example[],
   newId: () => string,
   ask: Ask,
-): Promise<{ examples: Example[]; dropped: number }> {
+): Promise<{ examples: Example[]; dropped: number; unclear: number }> {
   // Short names, so the AI can copy them. The worries stay out: a checker looks for itself.
   const ids = new Map(points.map((point, i) => [`p${i + 1}`, point]));
   const wishes = sentencesOf(review.intent);
@@ -64,7 +65,8 @@ export async function draftExamples(
   const answer = await ask(SYSTEM.examples, prompt, examplesSchema(wishes));
   const all = itemsOf(answer, 'examples', DraftItem);
   const asked = all.filter(({ sentence }) => isIn(review.intent, sentence));
-  const drafts = asked.slice(0, MAX_EXAMPLES);
+  const usable = asked.filter(canBeJudged);
+  const drafts = usable.slice(0, MAX_EXAMPLES);
   const right = await askBlind(review.intent, drafts, ask);
 
   const at = new Date().toISOString();
@@ -82,7 +84,11 @@ export async function draftExamples(
       at,
     };
   });
-  return { examples, dropped: all.length - asked.length };
+  return {
+    examples,
+    dropped: all.length - asked.length,
+    unclear: asked.length - usable.length,
+  };
 }
 
 /** The sentences and lines a person wrote, each once. */
@@ -94,6 +100,14 @@ const sentencesOf = (intent: string): string[] => [
       .filter(Boolean),
   ),
 ];
+
+/** True when an error could end up looking like a value. Then nobody knows what was measured. */
+export const hidesErrors = (script: string): boolean =>
+  /\b(try|catch|then)\b|\bPromise\s*\.\s*(any|race|allSettled)\b/.test(script);
+
+/** What an attempt gives holds the words of an error, so only the old code can say if it is right. */
+const canBeJudged = ({ script, sameAsBefore }: DraftItem): boolean =>
+  !hidesErrors(script) && (sameAsBefore || !/\battempt\b/.test(script));
 
 const words = (text: string): string =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');

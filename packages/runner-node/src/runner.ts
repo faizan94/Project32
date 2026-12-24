@@ -86,7 +86,8 @@ async function read(report: Report, copy: string): Promise<Pick<RunAnswer, 'actu
   if (report.odd) return { problem: `it gave back ${report.odd}, not one plain value.` };
   if (typeof report.actual === 'string' && report.actual.length > MAX_TEXT)
     return { problem: `it gave back a text of more than ${MAX_TEXT} characters.` };
-  return { actual: report.actual ?? null };
+  const { actual = null } = report;
+  return { actual: typeof actual === 'string' ? withoutPlace(actual, copy) : actual };
 }
 
 /** An error of Node in words, so the person knows what is missing. */

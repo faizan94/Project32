@@ -88,7 +88,6 @@ export const stateOf = (
     ...(points && { points }),
     ...review,
   },
-  progress: { total: 0, ok: 0, concern: 0, stale: [], open: [], canApprove: false },
   version: 'v1',
   evidence: Object.fromEntries((points ?? []).map(({ id }) => [id, 'e1'])),
   outcomes: {},

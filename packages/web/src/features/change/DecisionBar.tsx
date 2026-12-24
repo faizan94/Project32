@@ -12,6 +12,12 @@ interface DecisionBarProps {
   busy: boolean;
 }
 
+const BUTTONS = [
+  { verdict: 'engineer', text: 'Send to engineer', key: 'E', icon: UserCog },
+  { verdict: 'sent back', text: 'Send back', key: 'B', icon: CornerUpLeft },
+  { verdict: 'accepted', text: 'Accept', key: 'A', icon: Check },
+] as const;
+
 /** Decides the open point. The keys do the same, see useChangeKeys. */
 export function DecisionBar({ current, state, busy }: DecisionBarProps) {
   const { point, blocked, decide, undo } = current;
@@ -20,7 +26,6 @@ export function DecisionBar({ current, state, busy }: DecisionBarProps) {
   const { decision } = point;
   const closed = state.review.approval !== undefined;
   const isDecided = decision !== undefined && !state.standing.open.includes(point.id);
-  const reason = blocked('accepted');
   return (
     <footer
       aria-label="Your decision"
@@ -34,45 +39,31 @@ export function DecisionBar({ current, state, busy }: DecisionBarProps) {
             : 'The code or a result changed after your decision.'
           : closed
             ? 'No decision on this point.'
-            : reason}
+            : blocked('accepted')}
       </p>
       {!closed && isDecided && (
         <Button icon={Undo2} disabled={busy} onClick={undo}>
           Undo
         </Button>
       )}
-      {!closed && !isDecided && (
-        <>
-          <Button
-            icon={UserCog}
-            aria-keyshortcuts="E"
-            title="Key: E"
-            disabled={busy || blocked('engineer') !== ''}
-            onClick={() => void decide('engineer')}
-          >
-            Send to engineer
-          </Button>
-          <Button
-            icon={CornerUpLeft}
-            aria-keyshortcuts="B"
-            title="Key: B"
-            disabled={busy || blocked('sent back') !== ''}
-            onClick={() => void decide('sent back')}
-          >
-            Send back
-          </Button>
-          <Button
-            icon={Check}
-            variant="primary"
-            aria-keyshortcuts="A"
-            title={reason || 'Key: A'}
-            disabled={busy || reason !== ''}
-            onClick={() => void decide('accepted')}
-          >
-            Accept
-          </Button>
-        </>
-      )}
+      {!closed &&
+        !isDecided &&
+        BUTTONS.map(({ verdict, text, key, icon }) => {
+          const why = blocked(verdict);
+          return (
+            <Button
+              key={verdict}
+              icon={icon}
+              variant={verdict === 'accepted' ? 'primary' : 'soft'}
+              aria-keyshortcuts={key}
+              title={why || `Key: ${key}`}
+              disabled={busy || why !== ''}
+              onClick={() => void decide(verdict)}
+            >
+              {text}
+            </Button>
+          );
+        })}
     </footer>
   );
 }

@@ -7,6 +7,7 @@ import {
   pointOrder,
   type ReviewState,
 } from '@p32/core';
+import { plural } from '../../design/format.ts';
 
 /** The points in the order of the screen. It never follows the order of the AI. */
 export const orderedPoints = ({ review, outcomes, needsEngineer }: ReviewState): ChangePoint[] =>
@@ -46,9 +47,7 @@ export function whyNoDecision(
   if (shown.evidence !== ownValue(state.evidence, shown.point.id))
     return 'The code or a result changed. Look at this point again.';
   const left = verdict === 'accepted' ? codeToSee(shown, state).length : 0;
-  if (left > 0)
-    return `Open the code of ${left === 1 ? '1 more file' : `${left} more files`} first.`;
-  return '';
+  return left > 0 ? `Open the code of ${plural(left, 'more file')} first.` : '';
 }
 
 /** Why the person has to write a note to accept this, or ''. */

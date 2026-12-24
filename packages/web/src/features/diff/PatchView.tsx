@@ -8,7 +8,9 @@ import { errorText } from '../../api/client.ts';
 import { keys, queryClient, useReviewPatch } from '../../api/queries.ts';
 import { Button, IconButton } from '../../design/Button.tsx';
 import { CodeText } from '../../design/CodeLines.tsx';
+import { plural } from '../../design/format.ts';
 import { Empty, Failed, Loading, Notice } from '../../design/States.tsx';
+import { toneText } from '../../design/tone.ts';
 import { useSettings } from '../../state/settings.ts';
 import { type DiffBlock, type DiffRow, foldRows, lineDiff } from './lineDiff.ts';
 
@@ -121,7 +123,7 @@ function Folded({ rows, tokensFor }: RowsProps) {
       className="sticky left-0 my-1 flex h-6 items-center gap-2 px-4 font-sans text-faint transition-colors hover:text-ink"
     >
       <UnfoldVertical size={12} aria-hidden />
-      Show {rows.length} unchanged {rows.length === 1 ? 'line' : 'lines'}
+      Show {plural(rows.length, 'unchanged line')}
     </button>
   );
 }
@@ -139,7 +141,7 @@ function Row({ row, tokens }: { row: DiffRow; tokens: CodeToken[] | undefined })
     >
       <span className="w-10 shrink-0 pr-2 text-right text-faint select-none">{row.before}</span>
       <span className="w-10 shrink-0 pr-2 text-right text-faint select-none">{row.after}</span>
-      <span className={clsx('w-4 shrink-0 select-none', row.kind !== 'same' && toneOf[row.kind])}>
+      <span className={clsx('w-4 shrink-0 select-none', row.kind !== 'same' && toneText[row.kind])}>
         {signs[row.kind]}
       </span>
       <code className="min-w-0 flex-1">
@@ -148,5 +150,3 @@ function Row({ row, tokens }: { row: DiffRow; tokens: CodeToken[] | undefined })
     </div>
   );
 }
-
-const toneOf = { added: 'text-added', removed: 'text-removed' };

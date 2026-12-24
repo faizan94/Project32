@@ -42,15 +42,6 @@ export function filesUnder(index: MapIndex, id: string): Box[] {
   return (index.children.get(id) ?? []).flatMap((child) => filesUnder(index, child.id));
 }
 
-/** True when a is b, or one sits inside the other. */
-export function related(index: MapIndex, a: string, b: string): boolean {
-  if (a === b) return true;
-  return (
-    ancestors(index, a).some((box) => box.id === b) ||
-    ancestors(index, b).some((box) => box.id === a)
-  );
-}
-
 export type LineChange = 'added' | 'removed' | 'changed';
 /** A line as drawn in one view. It may stand for many lines between deeper boxes. */
 export type ViewLine = Line & { change?: LineChange };
@@ -139,29 +130,6 @@ export function viewAt(
   return { boxes, lines };
 }
 
-/** The business floor: goals and the lines between them. */
-export function businessView(map: MapDoc): MapView {
-  const boxes = map.boxes.filter((box) => box.floor === 'business');
-  const ids = new Set(boxes.map((box) => box.id));
-  const lines = map.lines.filter((l) => l.kind === 'link' && ids.has(l.from) && ids.has(l.to));
-  return { boxes, lines };
-}
-
-/** Box ids a goal points to with 'realizes' lines. */
-export function realizedBy(map: MapDoc, goalId: string): string[] {
-  return map.lines.filter((l) => l.kind === 'realizes' && l.from === goalId).map((l) => l.to);
-}
-
-/** Goals that a box, or anything above or below it, carries out. */
-export function goalsFor(map: MapDoc, index: MapIndex, boxId: string): Box[] {
-  const goalIds = new Set(
-    map.lines
-      .filter((l) => l.kind === 'realizes' && related(index, l.to, boxId))
-      .map((l) => l.from),
-  );
-  return map.boxes.filter((box) => goalIds.has(box.id));
-}
-
 /** Puts the person's layer on top of a read map. Lines with a missing end are dropped. */
 export function applyOverlay(map: MapDoc, overlay: Overlay): MapDoc {
   const boxes = [
@@ -170,7 +138,6 @@ export function applyOverlay(map: MapDoc, overlay: Overlay): MapDoc {
       title: overlay.titles[box.id] ?? box.title,
       summary: overlay.summaries[box.id] ?? box.summary,
     })),
-    ...overlay.goals,
   ];
   const ids = new Set(boxes.map((box) => box.id));
   const links = overlay.links.filter((l) => ids.has(l.from) && ids.has(l.to));

@@ -111,17 +111,23 @@ function gitFor(root: string): Git {
       out.trim(),
     ));
 
+  /** Full ids that were found before. A commit never changes, so git is asked once for each. */
+  const known = new Set<string>();
+
   async function resolve(ref: string): Promise<string> {
+    if (known.has(ref)) return ref;
     if (ref === EMPTY || ref === (await emptyTree())) return emptyTree();
     const sha = await findCommit(root, ref);
     if (!sha) throw new Error(`Unknown ref: ${ref}`);
+    known.add(sha);
     return sha;
   }
 
   async function mergeBase(a: string, b: string): Promise<string> {
     // Nothing is the start of everything.
-    if ((await resolve(a)) === (await emptyTree())) return emptyTree();
-    const output = await gitMaybe(root, ['merge-base', await resolve(a), await resolve(b)]);
+    const from = await resolve(a);
+    if (from === (await emptyTree())) return from;
+    const output = await gitMaybe(root, ['merge-base', from, await resolve(b)]);
     if (!output) throw new Error(`No common history between ${a} and ${b}`);
     return output.trim();
   }

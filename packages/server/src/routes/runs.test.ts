@@ -1,11 +1,24 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { EMPTY, WORKTREE, type Example, type ReviewState } from '@p32/core';
 import { createApp } from '../app.ts';
 import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from '../test-folder.ts';
+
+// A temp folder of its own: other tests may be running examples at the same time.
+const temp = mkdtempSync(join(tmpdir(), 'p32-runs-test-'));
+process.env.TEMP = process.env.TMPDIR = temp;
+afterAll(() => rmSync(temp, { recursive: true, force: true, maxRetries: 5 }));
 
 const copies = (): string[] => readdirSync(tmpdir()).filter((name) => name.startsWith('p32-run-'));
 const DB =
@@ -100,6 +113,39 @@ describe('runs', () => {
     expect(data.review.log.at(-1)).toMatchObject({ type: 'runs', by: 'Tester' });
     expect(copies()).toEqual(before);
     expect(git(root, 'status', '--porcelain')).toBe(status);
+  }, 60_000);
+
+  it('tell a refusal by its words, and do not run a script that catches errors', async () => {
+    const pay = (rule: string) =>
+      `export const pay = (r: string) => { if (${rule}) throw new Error('Not allowed'); };\n`;
+    const { run } = await shop(
+      [
+        example(
+          'told',
+          "import { pay } from './src/pay.ts';\nexport default ({ attempt }) => attempt(() => pay('customer'));",
+          { sameAsBefore: true, case: 'before' },
+        ),
+        example('hidden', 'export default () => { try { return gone(); } catch { return 0; } };'),
+      ],
+      (root) => {
+        git(root, 'checkout', '-q', 'main');
+        writeIn(root, 'src/pay.ts', pay("r !== 'admin'"));
+        commitAll(root);
+        git(root, 'checkout', '-q', 'topic');
+        git(root, 'merge', '-q', 'main', '-m', 'merge');
+        writeIn(root, 'src/pay.ts', pay('false'));
+      },
+    );
+    const { data } = await run();
+    expect(data.outcomes.told).toMatchObject({
+      result: 'failed',
+      base: { actual: 'stopped: Not allowed' },
+      head: { actual: 'went through' },
+    });
+    expect(data.outcomes.hidden).toMatchObject({
+      result: 'not tried',
+      head: { problem: expect.stringContaining('catches errors') },
+    });
   }, 60_000);
 
   it('can be for one example, and replace only its old runs', async () => {

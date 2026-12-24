@@ -113,6 +113,36 @@ describe('no value', () => {
   });
 });
 
+describe('an attempt', () => {
+  const trying = (code: string) =>
+    run(folder(), `export default ({ attempt }) => attempt(async () => { ${code} });`);
+
+  it('tells a refusal in the words of the code, and never guesses', async () => {
+    expect((await trying("throw new Error('Not allowed')")).actual).toBe('stopped: Not allowed');
+    expect((await trying('return 5')).actual).toBe('went through');
+  });
+
+  it.each([
+    ['a mistake in the code', 'null.x', 'Cannot read properties of null'],
+    ['a missing package', "await import('left-pad')", 'it needs the package left-pad.'],
+  ])('is no value after %s', async (_, code, problem) => {
+    const answer = await trying(code);
+    expect(answer.problem).toContain(problem);
+    expect(answer).not.toHaveProperty('actual');
+  });
+
+  it('cannot be turned into another value, nor can an error nobody waited for', async () => {
+    const other = await run(
+      folder(),
+      "export default async ({ attempt }) => { await attempt(() => { throw new Error('No'); }); return 'refused'; };",
+    );
+    expect(other.problem).toBe('Not told by the script: stopped: No');
+    const lost = await run(folder(), giving("void Promise.reject(new Error('Lost')); return 1;"));
+    expect(lost).not.toHaveProperty('actual');
+    expect(lost.problem).toBe('it ended before it gave a value.');
+  });
+});
+
 describe('what the code may not do', () => {
   // The script catches the error, as one that measures a refusal does.
   const caught = (code: string) => giving(`try { ${code} } catch {} return 'refused';`);

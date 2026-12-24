@@ -2,7 +2,7 @@ import type { NewReview, PullRequestRefs, ReviewState } from '@p32/core';
 import { api } from '../../api/client.ts';
 import { forgetReview, keys, queryClient } from '../../api/queries.ts';
 
-export interface Pull {
+interface Pull {
   number: number;
   /** Fetched before, and its note was on screen. */
   read?: PullRequestRefs | undefined;

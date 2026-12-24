@@ -6,12 +6,11 @@ export const FloorSchema = z.enum(FLOORS);
 export type Floor = z.infer<typeof FloorSchema>;
 
 /**
- * goal: typed by the person (business floor).
  * part: a part of the product, made from an overlay part (business floor).
  * group: a folder-like part of the system (architecture floor).
  * file: one source file (code floor).
  */
-export const BoxKindSchema = z.enum(['goal', 'part', 'group', 'file']);
+export const BoxKindSchema = z.enum(['part', 'group', 'file']);
 export type BoxKind = z.infer<typeof BoxKindSchema>;
 
 /** A named thing inside a file, such as a function or class. */
@@ -32,7 +31,7 @@ export const BoxSchema = z.object({
   parentId: z.string().nullable(),
   title: z.string(),
   summary: z.string(),
-  /** Repo relative path with forward slashes. Empty for goals. */
+  /** Repo relative path with forward slashes. Empty for parts. */
   path: z.string(),
   /** Files under this box. 1 for a file box. */
   fileCount: z.number().int(),
@@ -46,9 +45,8 @@ export type Box = z.infer<typeof BoxSchema>;
 /**
  * import: found in code by a reader, always file to file.
  * link: drawn by the person, between any two boxes.
- * realizes: a goal is carried out by a group or file.
  */
-export const LineKindSchema = z.enum(['import', 'link', 'realizes']);
+export const LineKindSchema = z.enum(['import', 'link']);
 export type LineKind = z.infer<typeof LineKindSchema>;
 
 export const LineSchema = z.object({

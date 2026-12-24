@@ -82,6 +82,7 @@ A map of boxes and lines for reviewing and approving AI work. First job: code re
 - `packages/core`: map, overlay, review and plug-in contracts, plus pure logic. No I/O.
 - `packages/reader-code`, `packages/reader-git`: Readers.
 - `packages/worker-claude`: Worker.
+- `packages/runner-node`: Runner, for examples.
 - `packages/server`: local API and the `p32` command.
 - `packages/web`: the UI. One folder per feature under `src/features`.
 

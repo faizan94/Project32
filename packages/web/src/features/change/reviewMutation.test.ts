@@ -1,10 +1,9 @@
 import type { ReviewState } from '@p32/core';
 import { MutationObserver, QueryObserver } from '@tanstack/react-query';
-import { afterEach, expect, it, vi } from 'vitest';
-import { api } from '../../api/client.ts';
+import { afterEach, expect, it } from 'vitest';
 import { keys, queryClient } from '../../api/queries.ts';
 import { isShown, onToast } from '../../design/toast.tsx';
-import { closeAsSeen, reviewMutation, sendOnce } from './reviewMutation.ts';
+import { reviewMutation, sendOnce } from './reviewMutation.ts';
 
 const stateOf = (text: string) => ({ review: { title: text } }) as ReviewState;
 const later = <T>(value: T, ms: number) =>
@@ -12,7 +11,6 @@ const later = <T>(value: T, ms: number) =>
 
 afterEach(() => {
   queryClient.clear();
-  vi.restoreAllMocks();
 });
 
 it('writes an answer into the review it belongs to, also after a switch', async () => {
@@ -62,13 +60,4 @@ it('clears the error of a refused approval when an approval is taken', async () 
   await send(() => Promise.resolve(stateOf('a')));
   expect(isShown('roles.ts changed')).toBe(false);
   stop();
-});
-
-it('never signs a version that was not on screen', async () => {
-  vi.spyOn(api, 'review').mockResolvedValue({ ...stateOf('a'), version: 'v2' });
-  const settle = vi.spyOn(api, 'settle').mockResolvedValue(stateOf('signed'));
-  const request = { verdict: 'approved', note: '' } as const;
-  await expect(closeAsSeen('a', 'v1', request)).rejects.toThrow('The code changed');
-  expect(settle).not.toHaveBeenCalled();
-  expect(await closeAsSeen('a', 'v2', request)).toEqual(stateOf('signed'));
 });

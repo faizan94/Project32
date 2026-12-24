@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll } from 'vitest';
-import type { ReviewState, StreamEvent, WorkRequest } from '@p32/core';
+import type { ChangePoint, PointEvidence, ReviewState, StreamEvent, WorkRequest } from '@p32/core';
 import { createApp } from './app.ts';
 import { createProject } from './project.ts';
 
@@ -39,6 +39,18 @@ export function commitAll(root: string, message = 'change'): void {
   git(root, 'commit', '-q', '-m', message);
 }
 
+/** A point of the AI on some files. Such a point does not need its code to be looked at. */
+export const pointOn = (...files: string[]): ChangePoint => ({
+  id: files.join('+'),
+  text: `About ${files.join(', ')}`,
+  kind: 'asked',
+  files,
+  worry: '',
+  by: 'ai',
+});
+
+export type Answer = ReviewState & { error?: string };
+
 /** The app on a folder, plus helpers for the steps of a review. */
 export async function openApp(root: string) {
   const project = await createProject(root);
@@ -57,16 +69,29 @@ export async function openApp(root: string) {
   const start = (base: string, head: string, intent = '') =>
     call<ReviewState>('POST', '/reviews', { title: 'Check', intent, base, head });
   const state = (id: string) => call<ReviewState>('GET', `/reviews/${id}`);
-  const okAll = ({ review, fingerprints }: ReviewState) =>
-    call<ReviewState>('PUT', `/reviews/${review.id}/files`, {
-      paths: Object.keys(fingerprints),
-      verdict: 'ok',
-      fingerprints,
-    });
-  const close = (id: string, verdict: 'approved' | 'rejected' = 'approved') =>
-    call<ReviewState & { error?: string }>('POST', `/reviews/${id}/approval`, {
+  /**
+   * Accepts every point, after looking at all it needs. Starts without AI when there are no points.
+   * Stops at the first one that is refused, and gives the last answer.
+   */
+  async function okAll({ review }: ReviewState) {
+    const at = `/reviews/${review.id}`;
+    let last = await call<Answer>('POST', `${at}/points`);
+    for (const { id } of last.data.review?.points ?? []) {
+      const { data } = await call<PointEvidence>('GET', `${at}/points/${id}`);
+      const look = (path: string) => call('GET', `${at}/patch?path=${encodeURIComponent(path)}`);
+      await Promise.all(data.needsCode.map(look));
+      const decision = { verdict: 'accepted', note: '', evidence: data.evidence };
+      last = await call<Answer>('PUT', `${at}/points/${id}/decision`, decision);
+      if (last.status !== 200) break;
+    }
+    return last;
+  }
+  /** Signs or sends back the review as it is now. */
+  const close = async (id: string, verdict: 'approved' | 'rejected' = 'approved') =>
+    call<Answer>('POST', `/reviews/${id}/approval`, {
       verdict,
-      note: '',
+      note: verdict === 'rejected' ? 'Not yet.' : '',
+      version: (await state(id)).data.version,
     });
 
   /** Answers AI requests without the real AI, and keeps what was asked. */
@@ -87,5 +112,5 @@ export async function openApp(root: string) {
   return { project, call, start, state, okAll, close, fakeAi, events };
 }
 
-/** Reads reuse git lookups for a moment. Verdicts and approvals never do. */
+/** Reads reuse git lookups for a moment. Decisions and signatures never do. */
 export const settle = () => new Promise((done) => setTimeout(done, 800));

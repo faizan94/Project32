@@ -11,8 +11,7 @@ import {
   type Outcome,
   type Value,
 } from './points.ts';
-import { reviewState } from './progress.ts';
-import type { Approval, Review } from './review.ts';
+import { reviewState, type Approval, type Review } from './review.ts';
 import { counted } from './words.ts';
 
 /** A commit id cut to ten characters. Any words after it are kept. */
@@ -98,13 +97,17 @@ export function reviewRecord(
   parts: Part[],
   madeBy?: string[],
 ): string {
-  const { review, progress, standing, outcomes, needsEngineer, gaps } = state;
+  const { review, fingerprints, standing, outcomes, needsEngineer, gaps } = state;
   const { approval, examples = [] } = review;
   const points = pointOrder(review.points ?? [], examples, outcomes, needsEngineer);
   const tried = (example: Example): Outcome =>
     ownValue(outcomes, example.id) ?? { result: 'not tried', why: 'Not run on this version.' };
+  // In the order of `files`, which is the order to read them in.
   const list = (paths: string[]): string =>
-    paths.map((path) => fileWords(path, files)).join('; ') || 'none';
+    [...new Set([...files.map((file) => file.path), ...paths])]
+      .filter((path) => paths.includes(path))
+      .map((path) => fileWords(path, files))
+      .join('; ') || 'none';
   const out: string[] = [];
 
   // The approval has the last word on what head was. On disk it is still the files on disk.
@@ -203,7 +206,8 @@ export function reviewRecord(
   const judged = files.flatMap((file) => {
     const verdict = ownValue(review.files, file.path);
     if (!verdict) return [];
-    const word = progress.stale.includes(file.path) ? 'stale' : verdict.verdict;
+    const word =
+      verdict.fingerprint === ownValue(fingerprints, file.path) ? verdict.verdict : 'stale';
     return [
       `| ${cell(file.path)} | ${file.status} +${file.additions} -${file.deletions} | ${word} | ${cell(verdict.comment)} |`,
     ];

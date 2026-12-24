@@ -73,10 +73,35 @@ const describe = (value) => {
   return Array.isArray(value) ? 'a list' : `a value of type ${typeof value}`;
 };
 
+// Mistakes in the code or the script, and what Node refuses. No project says "no" this way.
+const isCrash = (error) =>
+  [TypeError, ReferenceError, RangeError, SyntaxError].some((kind) => error instanceof kind) ||
+  /^E[A-Z_]+$/.test(error?.code ?? '');
+
+let stopped;
+/**
+ * The one way for a script to measure a refusal. The words of the error are in the value, so
+ * nobody has to guess whether the code said no or something else went wrong.
+ */
+async function attempt(action) {
+  try {
+    await action();
+    return 'went through';
+  } catch (error) {
+    if (isCrash(error)) throw error;
+    stopped ??= `stopped: ${error?.message || error?.name || String(error)}`;
+    return stopped;
+  }
+}
+
 let answer;
 try {
   const run = (await import(pathToFileURL(file).href)).default;
-  const value = typeof run === 'function' ? await run() : run;
+  const value = typeof run === 'function' ? await run({ attempt }) : run;
+  // An error nobody waited for ends the process here, before a value is printed.
+  await new Promise((done) => setImmediate(done));
+  if (stopped !== undefined && value !== stopped)
+    throw new Error(`Not told by the script: ${stopped}`);
   const plain =
     value === null || ['string', 'boolean'].includes(typeof value) || Number.isFinite(value);
   answer = plain ? { actual: value } : { odd: describe(value) };

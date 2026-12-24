@@ -71,7 +71,9 @@ export function useCurrentPoint(
       const before = point.decision;
       // A decision from before comes back only when it was made on the same evidence.
       const back: DecisionRequest =
-        before?.evidence === shown.evidence ? before : { verdict: null, note: '' };
+        before?.evidence === shown.evidence
+          ? { verdict: before.verdict, note: before.note, evidence: before.evidence }
+          : { verdict: null, note: '' };
       // The hash of what was on screen, also when the code changed while the person wrote a note.
       const request = { verdict, note, evidence: shown.evidence };
       actions.decide(point.id, request, (next) => {
@@ -83,17 +85,9 @@ export function useCurrentPoint(
         toast(TAKEN[verdict], 'neutral', {
           label: 'Undo',
           run: () =>
-            actions.decide(
-              point.id,
-              {
-                verdict: back.verdict,
-                note: back.note,
-                ...(back.evidence && { evidence: back.evidence }),
-              },
-              () => {
-                if (usePlace.getState().reviewId === reviewId) go({ pointId: point.id });
-              },
-            ),
+            actions.decide(point.id, back, () => {
+              if (usePlace.getState().reviewId === reviewId) go({ pointId: point.id });
+            }),
         });
       });
     },

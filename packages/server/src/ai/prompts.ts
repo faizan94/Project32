@@ -27,10 +27,10 @@ Fields:
 - sentence: the sentence of the person it checks, copied exactly. Never the text of a point.
 - case: once, again, none, other or before.
 - given: the case in plain words with real values. No code names. Name every price or limit that the right value rests on, such as "at 3 cents per unit".
-- measure: what is measured, with its unit, such as "amount billed in month two, in cents". For a text, name the possible words, such as "refused or allowed".
+- measure: what is measured, with its unit, such as "amount billed in month two, in cents". For a text, name the possible words.
 - expected: the right value according to the sentence. Take it from what the person asked, never from what the code does. A price or limit you need may come from the code.
 - sameAsBefore: true when the value must be what the old code gives. The tool then compares with the old code and expected is ignored.
-- script: a TypeScript module, placed in the project's top folder. It exports a default async function that does the case with the project's own exported functions and returns the measured value as a number, string or boolean. Import project files by relative path with their extension, such as './src/a/b.ts'. No assertions, no printing, no network, no files, no other packages. When a refusal is the thing measured, catch it and return "refused" or "allowed". Every script starts from empty data. When sameAsBefore is true, call only what exists in both versions.
+- script: a TypeScript module, placed in the project's top folder. It exports a default async function that does the case with the project's own exported functions and returns the measured value as a number, string or boolean. Import project files by relative path with their extension, such as './src/a/b.ts'. No assertions, no printing, no network, no files, no other packages. Never use try, catch or .then: an error must reach the tool. When a refusal is the thing measured, set sameAsBefore to true and return what the given attempt says, unchanged: "export default ({ attempt }) => attempt(() => cancel('guest', 'o1'));". It gives "went through", or "stopped: " with the words of the error. Every script starts from empty data. When sameAsBefore is true, call only what exists in both versions.
 - pointId: the point it belongs to.
 At most 8 examples. Keep "again" and "before" when you must choose.`,
 

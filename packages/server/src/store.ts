@@ -23,11 +23,6 @@ export interface Store {
   /** Where the readable copy of a review is kept, relative to the project folder. */
   recordPath(id: string): string;
   writeRecord(id: string, markdown: string): Promise<void>;
-  /** Saved AI answers, by a hash of what was asked. */
-  cached<T>(kind: string, key: string): Promise<T | null>;
-  cache(kind: string, key: string, value: unknown): Promise<void>;
-  /** Saves a made document and returns its repo relative path. */
-  saveArtifact(name: string, markdown: string): Promise<string>;
   /**
    * Runs work that reads, changes and saves the same thing, one at a time per key.
    * Without it two requests can each load the old state and one change is lost.
@@ -88,6 +83,7 @@ export function createStore(root: string): Store {
   // Reviews and notes are the person's own working files, so nothing here goes into their repo
   // unless they choose to: removing a line from the file shares that part with the team.
   // Only the tool's own files are named. Code someone puts here must stay visible in a review.
+  // Older versions also saved artifacts and a cache.
   const NOT_IN_GIT = [
     '.gitignore',
     'overlay.json',
@@ -199,18 +195,5 @@ export function createStore(root: string): Store {
       }),
     recordPath,
     writeRecord: (id, markdown) => writeText(join(root, recordPath(id)), markdown),
-
-    async cached<T>(kind: string, key: string) {
-      return (await readJson(join(dir, 'cache', kind, `${key}.json`)).catch(
-        () => null,
-      )) as T | null;
-    },
-    cache: (kind, key, value) => writeJson(join(dir, 'cache', kind, `${key}.json`), value),
-
-    async saveArtifact(name, markdown) {
-      const path = `.p32/artifacts/${name}.md`;
-      await writeText(join(root, path), markdown);
-      return path;
-    },
   };
 }

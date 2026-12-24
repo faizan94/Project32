@@ -25,7 +25,6 @@ export const mustBeOpen = (review: Review): void => {
 /** Loading and changing reviews, the same way for every route. */
 export interface Reviewing {
   load(id: string): Promise<Review>;
-  author(): Promise<string>;
   /** Adds to the log of the review, with the name of the person and the time. */
   note(review: Review, event: Omit<ReviewEvent, 'at' | 'by'>): Promise<Review>;
   /**
@@ -47,17 +46,15 @@ export function createReviewing(project: Project): Reviewing {
     if (!review) throw missing('This review does not exist.');
     return review;
   }
-  const author = async (): Promise<string> => (await project.info()).user;
   const update: Reviewing['update'] = (id, work) =>
     store.lock(`review:${id}`, async () => project.saveReview(await work(await load(id))));
 
   return {
     load,
-    author,
     update,
 
     async note(review, event) {
-      review.log.push({ at: now(), by: await author(), ...event });
+      review.log.push({ at: now(), by: await project.user(), ...event });
       return review;
     },
 

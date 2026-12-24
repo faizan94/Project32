@@ -3,20 +3,30 @@ import { once } from 'node:events';
 import { existsSync, readFileSync, utimesSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EMPTY, WORKTREE, fileId, type FilePatch, type MapDiff } from '@p32/core';
-import { commitAll, git, makeRepo, openApp, settle, tempFolder, writeIn } from './test-folder.ts';
+import { EMPTY, WORKTREE, fileId, type ChangePoint, type FilePatch, type MapDiff } from '@p32/core';
+import {
+  commitAll,
+  git,
+  makeRepo,
+  openApp,
+  pointOn,
+  settle,
+  tempFolder,
+  writeIn,
+} from './test-folder.ts';
 
 // Ways an approval could say more than the person saw.
 
 const history = (root: string, ...args: string[]) =>
   git(root, `--git-dir=${join(root, '.p32', 'history')}`, ...args);
 
-/** A plain folder with a review where every file has an OK. */
-async function readyToApprove(files: Record<string, string>) {
+/** A plain folder with a review where every point is accepted. */
+async function readyToApprove(files: Record<string, string>, points?: ChangePoint[]) {
   const root = tempFolder();
   for (const [path, text] of Object.entries(files)) writeIn(root, path, text);
   const app = await openApp(root);
   const { data } = await app.start(EMPTY, WORKTREE);
+  if (points) await app.project.saveReview({ ...data.review, points });
   await app.okAll(data);
   return { root, ...app, id: data.review.id };
 }
@@ -38,14 +48,19 @@ describe('approving a plain folder', () => {
     expect(history(root, 'rev-parse', 'HEAD')).toBe(before);
     const after = await state(id);
     expect(after.data.review.approval).toBeUndefined();
-    expect(after.data.progress.open.sort()).toEqual(['a.ts', 'extra.ts']);
+    expect(after.data.standing).toMatchObject({
+      stale: ['rest'],
+      notCovered: ['a.ts', 'extra.ts'],
+    });
   });
 
   it('never has unseen code in the snapshot, at whatever moment a file is saved', async () => {
     const files = Object.fromEntries(
       Array.from({ length: 60 }, (_, i) => [`f${i + 10}.ts`, `seen ${i}\n`]),
     );
-    const { root, id, close, state, okAll, call } = await readyToApprove(files);
+    const { root, id, close, state, okAll, call } = await readyToApprove(files, [
+      pointOn(...Object.keys(files)),
+    ]);
     // Saves at different steps git takes in the history folder, once it has started the snapshot.
     for (let step = 1; step <= 6; step += 1) {
       const seen = readFileSync(join(root, 'f69.ts'), 'utf8');
@@ -88,7 +103,7 @@ describe('approving a plain folder', () => {
   });
 });
 
-describe('an OK for older code', () => {
+describe('a decision on older code', () => {
   it('does not count after an edit with the same size and write time', async () => {
     const { root, id, close } = await readyToApprove({ 'a.ts': 'x = 1\n' });
     // As unzip does: every file gets a fixed time.
@@ -113,7 +128,7 @@ describe('an OK for older code', () => {
     await settle();
     writeIn(root, 'pkg/a.ts', 'never seen\n');
     await settle();
-    expect((await state(made.data.review.id)).data.progress.stale).toEqual(['a.ts']);
+    expect((await state(made.data.review.id)).data.standing.stale).toEqual(['rest']);
     expect((await close(made.data.review.id)).status).toBe(400);
   });
 
@@ -122,16 +137,14 @@ describe('an OK for older code', () => {
     writeIn(root, 'constructor', 'a\n');
     const { start, call, okAll, state } = await openApp(root);
     const { data } = await start(EMPTY, WORKTREE);
-    expect(data.progress).toMatchObject({ open: ['constructor'], stale: [] });
+    expect(Object.keys(data.fingerprints)).toEqual(['constructor']);
     for (const path of ['toString', '__proto__']) {
-      const answer = await call('PUT', `/reviews/${data.review.id}/files`, {
-        paths: [path],
-        verdict: 'ok',
-        fingerprints: {},
-      });
-      expect(answer.status).toBe(400);
+      const at = `/reviews/${data.review.id}`;
+      expect((await call('GET', `${at}/patch?path=${path}`)).status).toBe(400);
+      const decision = { verdict: 'accepted', note: '', evidence: 'x' };
+      expect((await call('PUT', `${at}/points/${path}/decision`, decision)).status).toBe(404);
     }
-    expect((await okAll(data)).data.progress.canApprove).toBe(true);
+    expect((await okAll(data)).data.standing.canSign).toBe(true);
     expect((await state(data.review.id)).status).toBe(200);
   });
 });
@@ -161,18 +174,15 @@ describe('the map and the change list', () => {
     writeIn(root, 'gen/g.ts', 'x\n');
     writeIn(root, 'build/t.ts', 'x\n');
     writeIn(root, '.github/ci.ts', 'x\n');
-    const { call } = await openApp(root);
+    const { project, call } = await openApp(root);
     await call('POST', '/snapshots', {});
     writeIn(root, 'build/t.ts', 'y\n');
     const { data } = await call<MapDiff>('GET', '/diff?base=snapshots&head=WORKTREE');
     expect(data.files.map(({ path }) => path)).toEqual(['build/t.ts']);
     expect(data.lines).toEqual({});
     expect(data.boxes[fileId('build/t.ts')]?.status).toBe('changed');
-    const [disk, saved] = await Promise.all([
-      call<MapDiff['map']>('GET', '/map'),
-      call<MapDiff['map']>('GET', '/map?ref=snapshots'),
-    ]);
-    expect(disk.data.boxes.map(({ id }) => id)).toEqual(saved.data.boxes.map(({ id }) => id));
+    const [disk, saved] = await Promise.all([project.mapAt(), project.mapAt('snapshots')]);
+    expect(disk.boxes.map(({ id }) => id)).toEqual(saved.boxes.map(({ id }) => id));
   });
 });
 
@@ -194,14 +204,15 @@ describe('starting the server', () => {
 });
 
 describe('a closed review', () => {
-  it('is not "moved on" after a reject with unopened files', async () => {
+  it('is not "moved on" after a send back with files nobody looked at', async () => {
     const root = tempFolder();
     writeIn(root, 'a.ts', 'a\n');
-    const { start, close } = await openApp(root);
+    const { start, close, call } = await openApp(root);
     const { data } = await start(EMPTY, WORKTREE);
+    await call('POST', `/reviews/${data.review.id}/points`);
     const closed = await close(data.review.id, 'rejected');
     expect(closed.data.movedOn).toBe(false);
-    expect(closed.data.progress.open).toEqual(['a.ts']);
+    expect(closed.data.standing).toMatchObject({ open: ['rest'], notCovered: ['a.ts'] });
   });
 
   it('is not "moved on" after committing exactly what was approved', async () => {
@@ -278,7 +289,7 @@ describe('a plain folder that becomes a repo', () => {
       const project = await createProject(${JSON.stringify(root)});
       const review = await project.store.readReview(${JSON.stringify(data.review.id)});
       const state = await project.reviewState(review);
-      console.log(JSON.stringify([(await project.info()).plainFolder, state.progress.canApprove]));`;
+      console.log(JSON.stringify([(await project.info()).plainFolder, state.standing.canSign]));`;
     const child = spawn(
       process.execPath,
       ['--import', 'tsx', '--input-type=module', '-e', script],
@@ -345,7 +356,7 @@ describe('a patch', () => {
     writeIn(root, 'a.ts', 'start\r\n');
     commitAll(root);
     writeIn(root, 'a.ts', 'version 0\r\n');
-    const { start, call } = await openApp(root);
+    const { start, state, call } = await openApp(root);
     const { id } = (await start('HEAD', WORKTREE)).data.review;
     const patches = [
       `/reviews/${id}/patch?path=a.ts`,
@@ -363,17 +374,12 @@ describe('a patch', () => {
         texts.set(data.fingerprint, data.after);
       }
     }
-    // One fingerprint per text too, and the last one is what a verdict needs.
+    // One fingerprint per text too, and the last one is the one of the review.
     expect(new Set(texts.values()).size).toBe(texts.size);
     await settle();
     const { data } = await call<FilePatch>('GET', patches[0] ?? '');
     expect(data.after).toBe('version 8\n');
-    const answer = await call('PUT', `/reviews/${id}/files`, {
-      paths: ['a.ts'],
-      verdict: 'ok',
-      fingerprints: { 'a.ts': data.fingerprint },
-    });
-    expect(answer.status).toBe(200);
+    expect((await state(id)).data.fingerprints).toEqual({ 'a.ts': data.fingerprint });
   });
 
   it('has the same fingerprint as the review, for every kind of change', async () => {

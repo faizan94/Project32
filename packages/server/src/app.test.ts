@@ -1,16 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   fileId,
   groupId,
@@ -20,69 +11,38 @@ import {
   type Overlay,
   type ReviewState,
 } from '@p32/core';
-import { createApp } from './app.ts';
-import { createProject, withoutOwnFiles } from './project.ts';
 import { batches, findPath } from './ai/files.ts';
 import { findBox } from './routes/ai.ts';
+import { withoutOwnFiles } from './project.ts';
 import { whyNot } from './routes/reviews.ts';
+import { commitAll, git, makeRepo, openApp, settle, tempFolder, writeIn } from './test-folder.ts';
 
 let root = '';
-let app: ReturnType<typeof createApp>;
+let app: Awaited<ReturnType<typeof openApp>>;
 
-const run = (...args: string[]) =>
-  execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
-const write = (path: string, text: string) => {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), text);
-};
-const commit = (message: string) => {
-  run('add', '-A');
-  run('commit', '-q', '-m', message);
-};
-
-async function call<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  headers: Record<string, string> = {},
-) {
-  const response = await app.request(`http://localhost/api${path}`, {
-    method,
-    headers: { host: 'localhost', 'content-type': 'application/json', ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: response.status, data: (await response.json()) as T };
-}
-
-// Reads reuse git lookups for a moment. Verdicts and approvals never do.
-const settle = () => new Promise((done) => setTimeout(done, 800));
+const call = <T>(...args: Parameters<typeof app.call>) => app.call<T>(...args);
+const write = (path: string, text: string) => writeIn(root, path, text);
 
 beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'p32 server test-'));
-  run('init', '-q', '-b', 'main');
-  run('config', 'user.name', 'Tester');
-  run('config', 'user.email', 'tester@example.test');
-  run('config', 'commit.gpgsign', 'false');
-  run('config', 'core.autocrlf', 'false');
+  root = tempFolder();
+  makeRepo(root);
   write(
     'src/ui/page.ts',
     "import { load } from '../db/query.ts';\nexport const page = () => load();\n",
   );
   write('src/db/query.ts', 'export const load = () => 1;\n');
   write('src/old/gone.ts', 'export const gone = 1;\n');
-  commit('base');
-  run('checkout', '-q', '-b', 'feature');
+  commitAll(root);
+  git(root, 'checkout', '-q', '-b', 'feature');
   write(
     'src/ui/page.ts',
     "import { load } from '../db/query.ts';\nimport { pay } from '../pay/pay.ts';\nexport const page = () => load() + pay();\n",
   );
   write('src/pay/pay.ts', 'export const pay = () => 2;\n');
   rmSync(join(root, 'src/old/gone.ts'));
-  commit('feature');
-  app = createApp(await createProject(root), join(root, 'no-ui'));
+  commitAll(root);
+  app = await openApp(root);
 });
-
-afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 
 describe('safety', () => {
   it('refuses calls from other sites and paths outside the project', async () => {
@@ -171,10 +131,10 @@ describe('/file', () => {
 describe('map and diff', () => {
   it('reads the map of the files on disk and of a commit', async () => {
     const disk = await call<MapDoc>('GET', '/map');
-    const base = await call<MapDoc>('GET', '/map?ref=main');
+    const base = await app.project.mapAt('main');
     expect(disk.data.boxes.some((box) => box.id === fileId('src/pay/pay.ts'))).toBe(true);
-    expect(base.data.boxes.some((box) => box.id === fileId('src/pay/pay.ts'))).toBe(false);
-    expect(base.data.boxes.some((box) => box.id === fileId('src/old/gone.ts'))).toBe(true);
+    expect(base.boxes.some((box) => box.id === fileId('src/pay/pay.ts'))).toBe(false);
+    expect(base.boxes.some((box) => box.id === fileId('src/old/gone.ts'))).toBe(true);
   });
 
   it('maps a branch to added, changed and removed boxes and lines', async () => {
@@ -210,146 +170,61 @@ describe('overlay', () => {
 });
 
 describe('review', () => {
-  const paths = ['src/old/gone.ts', 'src/pay/pay.ts', 'src/ui/page.ts'];
-  const start = (head: string) =>
-    call<ReviewState>('POST', '/reviews', {
-      title: 'Add pay',
-      intent: 'Add payments',
-      base: 'main',
-      head,
-    });
-
-  it('goes from open to approved, and catches code that changed after a verdict', async () => {
-    const made = await start('WORKTREE');
+  it('goes from open to signed, and catches code that changed after a decision', async () => {
+    const { start, state, okAll, close } = app;
+    const made = await start('main', 'WORKTREE', 'Add payments');
     expect(made.status).toBe(200);
     const id = made.data.review.id;
-    expect(made.data.progress).toMatchObject({ total: 3, canApprove: false });
+    expect((await close(id)).data.error).toContain('Nobody checked this yet');
+    expect((await okAll(made.data)).data.standing.canSign).toBe(true);
 
-    const early = await call<{ error: string }>('POST', `/reviews/${id}/approval`, {
-      verdict: 'approved',
-      note: '',
-    });
-    expect(early.status).toBe(400);
-
-    const seen = made.data.fingerprints;
-    const settled = await call<ReviewState>('PUT', `/reviews/${id}/files`, {
-      paths,
-      verdict: 'ok',
-      fingerprints: seen,
-    });
-    expect(settled.data.progress.canApprove).toBe(true);
-    const outside = await call('PUT', `/reviews/${id}/files`, {
-      paths: ['src/db/query.ts'],
-      verdict: 'ok',
-      fingerprints: seen,
-    });
-    expect(outside.status).toBe(400);
-
-    // The code changes after the person said OK. That verdict no longer counts.
+    // The code changes after the person accepted it. That decision no longer counts.
     write('src/pay/pay.ts', 'export const pay = () => 3;\n');
     await settle();
-    const stale = await call<ReviewState>('GET', `/reviews/${id}`);
-    expect(stale.data.progress.stale).toEqual(['src/pay/pay.ts']);
-    expect(stale.data.progress.canApprove).toBe(false);
+    const stale = await state(id);
+    expect(stale.data.standing).toMatchObject({ stale: ['rest'], canSign: false });
 
-    // A verdict for what was on screen before the edit is refused.
-    const late = await call('PUT', `/reviews/${id}/files`, {
-      paths: ['src/pay/pay.ts'],
-      verdict: 'ok',
-      fingerprints: seen,
-    });
-    expect(late.status).toBe(409);
-
-    await call('PUT', `/reviews/${id}/files`, {
-      paths: ['src/pay/pay.ts'],
-      verdict: 'ok',
-      comment: 'checked again',
-      fingerprints: stale.data.fingerprints,
-    });
-    await call('POST', `/reviews/${id}/events`, { target: fileId('src/pay/pay.ts') });
-    const approved = await call<ReviewState>('POST', `/reviews/${id}/approval`, {
-      verdict: 'approved',
-      note: 'ship it',
-    });
-    expect(approved.data.review.approval).toMatchObject({
-      verdict: 'approved',
-      by: 'Tester',
-      note: 'ship it',
-    });
-    expect(approved.data.movedOn).toBe(false);
-
-    expect(
-      (await call('PUT', `/reviews/${id}/files`, { paths, verdict: 'concern', fingerprints: seen }))
-        .status,
-    ).toBe(409);
+    await okAll(stale.data);
+    const signed = await close(id);
+    expect(signed.data.review.approval).toMatchObject({ verdict: 'approved', by: 'Tester' });
+    expect(signed.data.movedOn).toBe(false);
+    expect((await okAll(signed.data)).status).toBe(409);
     const record = await call<{ markdown: string }>('GET', `/reviews/${id}/record`);
     expect(record.data.markdown).toContain('Signed by Tester');
-    expect(record.data.markdown).toContain('checked again');
-    expect(record.data.markdown).toContain('opened file:src/pay/pay.ts');
 
     const reopened = await call<ReviewState>('DELETE', `/reviews/${id}/approval`);
     expect(reopened.data.review.approval).toBeUndefined();
     expect((await call('DELETE', `/reviews/${id}`)).status).toBe(200);
     expect((await call('GET', `/reviews/${id}`)).status).toBe(404);
-    run('checkout', '-q', '--', 'src/pay/pay.ts');
-  });
-
-  it('keeps every verdict when many arrive at once', async () => {
-    const made = await start('feature');
-    const id = made.data.review.id;
-    await Promise.all(
-      paths.map((path) =>
-        call('PUT', `/reviews/${id}/files`, {
-          paths: [path],
-          verdict: 'ok',
-          fingerprints: made.data.fingerprints,
-        }),
-      ),
-    );
-    const after = await call<ReviewState>('GET', `/reviews/${id}`);
-    expect(Object.keys(after.data.review.files).sort()).toEqual(paths);
-    await call('DELETE', `/reviews/${id}`);
+    git(root, 'checkout', '-q', '--', 'src/pay/pay.ts');
   });
 
   it('follows the branch while open and freezes the record once approved', async () => {
+    const { start, state, okAll, close } = app;
     // Another name for the same commit must not replace the name the review was started with.
-    await call('GET', `/diff?base=main&head=${run('rev-parse', 'feature')}`);
-    const made = await start('feature');
+    await call('GET', `/diff?base=main&head=${git(root, 'rev-parse', 'feature')}`);
+    const made = await start('main', 'feature');
     const id = made.data.review.id;
     expect(made.data.review.head.ref).toBe('feature');
 
-    await call('PUT', `/reviews/${id}/files`, {
-      paths,
-      verdict: 'ok',
-      fingerprints: made.data.fingerprints,
-    });
+    await okAll(made.data);
     write('src/pay/extra.ts', 'export const extra = 1;\n');
-    commit('more work');
+    commitAll(root, 'more work');
     await settle();
-    const grown = await call<ReviewState>('GET', `/reviews/${id}`);
-    expect(grown.data.progress).toMatchObject({
-      total: 4,
-      open: ['src/pay/extra.ts'],
-      canApprove: false,
-    });
+    const grown = await state(id);
+    expect(grown.data.standing).toMatchObject({ stale: ['rest'], canSign: false });
+    expect(grown.data.standing.notCovered).toContain('src/pay/extra.ts');
 
-    await call('PUT', `/reviews/${id}/files`, {
-      paths: ['src/pay/extra.ts'],
-      verdict: 'ok',
-      fingerprints: grown.data.fingerprints,
-    });
-    const approved = await call<ReviewState>('POST', `/reviews/${id}/approval`, {
-      verdict: 'approved',
-      note: '',
-    });
-    expect(approved.data.review.approval?.files).toHaveLength(4);
+    await okAll(grown.data);
+    expect((await close(id)).data.review.approval?.files).toHaveLength(4);
 
     write('src/pay/later.ts', 'export const later = 1;\n');
-    commit('after approval');
+    commitAll(root, 'after approval');
     await settle();
-    const later = await call<ReviewState>('GET', `/reviews/${id}`);
+    const later = await state(id);
     expect(later.data.movedOn).toBe(true);
-    expect(later.data.progress).toMatchObject({ total: 4, ok: 4, open: [] });
+    expect(later.data.standing).toMatchObject({ accepted: 1, open: [] });
+    expect(later.data.standing.notCovered).toHaveLength(4);
     const frozen = await call<MapDiff>('GET', `/reviews/${id}/diff`);
     expect(frozen.data.files.map((f) => f.path)).not.toContain('src/pay/later.ts');
     const record = await call<{ markdown: string }>('GET', `/reviews/${id}/record`);
@@ -414,23 +289,31 @@ describe('findBox', () => {
 });
 
 describe('whyNot', () => {
-  const base = { total: 3, ok: 0, concern: 0, stale: [], open: [], canApprove: false };
-  const standing = standingOf([], [], {}, {});
-  it('names the files that stand in the way', () => {
-    const text = whyNot({
-      progress: { ...base, ok: 1, concern: 1, stale: ['a.ts'], open: ['a.ts', 'b.ts'] },
-      blocked: {},
-      standing,
-    });
-    expect(text).toContain('The code changed after your verdict: a.ts.');
-    expect(text).toContain('Not looked at yet: b.ts.');
-    expect(text).toContain('1 file has a concern.');
+  const file = (path: string) => ({
+    path,
+    status: 'modified' as const,
+    additions: 1,
+    deletions: 0,
+    binary: false,
   });
-  it('keeps a long list short', () => {
-    const open = ['a', 'b', 'c', 'd', 'e'];
-    expect(whyNot({ progress: { ...base, total: 5, open }, blocked: {}, standing })).toContain(
-      'a, b, c and 2 more',
+  const standing = standingOf([], [], {}, {});
+  const state = { files: [file('a.ts')], blocked: {}, points: [], standing };
+
+  it('says what stands in the way', () => {
+    const text = whyNot({
+      ...state,
+      standing: { ...standing, open: ['a', 'b', 'c'], stale: ['c'], sentBack: 1, engineer: 2 },
+    });
+    expect(text).toBe(
+      'This cannot be signed yet. 2 points to decide. 1 point changed after your decision. 1 point was sent back. 2 points wait for an engineer.',
     );
+    expect(whyNot({ ...state, points: undefined })).toContain('Nobody checked this yet.');
+    expect(whyNot({ ...state, files: [] })).toBe('Nothing changed, so there is nothing to sign.');
+  });
+
+  it('keeps a long list of files short', () => {
+    const blocked = { a: '', b: '', c: '', d: '', e: '' };
+    expect(whyNot({ ...state, blocked })).toContain('a, b, c and 2 more');
   });
 });
 

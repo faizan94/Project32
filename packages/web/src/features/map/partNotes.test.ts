@@ -1,4 +1,4 @@
-import { lineId, REST_PART, type ViewLine } from '@p32/core';
+import { REST_PART } from '@p32/core';
 import { expect, it } from 'vitest';
 import { partNotes } from './partNotes.ts';
 import { box, line } from '../../test/boxes.ts';

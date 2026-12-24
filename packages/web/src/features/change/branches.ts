@@ -42,7 +42,7 @@ function onRemote({ name }: Branch): { remote: string; branch: string } {
   return { remote: name.slice(0, at), branch: name.slice(at + 1) };
 }
 
-export interface RefChoice {
+interface RefChoice {
   value: string;
   label: string;
   group: string;

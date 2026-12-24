@@ -320,7 +320,7 @@ describe('an overlay from before parts', () => {
       },
       { id: 'goal:2', title: 'Later', summary: '', covers: [], risky: false, by: 'person' },
     ]);
-    expect(read.goals).toEqual([]);
+    expect(read).not.toHaveProperty('goals');
     expect(read.links).toEqual([drawn]);
     expect(read.notes.map(({ targetId, targetKind }) => [targetId, targetKind])).toEqual([
       ['goal:1', 'box'],
@@ -328,6 +328,8 @@ describe('an overlay from before parts', () => {
       ['group:src', 'box'],
     ]);
     expect(OverlaySchema.parse(read)).toEqual(read);
+    // A line of a goal that was taken away must not keep the overlay from opening.
+    expect(OverlaySchema.parse({ ...emptyOverlay(), links }).links).toEqual([]);
     expect(OverlaySchema.safeParse({ ...old, notes: [{}] }).success).toBe(false);
   });
 });

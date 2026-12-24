@@ -8,8 +8,8 @@
  * GET    /refs                         -> RefList
  * POST   /refs/fetch                   -> FetchResult (gets new branches; only on the person's click)
  * POST   /snapshots          { note? }  -> RefList (plain folders only)
- * GET    /map?ref=                     -> MapDoc (read map, no overlay)
- * GET    /file?path=&ref=              -> FileContent
+ * GET    /map                          -> MapDoc (the files on disk, no overlay)
+ * GET    /file?path=                   -> FileContent (as it is on disk)
  * GET    /diff?base=&head=             -> MapDiff
  * GET    /patch?base=&head=&path=      -> FilePatch
  * GET    /overlay                      -> Overlay
@@ -19,8 +19,6 @@
  * GET    /reviews/:id                  -> ReviewState
  * PATCH  /reviews/:id        ReviewEdit -> ReviewState
  * DELETE /reviews/:id                  -> { ok: true }
- * PUT    /reviews/:id/files  VerdictRequest -> ReviewState
- * POST   /reviews/:id/events SeenRequest -> ReviewState
  * POST   /reviews/:id/approval ApprovalRequest -> ReviewState
  * DELETE /reviews/:id/approval         -> ReviewState (reopens the review)
  * POST   /reviews/:id/base   BaseRequest -> ReviewState (answers ReviewState.baseMoved)
@@ -35,13 +33,7 @@
  * GET    /reviews/:id/patch?path=      -> FilePatch
  * POST   /pull-requests      { number } -> PullRequestRefs (fetches a GitHub pull request from origin)
  * GET    /models                       -> ModelList
- * POST   /ai/explain         ExplainRequest -> ExplainResult
- * POST   /ai/chat            ChatRequest -> text/event-stream of StreamEvent
- * POST   /ai/drift           DriftRequest -> DriftResult
- * POST   /ai/make            MakeRequest -> MakeResult
- * POST   /ai/brief           BriefRequest -> ExplainResult, or null when only a saved one was asked for
  * POST   /ai/call            CallRequest -> text/event-stream of StreamEvent, with one 'action'
- * POST   /ai/describe        DescribeRequest -> DescribeResult
  * POST   /ai/points          DraftRequest -> ReviewState
  * POST   /ai/examples        DraftRequest -> ReviewState
  * POST   /ai/parts           { model? } -> PartsDraft
@@ -52,7 +44,7 @@ import type { ModelInfo } from './plugins.ts';
 import type { FileChange } from './change.ts';
 import type { Part } from './parts.ts';
 import type { ChangePoint, Example, Outcome, PointVerdict, Standing, Value } from './points.ts';
-import type { Review, ReviewProgress } from './review.ts';
+import type { Review } from './review.ts';
 import { PRODUCT } from './product.ts';
 
 export interface ApiError {
@@ -115,7 +107,6 @@ export interface FetchResult extends RefList {
 
 export interface FileContent {
   path: string;
-  ref: string;
   text: string;
   language: string;
   missing: boolean;
@@ -125,7 +116,6 @@ export interface FilePatch {
   path: string;
   /**
    * The fingerprint of exactly this text, the same kind as in ReviewState.
-   * Send this one with a verdict: it is what the person really looked at.
    */
   fingerprint: string;
   oldPath?: string;
@@ -137,7 +127,7 @@ export interface FilePatch {
   note?: string;
   /** The change may hold more than this text shows. Say so before the person gives an OK. */
   inexact?: boolean;
-  /** The content cannot be shown, so it takes no OK. `note` says why: locked, no access, a dirty submodule. */
+  /** The content cannot be shown, so it cannot be accepted. `note` says why: locked, no access, a dirty submodule. */
   locked?: boolean;
 }
 
@@ -158,7 +148,6 @@ export interface ReviewSummary {
 export interface ReviewState {
   /** Its points are the ones that count for the change as it is now. */
   review: Review;
-  progress: ReviewProgress;
   /** Hash of the base commit and all fingerprints: this exact code. */
   version: string;
   /** What a decision on each point rests on now, by point id. */
@@ -170,7 +159,7 @@ export interface ReviewState {
   standing: Standing;
   /** What the map of the head does not show, in words. '' when all was read. */
   gaps: string;
-  /** Hash of each changed file's change as it is now. Send these back with a verdict. */
+  /** Hash of each changed file's change as it is now. */
   fingerprints: Record<string, string>;
   /** True when the review is closed and the code has changed since. */
   movedOn: boolean;
@@ -250,34 +239,18 @@ export interface ReviewEdit {
   intent?: string;
 }
 
-export interface VerdictRequest {
-  /** File paths. Pass every changed file under a box to settle the whole box. */
-  paths: string[];
-  /** null clears the verdict. */
-  verdict: 'ok' | 'concern' | null;
-  comment?: string;
-  /**
-   * The fingerprints the person's screen was showing, from ReviewState, for each path.
-   * Needed unless verdict is null. If the code changed since, the server answers 409.
-   */
-  fingerprints?: Record<string, string>;
-}
-
 /**
  * The base commit to go on with: `to` from ReviewState.baseMoved to follow the base branch, or
- * `from` to stay with this one for good. Verdicts stay, but go stale where the change is different.
+ * `from` to stay with this one for good. A decision stops counting where the change is different.
  */
 export interface BaseRequest {
   sha: string;
 }
 
-/** Records that the person opened a box or file during the review. */
-export interface SeenRequest {
-  target: string;
-}
-
 export interface ApprovalRequest {
   verdict: 'approved' | 'rejected';
+  /** ReviewState.version the person looked at. The server answers 409 when it is another one now. */
+  version: string;
   note: string;
 }
 
@@ -298,89 +271,12 @@ export interface ModelList {
   reason?: string;
 }
 
-export interface ExplainRequest {
-  boxId: string;
-  /** explain: what it does. challenge: risks and questions to ask. */
-  mode: 'explain' | 'challenge';
-  ref?: string;
-  /** When set, the answer is about the change under review, not the whole box. */
-  reviewId?: string;
-  model?: string;
-  /** Skip the saved answer and ask again. */
-  fresh?: boolean;
-}
-
-export interface ExplainResult {
-  markdown: string;
-  model: string;
-  /** True when the answer came from disk because the code did not change. */
-  cached: boolean;
-}
-
-export interface ChatMessage {
-  role: 'user' | 'assistant';
-  text: string;
-}
-
-export interface ChatRequest {
-  boxId: string;
-  messages: ChatMessage[];
-  ref?: string;
-  reviewId?: string;
-  model?: string;
-}
-
 export type StreamEvent =
   | { type: 'text'; text: string }
   /** Only in a call: what the screen should do, sent after the last words. */
   | ({ type: 'action' } & CallAction)
   | { type: 'done' }
   | { type: 'error'; message: string };
-
-export interface DriftRequest {
-  reviewId: string;
-  model?: string;
-  fresh?: boolean;
-}
-
-export interface DriftFinding {
-  path: string;
-  /** fits: matches the intent. beyond: does more or something else. unclear: cannot tell. */
-  fit: 'fits' | 'beyond' | 'unclear';
-  why: string;
-  /** A question the person should answer before approving. Empty when none. */
-  question: string;
-}
-
-export interface DriftResult {
-  summary: string;
-  findings: DriftFinding[];
-  model: string;
-  cached: boolean;
-}
-
-export interface MakeRequest {
-  boxId: string;
-  kind: 'doc' | 'slides' | 'task';
-  ref?: string;
-  model?: string;
-}
-
-export interface MakeResult {
-  markdown: string;
-  /** Repo relative path where it was saved. */
-  savedTo: string;
-  model: string;
-}
-
-/** A short guide to a whole review: what changed, where to start, what to check. */
-export interface BriefRequest {
-  reviewId: string;
-  model?: string;
-  fresh?: boolean;
-  /** Only give a guide that was made before for this exact change. Never asks the AI. */
-  saved?: boolean;
-}
 
 /** One spoken turn in call mode. */
 export interface CallRequest {
@@ -407,17 +303,4 @@ export interface CallAction {
   commandId: string;
   /** A box to open, or ''. */
   boxId: string;
-}
-
-/** One line per box in a view, written by the AI for the person to keep or change. */
-export interface DescribeRequest {
-  /** The box whose children are described. */
-  viewId: string;
-  model?: string;
-}
-
-export interface DescribeResult {
-  /** By box id. Boxes the AI gave nothing for are left out. */
-  summaries: Record<string, string>;
-  model: string;
 }

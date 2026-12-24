@@ -12,8 +12,6 @@ import { plural } from '../../design/format.ts';
 export const RUN_NOTE =
   "This runs the project's code on this computer, in a separate copy, with files and network closed off as far as Node can. That is not a sandbox.";
 
-export const NOBODY = 'Nobody checked this.';
-
 /** A value the way a person writes it. */
 export const valueText = (value: Value): string =>
   value === null ? 'nothing' : value === '' ? 'empty text' : String(value);
@@ -60,7 +58,7 @@ export function triedLine({ passed, failed, notTried, unchecked, total }: Standi
   return `${examples} ${unchecked.length} of ${plural(total, 'point')} without a result.`;
 }
 
-export interface SignStep {
+interface SignStep {
   label: string;
   /** null: the button does nothing yet. */
   verdict: 'approved' | 'rejected' | null;
@@ -78,10 +76,7 @@ export function signStep({
     return { label: `Send back, ${plural(sentBack, 'point')}`, verdict: 'rejected' };
   if (engineer > 0)
     return {
-      label:
-        engineer === 1
-          ? '1 point waits for an engineer'
-          : `${engineer} points wait for an engineer`,
+      label: `${plural(engineer, 'point waits', 'points wait')} for an engineer`,
       verdict: null,
     };
   const missing = [

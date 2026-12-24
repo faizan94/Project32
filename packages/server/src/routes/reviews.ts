@@ -4,11 +4,9 @@ import { z } from 'zod';
 import {
   EMPTY,
   WORKTREE,
-  byPath,
   partsOfChange,
   pullRequestRef,
   reviewState,
-  setByPath,
   type PullRequestRefs,
   type Review,
   type ReviewSummary,
@@ -36,25 +34,22 @@ const EditBody = z.object({
   title: Title.optional(),
   intent: Text.optional(),
 });
-const VerdictBody = z.object({
-  paths: z.array(z.string()).min(1),
-  verdict: z.enum(['ok', 'concern']).nullable(),
-  comment: Text.optional(),
-  fingerprints: byPath(z.string()).optional(),
-});
-const SeenBody = z.object({ target: z.string().min(1).max(5000) });
 const BaseBody = z.object({ sha: z.string().min(1) });
-const ApprovalBody = z.object({ verdict: z.enum(['approved', 'rejected']), note: Text });
+const ApprovalBody = z.object({
+  verdict: z.enum(['approved', 'rejected']),
+  note: Text,
+  version: z.string(),
+});
 const PullBody = z.object({ number: z.number().int().positive() });
 
-/** Says what stands in the way of an approval, with the files, so the person knows where to look. */
+/** Says what stands in the way of a signature, so the person knows where to look. */
 export function whyNot({
-  progress,
+  files,
   blocked,
   baseMoved,
   points,
   standing,
-}: Pick<ReviewChange, 'progress' | 'blocked' | 'baseMoved' | 'points' | 'standing'>): string {
+}: Pick<ReviewChange, 'files' | 'blocked' | 'baseMoved' | 'points' | 'standing'>): string {
   const parts: string[] = [];
   if (baseMoved)
     parts.push(
@@ -62,39 +57,26 @@ export function whyNot({
     );
   const unread = Object.keys(blocked);
   if (unread.length > 0) parts.push(`Cannot be reviewed: ${named(unread)}. Open it to see why.`);
-  if (parts.length === 0 && progress.total === 0)
-    return 'Nothing changed, so there is nothing to approve.';
-  if (points) {
-    const { open, stale, sentBack, engineer } = standing;
-    const undecided = open.length - stale.length;
-    const count = (n: number, one: string, many: string): void => {
-      if (n > 0) parts.push(`${n} ${n === 1 ? `point ${one}` : `points ${many}`}.`);
-    };
-    count(undecided, 'to decide', 'to decide');
-    count(stale.length, 'changed after your decision', 'changed after your decision');
-    count(sentBack, 'was sent back', 'were sent back');
-    count(engineer, 'waits for an engineer', 'wait for an engineer');
-    return `This cannot be signed yet. ${parts.join(' ')}`;
-  }
-  const stale = progress.stale.filter((path) => !unread.includes(path));
-  const untouched = progress.open.filter(
-    (path) => !progress.stale.includes(path) && !unread.includes(path),
-  );
-  if (stale.length > 0)
-    parts.push(`The code changed after your verdict: ${named(stale)}. Look at it again.`);
-  if (untouched.length > 0) parts.push(`Not looked at yet: ${named(untouched)}.`);
-  if (progress.concern > 0)
-    parts.push(
-      `${progress.concern} ${progress.concern === 1 ? 'file has' : 'files have'} a concern.`,
-    );
-  return `This cannot be approved yet. ${parts.join(' ')}`;
+  if (parts.length === 0 && files.length === 0)
+    return 'Nothing changed, so there is nothing to sign.';
+  if (!points) parts.push('Nobody checked this yet.');
+
+  const { open, stale, sentBack, engineer } = standing;
+  const count = (n: number, one: string, many = one): void => {
+    if (n > 0) parts.push(`${n} ${n === 1 ? `point ${one}` : `points ${many}`}.`);
+  };
+  count(open.length - stale.length, 'to decide');
+  count(stale.length, 'changed after your decision');
+  count(sentBack, 'was sent back', 'were sent back');
+  count(engineer, 'waits for an engineer', 'wait for an engineer');
+  return `This cannot be signed yet. ${parts.join(' ')}`;
 }
 
 export function reviewRoutes(project: Project): Hono {
   const app = new Hono();
   const { git, store } = project;
 
-  const { load, author, note, change, serve } = createReviewing(project);
+  const { load, note, change, serve } = createReviewing(project);
 
   app.get('/reviews', async (c) => {
     const parts = await project.homeParts();
@@ -125,7 +107,6 @@ export function reviewRoutes(project: Project): Hono {
     const body = parse(NewReviewBody, await c.req.json());
     // Fails with a clear message when a ref is unknown or nothing is shared.
     const diff = await project.diff(body.base, body.head);
-    const info = await project.info();
     const at = now();
     const review: Review = {
       schema: 1,
@@ -134,11 +115,11 @@ export function reviewRoutes(project: Project): Hono {
       intent: body.intent.trim(),
       // A plain folder has one moving line of snapshots, so the review holds on to the exact one.
       base:
-        info.plainFolder && body.base !== EMPTY
+        project.plainFolder && body.base !== EMPTY
           ? { ref: diff.base.sha, sha: diff.base.sha }
           : diff.base,
       head: diff.head,
-      author: await author(),
+      author: await project.user(),
       createdAt: at,
       files: {},
       log: [],
@@ -183,72 +164,6 @@ export function reviewRoutes(project: Project): Hono {
     }),
   );
 
-  app.put(
-    '/reviews/:id/files',
-    change(async (review, c) => {
-      mustBeOpen(review);
-      const body = parse(VerdictBody, await c.req.json());
-      const paths = body.paths.map(safePath);
-      // A verdict must be checked against the code as it is right now.
-      project.refresh();
-      const by = await author();
-
-      if (body.verdict === null) {
-        for (const path of paths) {
-          if (!Object.hasOwn(review.files, path)) continue;
-          delete review.files[path];
-          review.log.push({ at: now(), by, type: 'cleared', target: path });
-        }
-        return review;
-      }
-
-      const { fingerprints: current, blocked } = await project.reviewChange(review);
-      const unknown = paths.find((path) => !Object.hasOwn(current, path));
-      if (unknown) throw bad(`${unknown} is not part of this change.`);
-      const unread = paths.find((path) => Object.hasOwn(blocked, path));
-      if (unread && body.verdict === 'ok') {
-        throw new HttpError(409, `${unread} cannot get an OK. ${blocked[unread]}`);
-      }
-      // The verdict is for what the person had on screen. If the code is different now, they must look again.
-      const seen = body.fingerprints ?? {};
-      const moved = paths.filter((path) => seen[path] !== current[path]);
-      if (moved.length > 0) {
-        throw new HttpError(
-          409,
-          `The code changed since you looked: ${moved.slice(0, 3).join(', ')}. Look again, then decide.`,
-        );
-      }
-      const comment = body.comment?.trim() ?? '';
-      for (const path of paths) {
-        setByPath(review.files, path, {
-          verdict: body.verdict,
-          comment,
-          at: now(),
-          fingerprint: current[path] ?? '',
-        });
-        review.log.push({
-          at: now(),
-          by,
-          type: 'verdict',
-          target: path,
-          detail: comment ? `${body.verdict}: ${comment}` : body.verdict,
-        });
-      }
-      return review;
-    }),
-  );
-
-  app.post(
-    '/reviews/:id/events',
-    change(async (review, c) => {
-      const { target } = parse(SeenBody, await c.req.json());
-      const last = review.log.at(-1);
-      // Clicking the same box twice in a row is one look, not two.
-      if (review.approval || (last?.type === 'opened' && last.target === target)) return review;
-      return note(review, { type: 'opened', target });
-    }),
-  );
-
   app.post(
     '/reviews/:id/base',
     change(async (review, c) => {
@@ -289,14 +204,18 @@ export function reviewRoutes(project: Project): Hono {
       const body = parse(ApprovalBody, await c.req.json());
       project.refresh();
       const found = await project.reviewChange(review);
+      if (body.version !== found.version)
+        throw new HttpError(
+          409,
+          'The code changed while you looked. Look at the new version first.',
+        );
       if (body.verdict === 'approved' && !found.canSign) throw bad(whyNot(found));
-      if (body.verdict === 'rejected' && review.points && !body.note.trim())
+      if (body.verdict === 'rejected' && !body.note.trim())
         throw bad('Say why you send this back.');
       const files = await project.inReadingOrder(found.headSha, found.files);
       const onDisk = review.head.ref === WORKTREE;
-      const { plainFolder } = await project.info();
       // A plain folder is saved at the moment of approval, so the record points at exact files.
-      const saved = onDisk && plainFolder && body.verdict === 'approved';
+      const saved = onDisk && project.plainFolder && body.verdict === 'approved';
       const sha = saved
         ? await project.snapshot(`Approved: ${review.title}`, found)
         : onDisk
@@ -304,7 +223,7 @@ export function reviewRoutes(project: Project): Hono {
           : found.headSha;
       review.approval = {
         verdict: body.verdict,
-        by: await author(),
+        by: await project.user(),
         at: now(),
         // Files on disk have no commit of their own, so the record says what they sit on.
         headSha: onDisk && !saved ? `${sha} plus uncommitted files` : sha,

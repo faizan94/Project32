@@ -1,4 +1,4 @@
-import type { ChangeStatus } from '@p32/core';
+import type { ChangeStatus, FileChange } from '@p32/core';
 
 /** Shared color meanings, so a color says the same thing everywhere. */
 export type Tone = 'neutral' | 'accent' | 'added' | 'changed' | 'removed' | 'moved';
@@ -36,3 +36,11 @@ export const statusLabel: Record<ChangeStatus, string> = {
   moved: 'Moved',
   unchanged: 'Not changed',
 };
+
+/** A file's status in the words of the map. Its tone and label come from the two lists above. */
+export const fileStatus = {
+  added: 'added',
+  modified: 'changed',
+  removed: 'removed',
+  renamed: 'moved',
+} as const satisfies Record<FileChange['status'], ChangeStatus>;

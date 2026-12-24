@@ -1,4 +1,4 @@
-import { indexMap, lineId } from '@p32/core';
+import { indexMap } from '@p32/core';
 import { beforeAll, expect, it } from 'vitest';
 import { stubWindow } from '../../test/window.ts';
 import type * as LineActions from './lineActions.ts';

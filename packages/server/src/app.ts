@@ -16,7 +16,7 @@ import { runRoutes } from './routes/runs.ts';
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const WEB_DIST = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
-// A verdict on 20,000 files at once is about 4 MB. Nothing the page sends is bigger.
+// The biggest thing the page sends is the overlay: about 4 MB with 20,000 saved places and texts.
 const MAX_BODY = 8 * 1024 * 1024;
 
 // The page shows text the AI wrote. It may load nothing from, and send nothing to, other sites.

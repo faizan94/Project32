@@ -3,6 +3,7 @@ import { Pencil, Sparkles } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAi } from '../../api/ai.ts';
 import { Button, IconButton } from '../../design/Button.tsx';
+import { plural } from '../../design/format.ts';
 import { Notice, Working } from '../../design/States.tsx';
 import { cancelStep, draftExamples, useStep } from './draft.ts';
 import { ExampleCard } from './ExampleCard.tsx';
@@ -15,7 +16,6 @@ import { codeToSee, worstFirst } from './points.ts';
 import { askPointText } from './questions.ts';
 import { RunBar } from './RunBar.tsx';
 import type { ReviewActions } from './useReviewActions.ts';
-import { NOBODY } from './words.ts';
 
 interface EvidenceProps {
   shown: PointEvidence;
@@ -74,7 +74,7 @@ export function Evidence({ shown, state, actions }: EvidenceProps) {
             ))}
           </ul>
         ) : (
-          <p className="font-medium">{NOBODY}</p>
+          <p className="font-medium">Nobody checked this.</p>
         )}
         {!closed && <DraftExamples state={state} />}
       </Section>
@@ -90,8 +90,8 @@ export function Evidence({ shown, state, actions }: EvidenceProps) {
         <PointFiles files={files} gaps={state.gaps} />
         {left > 0 && (
           <Notice tone="changed">
-            No sentence tells what these files do. Open the code of{' '}
-            {left === 1 ? '1 more file' : `${left} more files`} before you accept.
+            No sentence tells what these files do. Open the code of {plural(left, 'more file')}{' '}
+            before you accept.
           </Notice>
         )}
         <PointCode point={point} />

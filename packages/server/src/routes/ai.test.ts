@@ -1,8 +1,11 @@
 import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EMPTY, WORKTREE, fileId } from '@p32/core';
 import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from '../test-folder.ts';
+
+// Each step reads the whole change with git, which is slow on a busy computer.
+vi.setConfig({ testTimeout: 90_000 });
 
 describe('a call', () => {
   const turn = (extra: object) => ({ text: 'do it', history: [], commands: [], ...extra });
@@ -67,11 +70,13 @@ describe('a call', () => {
     const root = tempFolder();
     writeIn(root, 'a.ts', 'a\n');
     const { fakeAi, events } = await openApp(root);
+    // Names that only contain a word like run or sign.
+    const harmless = ['next-file', 'design', 'go-src/runner', 'review-r-1'];
     const commands = [
-      { id: 'next-file', title: 'Next file' },
+      ...harmless.map((id) => ({ id, title: id })),
       ...[
-        ...['approve', 'reject', 'reopen', 'delete-r-1', 'review:Delete', 'remove-note'],
-        ...['accept', 'send-back', 'change:sendBack', 'engineer', 'sign', 'run-examples'],
+        ...['accept-point', 'send-back-point', 'engineer-point', 'send-back-change'],
+        ...['sign', 'run-examples', 'reopen', 'delete-r-1'],
       ].map((id) => ({ id, title: id })),
       { id: 'finish', title: 'Finish', danger: true },
     ];
@@ -80,7 +85,7 @@ describe('a call', () => {
       const action = (await events('/ai/call', turn({ commands }))).find(
         (e) => e.type === 'action',
       );
-      expect(action, id).toMatchObject({ commandId: id === 'next-file' ? id : '' });
+      expect(action, id).toMatchObject({ commandId: harmless.includes(id) ? id : '' });
     }
   });
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BoxSchema, LineSchema } from './map.ts';
+import { LineSchema } from './map.ts';
 import { PartSchema } from './parts.ts';
 
 /** A note or a decision the person saved on a box or a line. */
@@ -22,7 +22,7 @@ export type Point = z.infer<typeof PointSchema>;
 /** What an overlay from before parts looked like: goals, tied to boxes by 'realizes' lines. */
 const WithGoals = z.looseObject({
   parts: z.array(PartSchema).default([]),
-  goals: z.array(z.object({ id: z.string(), title: z.string(), summary: z.string() })).min(1),
+  goals: z.array(z.object({ id: z.string(), title: z.string(), summary: z.string() })).default([]),
   links: z.array(
     z.looseObject({ id: z.string(), from: z.string(), to: z.string(), kind: z.string() }),
   ),
@@ -55,7 +55,6 @@ function goalsToParts(data: unknown): unknown {
           by: 'person',
         })),
     ],
-    goals: [],
     links: links.filter((line) => line.kind !== 'realizes'),
     // A note on such a line has no line any more. It goes to the part.
     notes: notes.map((note) => {
@@ -78,9 +77,7 @@ const PlainOverlaySchema = z.object({
   aiSummaries: z.array(z.string()).optional(),
   /** The parts of the product, in the person's order. */
   parts: z.array(PartSchema).default([]),
-  /** Business floor boxes. */
-  goals: z.array(BoxSchema),
-  /** Lines the person drew, including goal to box lines. */
+  /** Lines the person drew. */
   links: z.array(LineSchema),
   notes: z.array(NoteSchema),
   /** Saved box positions. First key is the view (parent box id), second is the box id. */
@@ -94,7 +91,6 @@ export const emptyOverlay = (): Overlay => ({
   titles: {},
   summaries: {},
   parts: [],
-  goals: [],
   links: [],
   notes: [],
   positions: {},

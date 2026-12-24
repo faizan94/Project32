@@ -16,7 +16,6 @@ import { boxContext, contextMap, pointsContext } from '../ai/context.ts';
 import { createCallReader } from '../ai/callReply.ts';
 import type { Ask } from '../ai/answer.ts';
 import { draftExamples, mainPoint } from '../ai/examples.ts';
-import { batches, findPath } from '../ai/files.ts';
 import { draftParts } from '../ai/parts.ts';
 import { MAX_POINTS, draftPoints } from '../ai/points.ts';
 import { SYSTEM } from '../ai/prompts.ts';
@@ -47,13 +46,12 @@ const CALL_MODEL = 'sonnet';
 // Earlier turns sent along with a new one.
 const CALL_MEMORY = 8;
 
-// Steps only the person may take. The name is checked too, in case the mark was forgotten.
-const DANGER = /approve|reject|reopen|delete|remove|accept|send.?back|engineer|sign|run/i;
+// Steps only the person may take, by their exact ids, in case the mark was forgotten.
+const DANGER =
+  /^(accept-point|send-back-point|engineer-point|send-back-change|sign|run-examples|reopen|delete-.+)$/;
 
 /** Ids are never used again, so a decision can never land on another point. */
 const newId = (start: string): string => `${start}-${randomBytes(6).toString('hex')}`;
-
-export { batches, findPath };
 
 /** The id of the box an answer points at. It may have given a title or a path instead. */
 export function findBox(map: MapDoc, wanted: unknown): string {
@@ -161,7 +159,7 @@ export function aiRoutes(project: Project): Hono {
     const points = found.points ?? [];
     if (points.length === 0) throw bad('Draft the points first.');
     const isOwn = ({ by }: { by: string }): boolean => by === 'person';
-    const { examples, dropped } = await draftExamples(
+    const { examples, dropped, unclear } = await draftExamples(
       project,
       target,
       found.files,
@@ -183,7 +181,10 @@ export function aiRoutes(project: Project): Hono {
       ];
       const ids = new Set(latest.examples.map(({ id }) => id));
       latest.runs = (latest.runs ?? []).filter((run) => ids.has(run.exampleId));
-      const left = dropped > 0 ? `, ${dropped} left out: not about what was asked` : '';
+      const left = [
+        ...(dropped > 0 ? [`, ${dropped} left out: not about what was asked`] : []),
+        ...(unclear > 0 ? [`, ${unclear} left out: could take an error for a value`] : []),
+      ].join('');
       return note(latest, {
         type: 'example',
         detail: `drafted by AI (${chosen}): ${examples.length}${left}`,

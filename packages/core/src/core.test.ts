@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Box, FileChange, Line, MapDoc, Review } from './index.ts';
+import type { Box, FileChange, Line, MapDoc } from './index.ts';
 import {
   ROOT_ID,
   applyOverlay,
@@ -10,8 +10,6 @@ import {
   groupId,
   indexMap,
   lineId,
-  reviewProgress,
-  settleState,
   viewAt,
 } from './index.ts';
 
@@ -96,24 +94,12 @@ describe('viewAt', () => {
 });
 
 describe('applyOverlay', () => {
-  it('adds goals and drops links with a missing end', () => {
+  it('sets titles, adds drawn lines and drops those with a missing end', () => {
     const overlay = emptyOverlay();
     overlay.titles[groupId('ui')] = 'Screens';
-    overlay.goals.push({
-      ...group('x', null),
-      id: 'goal:1',
-      floor: 'business',
-      kind: 'goal',
-      path: '',
-    });
-    overlay.links.push({
-      id: 'l1',
-      from: 'goal:1',
-      to: groupId('ui'),
-      kind: 'realizes',
-      weight: 1,
-    });
-    overlay.links.push({ id: 'l2', from: 'goal:1', to: 'group:gone', kind: 'realizes', weight: 1 });
+    const link = { from: groupId('db'), kind: 'link' as const, weight: 1 };
+    overlay.links.push({ ...link, id: 'l1', to: groupId('ui') });
+    overlay.links.push({ ...link, id: 'l2', to: 'group:gone' });
     const map = applyOverlay(baseMap, overlay);
     expect(indexMap(map).byId.get(groupId('ui'))?.title).toBe('Screens');
     expect(map.lines.some((l) => l.id === 'l1')).toBe(true);
@@ -219,43 +205,5 @@ describe('diffMaps', () => {
       'ui/logo.png',
     ]);
     expect(changedFilesUnder(diff, index, ROOT_ID)).toHaveLength(2);
-  });
-});
-
-describe('reviewProgress', () => {
-  const review: Review = {
-    schema: 1,
-    id: 'r1',
-    title: 't',
-    intent: '',
-    base: refs[0],
-    head: refs[1],
-    author: 'me',
-    createdAt: '2026-01-01',
-    files: {
-      'a.ts': { verdict: 'ok', comment: '', at: '', fingerprint: 'f1' },
-      'b.ts': { verdict: 'ok', comment: '', at: '', fingerprint: 'old' },
-    },
-    log: [],
-  };
-  const files = [change('a.ts', 'modified'), change('b.ts', 'modified'), change('c.ts', 'added')];
-
-  it('does not count verdicts on code that changed since', () => {
-    const progress = reviewProgress(review, files, { 'a.ts': 'f1', 'b.ts': 'new', 'c.ts': 'f3' });
-    expect(progress).toMatchObject({
-      total: 3,
-      ok: 1,
-      stale: ['b.ts'],
-      open: ['b.ts', 'c.ts'],
-      canApprove: false,
-    });
-    expect(settleState(['a.ts'], review, progress)).toBe('ok');
-    expect(settleState(['a.ts', 'b.ts'], review, progress)).toBe('stale');
-    expect(settleState(['a.ts', 'c.ts'], review, progress)).toBe('open');
-  });
-
-  it('allows approval only when every file is ok', () => {
-    const progress = reviewProgress(review, files.slice(0, 2), { 'a.ts': 'f1', 'b.ts': 'old' });
-    expect(progress.canApprove).toBe(true);
   });
 });

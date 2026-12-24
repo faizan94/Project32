@@ -57,7 +57,7 @@ function checkAccept(review: Review, found: ReviewChange, point: ChangePoint, no
 /** The points of a change and the decisions on them. */
 export function pointRoutes(project: Project): Hono {
   const app = new Hono();
-  const { load, author, note, change, serve } = createReviewing(project);
+  const { load, note, change, serve } = createReviewing(project);
 
   app.post(
     '/reviews/:id/points',
@@ -98,7 +98,7 @@ export function pointRoutes(project: Project): Hono {
         delete point.label;
         await note(review, { type: 'label', target: point.id, detail: 'taken away' });
       } else if (label && label !== point.label?.kind) {
-        point.label = { kind: label, by: await author(), at: now() };
+        point.label = { kind: label, by: await project.user(), at: now() };
         await note(review, { type: 'label', target: point.id, detail: label });
       }
       return review;
@@ -134,7 +134,7 @@ export function pointRoutes(project: Project): Hono {
       const decision = {
         verdict: body.verdict,
         note: body.note,
-        by: await author(),
+        by: await project.user(),
         at: now(),
         evidence: body.evidence,
       };

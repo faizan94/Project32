@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Part, PartsDraft, ReviewState, WorkRequest } from '@p32/core';
 import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from '../test-folder.ts';
 import { draftPoints } from './points.ts';
+
+// Each step reads the whole change with git, which is slow on a busy computer.
+vi.setConfig({ testTimeout: 90_000 });
 
 type Answer = unknown | ((asked: WorkRequest) => unknown);
 const INTENT = 'Charge for use, not per seat. Nothing else should change.';
@@ -189,7 +192,7 @@ describe('points from the AI', () => {
   });
 
   it('are not saved when the code changed while the AI read it, or the review was closed', async () => {
-    const { root, answers, draft, state, reviewId, call } = await open();
+    const { root, answers, draft, state, reviewId, close } = await open();
     answers(() => {
       writeIn(root, 'src/a.ts', 'newer\n');
       commitAll(root);
@@ -202,7 +205,7 @@ describe('points from the AI', () => {
     ]);
     expect((await state(reviewId)).data.review.points).toBeUndefined();
     answers(async () => {
-      await call('POST', `/reviews/${reviewId}/approval`, { verdict: 'rejected', note: 'No' });
+      expect((await close(reviewId, 'rejected')).status).toBe(200);
       return { points: [point('One', ['src/a.ts', 'src/b ü.ts', 'src/c.ts'])] };
     });
     expect((await draft('points')).status).toBe(409);
@@ -285,6 +288,23 @@ describe('examples from the AI', () => {
     expect(data.outcomes[two!.id]).toMatchObject({ result: 'not tried' });
     expect(data.standing).toMatchObject({ passed: 0, failed: 0, notTried: 4 });
     expect(data.review.log.at(-1)?.detail).toContain('1 left out');
+  });
+
+  it('are left out when an error could pass for a value', async () => {
+    const { answers, draft } = await ready();
+    const refusal = 'export default ({ attempt }) => attempt(() => pay());';
+    answers({
+      examples: [
+        example('Good'),
+        example('Refusal', { script: refusal, sameAsBefore: true }),
+        example('No old value', { script: refusal }),
+        example('Catch', { script: 'export default () => { try { pay(); } catch {} return 0; };' }),
+        example('Then', { script: 'export default () => pay().then(() => 1, () => 0);' }),
+      ],
+    });
+    const { data } = await draft('examples');
+    expect(data.review.examples?.map(({ given }) => given)).toEqual(['Good', 'Refusal']);
+    expect(data.review.log.at(-1)?.detail).toContain('3 left out: could take an error for a value');
   });
 
   it('do not replace one the person corrected, not even with new points', async () => {

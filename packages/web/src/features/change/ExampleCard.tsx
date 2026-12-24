@@ -24,7 +24,6 @@ export function ExampleCard({ example, outcome, actions, closed }: ExampleCardPr
   const [open, setOpen] = useState<'output' | 'script' | null>(null);
   const toggle = (part: 'output' | 'script') => setOpen(open === part ? null : part);
   const unsure = hasTwoAnswers(example);
-  const stopped = head?.problem !== undefined;
   return (
     <li className="space-y-2.5 rounded-control border border-edge bg-surface p-3">
       <div className="flex items-start gap-3">
@@ -52,15 +51,13 @@ export function ExampleCard({ example, outcome, actions, closed }: ExampleCardPr
           onPick={(value) => actions.setRight(example.id, value)}
         />
       )}
-      {result === 'not tried' && !unsure && (
-        <div>
-          {stopped ? (
-            <Notice tone="changed">{why}</Notice>
-          ) : (
-            <p className="text-xs text-soft">{why}</p>
-          )}
-        </div>
-      )}
+      {result === 'not tried' &&
+        !unsure &&
+        (head?.problem === undefined ? (
+          <p className="text-xs text-soft">{why}</p>
+        ) : (
+          <Notice tone="changed">{why}</Notice>
+        ))}
       <div className="flex flex-wrap gap-1">
         {(base || head) && (
           <Toggle open={open === 'output'} onClick={() => toggle('output')} what="output" />
@@ -132,7 +129,7 @@ interface TwoAnswersProps {
 }
 
 /** The AI said two things are right. Only the person can settle that. */
-export function TwoAnswers({ answers, busy, onPick }: TwoAnswersProps) {
+function TwoAnswers({ answers, busy, onPick }: TwoAnswersProps) {
   return (
     <div className="space-y-2 rounded-control border border-dashed border-edge-strong p-3">
       <div className="flex flex-wrap items-center gap-2">

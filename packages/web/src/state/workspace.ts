@@ -70,8 +70,7 @@ export function useLoadWorkspace(): WorkspaceState {
   const read = reviewId ? diff?.map : plain;
   const base = useMemo(() => {
     if (!read || !overlay) return undefined;
-    // Goals of older versions are not drawn any more.
-    const code = applyOverlay(read, { ...overlay, goals: [] });
+    const code = applyOverlay(read, overlay);
     const parts = shownParts(code, overlay);
     return { overlay, parts, ...withParts(code, parts, reviewId ? diff : undefined) };
   }, [read, overlay, reviewId, diff]);

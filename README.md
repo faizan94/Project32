@@ -2,7 +2,7 @@
 
 > The name is temporary.
 
-See a codebase as a map of boxes and lines, then review and approve a change on it. Made for the person who signs off on work an AI wrote.
+See a codebase as a map of boxes and lines, then decide on a change without reading the code. Made for the person who signs off on work an AI wrote.
 
 ![The map of a small shop project during a review](docs/screenshot.png)
 
@@ -10,7 +10,7 @@ See a codebase as a map of boxes and lines, then review and approve a change on 
 
 AI writes more code than a person can read. Bugs get caught. Drift does not: code that runs fine but is not what you asked for. You still sign off, and all you have is a chat window and a list of files.
 
-Project 32 gives you a map instead. Folders and files are boxes, imports are lines. A change lights up the boxes it touches. You open each one, read what changed, and say OK or raise a concern. Your approval covers exactly the code you saw, and a record of it is saved as a file.
+Project 32 gives you a map and a few plain sentences instead. The boxes are the parts of your product. For each change you see what it does, what was tried with real values, and what nobody checked. You accept each point or send it back, then sign once. Your signature covers exactly that version, and a record of it is saved as a file.
 
 ## Quick start
 
@@ -34,12 +34,12 @@ claude auth login
 
 ## What you can do
 
-- **Read the map.** Three floors: Business (goals you write), Architecture (folders), Code (files). Click a box to open it. The arrow looks inside.
-- **Review a change.** Compare two branches, review one whole branch, or review the files on disk. Files come in reading order: what others build on first, tests after their code.
-- **Say OK or raise a concern**, file by file. OK unlocks only after the changed parts were on your screen. If the code changes later, your OK no longer counts and the file asks for a new look.
-- **Approve or reject.** The review is saved as a readable file in `.p32/reviews`.
-- **Ask the AI.** Explain a box, challenge it, chat about it, get a guide for a change, or check if a change matches what you asked for. AI text is always marked as AI.
-- **Talk to it.** Hold Space and speak, or type. It answers out loud and can open boxes for you. It can never approve, reject or delete.
+- **Read the map.** Three floors: Business (the parts of your product), Architecture (folders), Code (files). The AI can draft the parts, you correct them.
+- **Start a change.** Compare two branches, look at one whole branch, or at the files on disk. Write what you wanted. The AI says in a few points what the change does. Without AI you get one point for all files.
+- **Try it with real values.** Examples run on the code before and after the change, only after you say yes. They run in a separate copy, which is not a sandbox.
+- **Decide point by point**: accept, send back, or send to an engineer. If the code or a result changes later, your decision no longer counts and the point asks for a new look.
+- **Sign once.** The button says what failed, what was not tried and which files are in no point. The record is saved as a readable file in `.p32/reviews`.
+- **Talk to it.** Hold Space and speak, or type. It answers out loud and can open boxes for you. It can never sign, send back or delete.
 - **Reach everything with `Ctrl+K`.**
 
 ## How it works
@@ -47,7 +47,7 @@ claude auth login
 - Runs on your computer only. The server listens on `localhost` and refuses requests from other sites.
 - The same code always gives the same map.
 - Git changes are read exactly: new, changed, removed, moved and renamed files.
-- Your notes, reviews and box positions live in `.p32` inside the project. Git ignores them unless you choose to share them.
+- Your parts, notes, reviews and box positions live in `.p32` inside the project. Git ignores them unless you choose to share them.
 - When you use an AI feature, the code it needs is sent to Claude through Claude Code. Nothing else leaves your machine.
 
 More detail: [docs/overview.md](docs/overview.md).
@@ -73,6 +73,7 @@ The code is a pnpm workspace:
 | `packages/core`          | The map, the review model and the plug-in contracts. No I/O. |
 | `packages/reader-code`   | Reads code into boxes and lines.                             |
 | `packages/reader-git`    | Reads git changes and plain folders.                         |
+| `packages/runner-node`   | Runs an example in its own Node process.                     |
 | `packages/worker-claude` | Runs the AI through Claude Code.                             |
 | `packages/server`        | The local API and the `p32` command.                         |
 | `packages/web`           | The UI. One folder per feature.                              |

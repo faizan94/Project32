@@ -20,7 +20,7 @@ export async function folderKey(root: string): Promise<string> {
 
 /**
  * Makes this process the only server for a folder. Changes are queued inside one process,
- * so two servers on one folder would overwrite each other's verdicts.
+ * so two servers on one folder would overwrite each other's decisions.
  * Throws when another server has it. Answers with a function that gives the folder back.
  * It is also given back when the process exits.
  */

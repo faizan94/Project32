@@ -13,7 +13,7 @@ import { plural } from '../../design/format.ts';
 import { toast } from '../../design/toast.tsx';
 import { openReview, usePlace } from '../../state/place.ts';
 import { draftChange } from './draft.ts';
-import { MAX_TEXT, MAX_TITLE } from './limits.ts';
+import { MAX_TEXT, MAX_TITLE, MAX_VALUE } from './limits.ts';
 import { sentBackNote, whyNote } from './points.ts';
 import { deleteReview } from './startReview.ts';
 import type { ReviewActions } from './useReviewActions.ts';
@@ -110,8 +110,6 @@ export async function askRight(
   });
   if (text !== null) actions.setRight(example.id, readValue(text, now ?? example.expected));
 }
-/** The server refuses longer ones. */
-const MAX_VALUE = 2_000;
 
 export async function askPointText(
   actions: ReviewActions,

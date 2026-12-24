@@ -3,7 +3,6 @@ import type { ReviewState } from './api.ts';
 import { WORKTREE, type FileChange } from './change.ts';
 import type { Part } from './parts.ts';
 import { REPLACED, outcomeOf, standingOf, type ChangePoint, type Example } from './points.ts';
-import { reviewProgress } from './progress.ts';
 import { reviewRecord } from './record.ts';
 import type { Review } from './review.ts';
 
@@ -38,7 +37,6 @@ function stateOf(review: Review, files: FileChange[], extra: Partial<ReviewState
   const fingerprints = Object.fromEntries(files.map(({ path }) => [path, 'f']));
   const state: ReviewState = {
     review,
-    progress: reviewProgress(review, files, fingerprints),
     version: 'v',
     evidence,
     outcomes,
@@ -200,10 +198,12 @@ describe('reviewRecord', () => {
   it('still reads a review from before there were points', () => {
     const files = [change('a.ts'), change('b.ts')];
     const verdict = { verdict: 'ok' as const, comment: 'Fine', at: '', fingerprint: 'f' };
-    const text = reviewRecord(stateOf(reviewOf({ files: { 'a.ts': verdict } }), files), files, []);
+    const verdicts = { 'a.ts': verdict, 'b.ts': { ...verdict, fingerprint: 'old' } };
+    const text = reviewRecord(stateOf(reviewOf({ files: verdicts }), files), files, []);
     expect(text).toContain('- Points: none were made');
     expect(text).toContain('- Code written by: not known');
     expect(text).toContain('No points were made for 2 changed files');
     expect(text).toContain('| a.ts | modified +1 -0 | ok | Fine |');
+    expect(text).toContain('| b.ts | modified +1 -0 | stale | Fine |');
   });
 });

@@ -3,7 +3,7 @@ import { byPath } from './by-path.ts';
 import { FileChangeSchema, RefInfoSchema } from './change.ts';
 import { ChangePointSchema, ExampleSchema, RunSchema, ServedSchema } from './points.ts';
 
-/** The person's verdict on one changed file. */
+/** A verdict on one changed file, from before points. Only shown in the record. */
 export const FileVerdictSchema = z.object({
   verdict: z.enum(['ok', 'concern']),
   comment: z.string(),
@@ -77,7 +77,7 @@ export const ReviewSchema = z.object({
   head: RefInfoSchema,
   author: z.string(),
   createdAt: z.string(),
-  /** Verdicts by file path. */
+  /** Verdicts by file path, from before points. */
   files: byPath(FileVerdictSchema),
   /** Missing when nothing was drafted yet. An empty list is a start without AI. */
   points: z.array(ChangePointSchema).optional(),
@@ -90,14 +90,6 @@ export const ReviewSchema = z.object({
 });
 export type Review = z.infer<typeof ReviewSchema>;
 
-/** Where a review stands. Computed, never stored. */
-export interface ReviewProgress {
-  total: number;
-  ok: number;
-  concern: number;
-  /** Files whose code changed after the person gave a verdict. */
-  stale: string[];
-  /** Changed files with no valid verdict yet. */
-  open: string[];
-  canApprove: boolean;
+export function reviewState(review: Review): 'open' | 'approved' | 'rejected' {
+  return review.approval?.verdict ?? 'open';
 }

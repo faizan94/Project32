@@ -9,7 +9,7 @@ const VERDICTS: Record<string, PointVerdict> = { a: 'accepted', b: 'sent back', 
 /** Where the keys are for writing or for a dialog, not for the page. */
 const BUSY = 'input, textarea, select, dialog, [contenteditable]';
 
-export type KeyStep =
+type KeyStep =
   | { do: 'move'; by: 1 | -1 }
   | { do: 'decide'; verdict: PointVerdict }
   | { do: 'code' | 'read' | 'back' };

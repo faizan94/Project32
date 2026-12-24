@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '../../design/Dialog.tsx';
 import { useAllActions } from '../../plugins/registry.tsx';
 import type { Action } from '../../plugins/types.ts';
@@ -24,6 +24,9 @@ export function Palette() {
 function PaletteDialog() {
   const [text, setText] = useState('');
   const actions = useAllActions();
+  const list = useRef<HTMLDivElement>(null);
+  // A new search starts at its best answer, also when the list was scrolled.
+  useEffect(() => void list.current?.scrollTo(0, 0), [text]);
   const found = searchActions(actions, text);
   const groups = Map.groupBy(found, (action) => action.group);
   const run = (action: Action) => {
@@ -40,7 +43,7 @@ function PaletteDialog() {
           placeholder="Go to a box, or run a command"
           className="h-12 shrink-0 border-b border-edge bg-transparent px-4 text-title outline-none placeholder:text-faint"
         />
-        <Command.List className="min-h-0 flex-1 overflow-auto p-1.5">
+        <Command.List ref={list} className="min-h-0 flex-1 overflow-auto p-1.5">
           <Command.Empty className="p-8 text-center text-faint">
             Nothing fits that text.
           </Command.Empty>

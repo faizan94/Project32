@@ -2,11 +2,10 @@ import { Copy, Download } from 'lucide-react';
 import { Markdown } from '../../adapters/Markdown.tsx';
 import { errorText } from '../../api/client.ts';
 import { useRecord, useReview } from '../../api/queries.ts';
-import { Button } from '../../design/Button.tsx';
+import { Button, IconButton } from '../../design/Button.tsx';
 import { Dialog } from '../../design/Dialog.tsx';
 import { copyText, downloadText } from '../../design/share.ts';
 import { Failed, Loading } from '../../design/States.tsx';
-import { RecordPath } from './RecordPath.tsx';
 import { closeDialog } from './ui.ts';
 
 /** The record as text, with buttons to take it along. */
@@ -39,3 +38,15 @@ export const RecordDialog = ({ reviewId }: { reviewId: string }) => (
     <RecordView reviewId={reviewId} />
   </Dialog>
 );
+
+/** Where the readable copy of the review is on disk. */
+function RecordPath({ path }: { path: string }) {
+  return (
+    <div className="flex items-center gap-1 text-xs text-faint">
+      <span className="min-w-0 flex-1 truncate" title={path}>
+        Saved as <span className="font-mono text-soft">{path}</span>
+      </span>
+      <IconButton icon={Copy} label="Copy path" onClick={() => void copyText(path)} />
+    </div>
+  );
+}

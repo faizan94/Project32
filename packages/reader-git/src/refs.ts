@@ -12,20 +12,23 @@ const MAYBE_BRANCH = /^(?!-|refs\/|[0-9a-f]{40,64}$|.*@\{)([^\s~^:?*[\\]+)([~^].
  * By itself git takes a tag before a branch of the same name. Here a name means the branch,
  * so its name is replaced by the commit it is on.
  */
-async function branchFirst(root: string, ref: string): Promise<string> {
+async function branchFirst(root: string, ref: string): Promise<{ id: string; isCommit: boolean }> {
   const [, name, steps = ''] = MAYBE_BRANCH.exec(ref) ?? [];
-  if (!name || name === 'HEAD') return ref;
+  if (!name || name === 'HEAD') return { id: ref, isCommit: false };
   const names = [`refs/heads/${name}`, `refs/remotes/${name}`];
   const output = await git(root, ['for-each-ref', '--format=%(objectname) %(refname)', ...names]);
   const lines = output.split('\n').map((line) => line.split(' '));
   // A pattern also finds the names below it, so the whole name is compared.
   const found = names.flatMap((full) => lines.filter((line) => line[1] === full));
-  return found[0] ? found[0][0] + steps : ref;
+  const tip = found[0]?.[0];
+  // A branch always points to a commit, so there is nothing left to look up.
+  return tip ? { id: tip + steps, isCommit: !steps } : { id: ref, isCommit: false };
 }
 
 /** The full sha of a commit, or null when the name does not point to one. */
 export async function findCommit(root: string, ref: string): Promise<string | null> {
-  const id = await branchFirst(root, ref);
+  const { id, isCommit } = await branchFirst(root, ref);
+  if (isCommit) return id;
   const args = ['rev-parse', '--verify', '--quiet', '--end-of-options', `${id}^{commit}`];
   return (await gitMaybe(root, args))?.trim() || null;
 }

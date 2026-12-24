@@ -12,7 +12,6 @@ import {
   evidenceOf,
   gapWords,
   outcomeOf,
-  reviewProgress,
   readingOrder,
   reviewRecord,
   settlePoints,
@@ -26,7 +25,6 @@ import {
   type ProjectInfo,
   type Review,
   type PointEvidence,
-  type ReviewProgress,
   type ReviewState,
   type Worker,
 } from '@p32/core';
@@ -90,7 +88,6 @@ export interface ReviewChange
   baseMoved?: ReviewState['baseMoved'];
   /** The points that count for this change. Missing when nothing was drafted yet. */
   points?: ChangePoint[];
-  progress: ReviewProgress;
   /** Nothing stands in the way of a signature. */
   canSign: boolean;
 }
@@ -108,6 +105,9 @@ export interface Project {
   worker: Worker;
   workerCheck(): Promise<ClaudeCheck>;
   info(): Promise<ProjectInfo>;
+  user(): Promise<string>;
+  /** A folder without git, which keeps its own snapshots. */
+  plainFolder: boolean;
   /** The read map at a commit, or of the files on disk when ref is empty or WORKTREE. */
   mapAt(ref?: string): Promise<MapDoc>;
   /** Compares head with the point where it left base, like a pull request does. */
@@ -137,7 +137,7 @@ export interface Project {
    * With `reviewed`, it is refused unless it holds exactly that change.
    */
   snapshot(note: string, reviewed?: Change & Points): Promise<string>;
-  /** Forget what was looked up a moment ago. Call before saving a verdict or an approval. */
+  /** Forget what was looked up a moment ago. Call before saving a decision or a signature. */
   refresh(): void;
 }
 
@@ -238,7 +238,7 @@ export async function createProject(folder: string): Promise<Project> {
   const recent = new Map<string, { at: number; value: Promise<unknown> }>();
   let check: { at: number; result: Promise<ClaudeCheck> } | null = null;
 
-  /** Reuses an answer for a moment. Not for anything a verdict depends on: see refresh(). */
+  /** Reuses an answer for a moment. Not for anything a decision depends on: see refresh(). */
   function brief<T>(key: string, build: () => Promise<T>): Promise<T> {
     const hit = recent.get(key);
     if (hit && Date.now() - hit.at < BRIEF_MS) return hit.value as Promise<T>;
@@ -247,6 +247,9 @@ export async function createProject(folder: string): Promise<Project> {
     value.catch(() => recent.delete(key));
     return value;
   }
+  const gitInfo = () => brief('info', () => git.info());
+  /** The name that goes into the record, so it must never be empty. */
+  const user = (): Promise<string> => gitInfo().then((found) => found.user || userInfo().username);
   const shaOf = (ref: string): Promise<string> => brief(`sha:${ref}`, () => git.resolve(ref));
 
   const named = (map: MapDoc): MapDoc => ({
@@ -491,7 +494,6 @@ export async function createProject(folder: string): Promise<Project> {
       warnings: [],
       ...(await pointsOf(review)),
       ...(await pointState(review, closed.baseSha, { files, fingerprints })),
-      progress: reviewProgress(review, files, fingerprints),
       canSign: false,
     };
   }
@@ -502,17 +504,13 @@ export async function createProject(folder: string): Promise<Project> {
       const at = await openPoints(review);
       const found = await change(at);
       const state = await pointState(review, at.baseSha, found);
-      const progress = reviewProgress(review, found.files, found.fingerprints);
       const free = !at.baseMoved && Object.keys(found.blocked).length === 0;
-      progress.canApprove &&= free;
       const warnings = [...found.warnings];
       if (found.files.length === 0 && at.baseSha === at.headSha)
         warnings.push(
           `${review.head.ref} is already part of ${review.base.ref}, so there is nothing to compare. To review it, take the commit before it was merged as the base.`,
         );
-      // A review without points still goes by its file verdicts, until that screen is gone.
-      const canSign = review.points ? free && state.standing.canSign : progress.canApprove;
-      return { ...found, ...at, ...state, warnings, progress, canSign };
+      return { ...found, ...at, ...state, warnings, canSign: free && state.standing.canSign };
     });
 
   /** True when a closed review no longer shows the code as it is. */
@@ -532,7 +530,6 @@ export async function createProject(folder: string): Promise<Project> {
     const gaps = mapAt(headSha).then(gapWords, () => 'The map of this version could not be read.');
     return {
       review: points ? { ...review, points } : review,
-      progress: found.progress,
       version: found.version,
       evidence: found.evidence,
       outcomes: found.outcomes,
@@ -625,9 +622,11 @@ export async function createProject(folder: string): Promise<Project> {
   return {
     root,
     name,
+    plainFolder,
     git,
     store,
     worker: claude,
+    user,
     mapAt,
     diff,
     reviewDiff,
@@ -683,16 +682,14 @@ export async function createProject(folder: string): Promise<Project> {
     },
 
     async info() {
-      const found = await git.info();
-      // The name goes into the approval record, so it must never be empty.
-      const user = found.user || userInfo().username;
+      const found = await gitInfo();
       return {
         name,
         root,
         plainFolder,
         ...found,
+        user: await user(),
         dirty: (await diskEntries()).some((entry) => entry.dirty),
-        user,
       };
     },
   };
