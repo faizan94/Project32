@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -110,7 +111,11 @@ describe('runs', () => {
       head: { actual: 'allowed' },
     });
     expect(data.standing).toMatchObject({ failed: 2, passed: 0, notTried: 0 });
-    expect(data.review.log.at(-1)).toMatchObject({ type: 'runs', by: 'Tester' });
+    expect(data.review.log.at(-1)).toMatchObject({
+      type: 'runs',
+      by: 'Tester',
+      detail: 'agreed to run examples: 2. Passed 0, failed 2, not tried 0.',
+    });
     expect(copies()).toEqual(before);
     expect(git(root, 'status', '--porcelain')).toBe(status);
   }, 60_000);
@@ -175,6 +180,16 @@ describe('runs', () => {
     ]);
     expect((await state(id)).data.review.runs).toBeUndefined();
     expect(copies()).toEqual(before);
+  }, 60_000);
+
+  it('remove a copy that a crash left behind, but not the one of another project', async () => {
+    const { root, run } = await shop([example('a', 'export default () => 0')]);
+    const own = createHash('sha256').update(root).digest('hex').slice(0, 12);
+    const [left, other] = [`p32-run-${own}-old`, 'p32-run-other-old'];
+    for (const name of [left, other]) mkdirSync(join(temp, name));
+    await run();
+    expect(copies()).toEqual([other]);
+    rmSync(join(temp, other), { recursive: true });
   }, 60_000);
 
   it('stop when the person leaves, and then leave no copy behind', async () => {
