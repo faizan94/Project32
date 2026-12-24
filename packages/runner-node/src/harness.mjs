@@ -63,7 +63,7 @@ for (const name of ['binding', '_linkedBinding', 'getBuiltinModule'])
 for (const name of ['exit', 'reallyExit'])
   Object.defineProperty(process, name, { value: off('end the run early') });
 // The report shows the mark.
-for (const name of ['ppid', 'report']) Object.defineProperty(process, name, { value: undefined });
+Object.defineProperty(process, 'report', { value: undefined });
 os.setPriority = off(PROGRAMS);
 crypto.setEngine = off(PROGRAMS);
 // fetch does not load a module, but it does connect.

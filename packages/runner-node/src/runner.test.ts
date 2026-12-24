@@ -237,14 +237,13 @@ describe('what the code may not do', () => {
       'process.kill(process.pid, 0)',
       'process._kill(process.pid, 0)',
       'process._debugProcess(process.pid)',
+      'process.kill(process.ppid)',
       'process.abort()',
       "process.binding('fs')",
       "(await import('node:module')).registerHooks({})",
     ])
       expect((await run(folder(), caught(code))).problem, code).toMatch(/^it tried to /);
-    expect((await run(folder(), giving('return `${process.ppid} ${process.report}`'))).actual).toBe(
-      'undefined undefined',
-    );
+    expect((await run(folder(), giving('return typeof process.report'))).actual).toBe('undefined');
   });
 
   it('see the secrets of the person', async () => {
