@@ -174,5 +174,5 @@ export function applyOverlay(map: MapDoc, overlay: Overlay): MapDoc {
   ];
   const ids = new Set(boxes.map((box) => box.id));
   const links = overlay.links.filter((l) => ids.has(l.from) && ids.has(l.to));
-  return { schema: 1, boxes, lines: [...map.lines, ...links] };
+  return { ...map, boxes, lines: [...map.lines, ...links] };
 }

@@ -6,14 +6,26 @@ import {
   ROOT_ID,
   WORKTREE,
   diffMaps,
+  engineerPoints,
+  foldersAsParts,
+  importersOf,
+  evidenceOf,
+  gapWords,
+  outcomeOf,
   reviewProgress,
   readingOrder,
   reviewRecord,
+  settlePoints,
+  standingOf,
+  type Approval,
+  type ChangePoint,
   type FileChange,
   type MapDiff,
   type MapDoc,
+  type Part,
   type ProjectInfo,
   type Review,
+  type PointEvidence,
   type ReviewProgress,
   type ReviewState,
   type Worker,
@@ -69,11 +81,23 @@ interface Points {
   headSha: string;
 }
 
-/** The points of an open review, and how it stands on them. */
-export interface ReviewChange extends Change, Points {
+/** What a review is about, and how it stands on exactly that code. All from one read. */
+export interface ReviewChange
+  extends
+    Change,
+    Points,
+    Pick<ReviewState, 'version' | 'evidence' | 'outcomes' | 'needsEngineer' | 'standing'> {
   baseMoved?: ReviewState['baseMoved'];
+  /** The points that count for this change. Missing when nothing was drafted yet. */
+  points?: ChangePoint[];
   progress: ReviewProgress;
+  /** Nothing stands in the way of a signature. */
+  canSign: boolean;
 }
+
+/** Files whose code must be seen before an accept: the points where nobody says what the code does. */
+export const needsCode = ({ kind, files }: ChangePoint): string[] =>
+  kind === 'rest' || kind === 'check' ? files : [];
 
 /** One opened project folder and the plug-ins that work on it. */
 export interface Project {
@@ -93,9 +117,15 @@ export interface Project {
   /** One changed file, between two points or in a review. */
   changedFile(base: string, head: string, path: string): Promise<ChangedFile>;
   reviewedFile(review: Review, path: string): Promise<ChangedFile>;
-  /** The change of an open review without the map, for decisions. */
+  /** The change of a review without the map, for decisions. Frozen once the review is closed. */
   reviewChange(review: Review): Promise<ReviewChange>;
   reviewState(review: Review): Promise<ReviewState>;
+  /** Everything to decide one point, or null when it is not there any more. */
+  pointEvidence(review: Review, pointId: string): Promise<PointEvidence | null>;
+  /** The parts Home shows: the person's own, or the top folders until there are any. */
+  homeParts(): Promise<Part[]>;
+  /** Who wrote the commits between two points. Missing when it is not known. */
+  madeBy(points: { baseSha: string; headSha: string }): Promise<string[] | undefined>;
   /** Saves a review and its readable copy. Nothing is saved when its state cannot be read. */
   saveReview(review: Review): Promise<ReviewState>;
   /** The review as a readable document. */
@@ -115,6 +145,8 @@ export interface Project {
 const BRIEF_MS = 700;
 const CHECK_CACHE_MS = 60_000;
 const MAX_CACHED = 8;
+// Home reads every open review. A change without its maps is small.
+const MAX_CHANGES = 32;
 const EXACT_COMMIT = /^[0-9a-f]{40,64}$/;
 
 /** Runs tasks a few at a time, keeping the order of results. */
@@ -140,13 +172,14 @@ function remember<T>(
   cache: Map<string, Promise<T>>,
   key: string,
   build: () => Promise<T>,
+  most = MAX_CACHED,
 ): Promise<T> {
   const hit = cache.get(key);
   if (hit) return hit;
   const value = build();
   cache.set(key, value);
   value.catch(() => cache.delete(key));
-  if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value as string);
+  if (cache.size > most) cache.delete(cache.keys().next().value as string);
   return value;
 }
 
@@ -258,7 +291,8 @@ export async function createProject(folder: string): Promise<Project> {
   async function change({ baseSha, headSha }: Points): Promise<FullChange> {
     // The sha, not the ref name: the branch may move while this runs.
     const read = () => readChange(baseSha, headSha);
-    if (headSha !== WORKTREE) return remember(commitChanges, `${baseSha}..${headSha}`, read);
+    if (headSha !== WORKTREE)
+      return remember(commitChanges, `${baseSha}..${headSha}`, read, MAX_CHANGES);
     const key = `${baseSha}..${await diskState()}`;
     const found = await remember(diskChanges, key, read);
     // A lock ends without the file changing, so a read with blocked files is not kept.
@@ -411,51 +445,140 @@ export async function createProject(folder: string): Promise<Project> {
   const reviewedFile = (review: Review, path: string): Promise<ChangedFile> =>
     asBad(async () => readFile(await pointsOf(review), path));
 
+  /** The points of a review and all that is computed about them. */
+  async function pointState(
+    review: Review,
+    baseSha: string,
+    { files, fingerprints }: Pick<Change, 'files' | 'fingerprints'>,
+  ) {
+    const short = (text: string): string => hash(text).slice(0, 32);
+    const code = Object.entries(fingerprints).sort(([a], [b]) => (a < b ? -1 : 1));
+    const version = review.approval?.version ?? short(JSON.stringify([baseSha, code]));
+    const points = review.points && settlePoints(review.points, files);
+    const { examples = [], runs = [] } = review;
+    const outcomes = Object.fromEntries(
+      examples.map((example) => [example.id, outcomeOf(example, runs, version)]),
+    );
+    const evidence = Object.fromEntries(
+      (points ?? []).map((point) => [
+        point.id,
+        short(evidenceOf(point, fingerprints, examples, outcomes)),
+      ]),
+    );
+    const { parts } = await store.readOverlay();
+    return {
+      ...(points && { points }),
+      version,
+      outcomes,
+      evidence,
+      needsEngineer: review.approval?.needsEngineer ?? engineerPoints(points ?? [], files, parts),
+      standing: standingOf(points ?? [], examples, outcomes, evidence),
+    };
+  }
+
+  /** What was approved or sent back, whatever happened to the code since. */
+  async function closedChange(review: Review, closed: Approval): Promise<ReviewChange> {
+    const { files } = closed;
+    const fingerprints =
+      closed.fingerprints ??
+      Object.fromEntries(
+        files.map((file) => [file.path, review.files[file.path]?.fingerprint ?? '']),
+      );
+    return {
+      files,
+      fingerprints,
+      blocked: {},
+      warnings: [],
+      ...(await pointsOf(review)),
+      ...(await pointState(review, closed.baseSha, { files, fingerprints })),
+      progress: reviewProgress(review, files, fingerprints),
+      canSign: false,
+    };
+  }
+
   const reviewChange = (review: Review): Promise<ReviewChange> =>
     asBad(async () => {
-      const points = await openPoints(review);
-      const found = await change(points);
+      if (review.approval) return closedChange(review, review.approval);
+      const at = await openPoints(review);
+      const found = await change(at);
+      const state = await pointState(review, at.baseSha, found);
       const progress = reviewProgress(review, found.files, found.fingerprints);
-      const blocked = Object.keys(found.blocked).length > 0;
-      if (points.baseMoved || blocked) progress.canApprove = false;
+      const free = !at.baseMoved && Object.keys(found.blocked).length === 0;
+      progress.canApprove &&= free;
       const warnings = [...found.warnings];
-      if (found.files.length === 0 && points.baseSha === points.headSha)
+      if (found.files.length === 0 && at.baseSha === at.headSha)
         warnings.push(
           `${review.head.ref} is already part of ${review.base.ref}, so there is nothing to compare. To review it, take the commit before it was merged as the base.`,
         );
-      return { ...found, ...points, warnings, progress };
+      // A review without points still goes by its file verdicts, until that screen is gone.
+      const canSign = review.points ? free && state.standing.canSign : progress.canApprove;
+      return { ...found, ...at, ...state, warnings, progress, canSign };
     });
 
-  async function reviewState(review: Review): Promise<ReviewState> {
-    const recordPath = store.recordPath(review.id);
-    const closed = review.approval;
-    if (!closed) {
-      const { fingerprints, progress, baseMoved, warnings } = await reviewChange(review);
-      return {
-        review,
-        progress,
-        fingerprints,
-        movedOn: false,
-        ...(baseMoved ? { baseMoved } : {}),
-        warnings,
-        recordPath,
-      };
-    }
-    // A closed review shows what was approved, whatever happened to the code since.
-    const approved =
-      closed.fingerprints ??
-      Object.fromEntries(
-        closed.files.map((file) => [file.path, review.files[file.path]?.fingerprint ?? '']),
-      );
-    const progress = reviewProgress(review, closed.files, approved);
-    const movedOn = await asBad(async () => {
+  /** True when a closed review no longer shows the code as it is. */
+  const hasMovedOn = (review: Review, closed: Approval, approved: ReviewChange): Promise<boolean> =>
+    asBad(async () => {
       if (review.head.ref !== WORKTREE) return (await shaOf(review.head.ref)) !== closed.headSha;
       // From the same start point, so committing exactly what was approved changes nothing.
       const now = await change({ baseSha: closed.baseSha, headSha: WORKTREE });
-      return JSON.stringify(now.fingerprints) !== JSON.stringify(approved);
+      return JSON.stringify(now.fingerprints) !== JSON.stringify(approved.fingerprints);
     }).catch(() => true); // the branch is gone or cannot be compared
-    return { review, progress, fingerprints: approved, movedOn, warnings: [], recordPath };
+
+  const reviewState = async (review: Review): Promise<ReviewState> =>
+    stateOf(review, await reviewChange(review));
+
+  async function stateOf(review: Review, found: ReviewChange): Promise<ReviewState> {
+    const { points, baseMoved, headSha } = found;
+    const gaps = mapAt(headSha).then(gapWords, () => 'The map of this version could not be read.');
+    return {
+      review: points ? { ...review, points } : review,
+      progress: found.progress,
+      version: found.version,
+      evidence: found.evidence,
+      outcomes: found.outcomes,
+      needsEngineer: found.needsEngineer,
+      standing: found.standing,
+      gaps: await gaps,
+      fingerprints: found.fingerprints,
+      movedOn: review.approval ? await hasMovedOn(review, review.approval, found) : false,
+      ...(baseMoved ? { baseMoved } : {}),
+      warnings: found.warnings,
+      recordPath: store.recordPath(review.id),
+    };
   }
+
+  async function pointEvidence(review: Review, pointId: string): Promise<PointEvidence | null> {
+    const found = await reviewChange(review);
+    const point = found.points?.find((item) => item.id === pointId);
+    if (!point) return null;
+    const map = await mapAt(found.headSha);
+    const status = new Map(found.files.map((file) => [file.path, file.status]));
+    return {
+      point,
+      evidence: found.evidence[pointId] ?? '',
+      files: point.files.map((path) => {
+        const importedBy = importersOf(map, path);
+        return {
+          path,
+          status: status.get(path) ?? 'modified',
+          ...(importedBy && { importedBy }),
+        };
+      }),
+      examples: (review.examples ?? []).flatMap((example) => {
+        const outcome = found.outcomes[example.id];
+        return example.pointId === pointId && outcome ? [{ example, outcome }] : [];
+      }),
+      needsCode: needsCode(point),
+    };
+  }
+
+  async function homeParts(): Promise<Part[]> {
+    const { parts } = await store.readOverlay();
+    return parts.length > 0 ? parts : foldersAsParts(await mapAt());
+  }
+
+  const madeBy = ({ baseSha, headSha }: Points): Promise<string[] | undefined> =>
+    git.authors(baseSha, headSha).catch(() => undefined);
 
   async function inReadingOrder(head: string, files: FileChange[]): Promise<FileChange[]> {
     const map = await mapAt(head).catch(() => null);
@@ -464,18 +587,21 @@ export async function createProject(folder: string): Promise<Project> {
     return readingOrder(map, files).flatMap((path) => byPath.get(path) ?? []);
   }
 
-  async function recordOf(review: Review, progress: ReviewProgress): Promise<string> {
+  async function recordOf(state: ReviewState, found: ReviewChange): Promise<string> {
+    const { approval } = state.review;
+    const { parts } = await store.readOverlay();
+    const authors = approval ? approval.madeBy : await madeBy(found);
     // A closed review keeps its files in the order they were read in.
-    if (review.approval) return reviewRecord(review, review.approval.files, progress);
-    const { headSha, files } = await reviewChange(review);
-    return reviewRecord(review, await inReadingOrder(headSha, files), progress);
+    const files = approval ? found.files : await inReadingOrder(found.headSha, found.files);
+    return reviewRecord(state, files, parts, authors);
   }
 
   async function saveReview(review: Review): Promise<ReviewState> {
     // Everything that can fail on its own comes first, so a failure leaves the saved review as it was.
-    if (!review.approval) review.head.sha = (await reviewChange(review)).headSha;
-    const state = await reviewState(review);
-    const text = await recordOf(review, state.progress);
+    const found = await reviewChange(review);
+    if (!review.approval) review.head.sha = found.headSha;
+    const state = await stateOf(review, found);
+    const text = await recordOf(state, found);
     await store.writeReview(review);
     try {
       await store.writeRecord(review.id, text);
@@ -510,11 +636,15 @@ export async function createProject(folder: string): Promise<Project> {
     reviewChange,
     reviewState,
     saveReview,
+    pointEvidence,
+    homeParts,
+    madeBy,
     inReadingOrder,
     refresh,
 
     async record(review) {
-      return recordOf(review, (await reviewState(review)).progress);
+      const found = await reviewChange(review);
+      return recordOf(await stateOf(review, found), found);
     },
 
     async snapshot(note, reviewed) {

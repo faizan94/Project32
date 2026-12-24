@@ -57,6 +57,12 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/runner-node:
+    dependencies:
+      '@p32/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/server:
     dependencies:
       '@hono/node-server':
@@ -71,6 +77,9 @@ importers:
       '@p32/reader-git':
         specifier: workspace:*
         version: link:../reader-git
+      '@p32/runner-node':
+        specifier: workspace:*
+        version: link:../runner-node
       '@p32/worker-claude':
         specifier: workspace:*
         version: link:../worker-claude

@@ -37,27 +37,35 @@ describe('moving between floors', () => {
 
   it('shows the floor that holds the open group', () => {
     const at = (floor: 'architecture' | 'code', viewId: string) =>
-      nav.repairPlace(index, { floor, viewId, selection: null, tool: null, reviewId: null });
+      nav.repairPlace(index, {
+        floor,
+        viewId,
+        selection: null,
+        tool: null,
+        reviewId: null,
+        pointId: null,
+      });
     expect(at('architecture', groupId('a'))).toEqual({ floor: 'code', viewId: groupId('a') });
     expect(at('code', ROOT_ID)).toBeNull();
     expect(at('code', 'group:gone')).toEqual({ floor: 'code', viewId: ROOT_ID });
     expect(at('code', groupId('a'))).toBeNull();
   });
   it('opens the group of a box a link names, and changes nothing else', () => {
-    const at = (viewId: string, id: string, floor: 'architecture' | 'code' = 'architecture') =>
+    const at = (viewId: string, id: string, floor: 'business' | 'code' = 'business') =>
       nav.placeOnLoad(index, {
         floor,
         viewId,
         selection: { kind: 'box', id },
         tool: null,
         reviewId: null,
+        pointId: null,
       });
     expect(at(ROOT_ID, fileId('a/x.ts'))).toEqual({ floor: 'code', viewId: groupId('a') });
-    expect(at(ROOT_ID, groupId('a'))).toBeNull();
+    expect(at(ROOT_ID, groupId('a'))).toEqual({ floor: 'architecture', viewId: ROOT_ID });
     expect(at(ROOT_ID, 'file:gone.ts')).toBeNull();
     expect(at(groupId('b'), fileId('a/x.ts'), 'code')).toBeNull();
   });
-  it('starts on the code floor without folders, and lets the person leave it', () => {
+  it('stays on the architecture floor of a project without folders', () => {
     const flat = indexMap({
       schema: 1,
       lines: [],
@@ -69,14 +77,36 @@ describe('moving between floors', () => {
       selection: null,
       tool: null,
       reviewId: null,
+      pointId: null,
     };
-    expect(nav.placeOnLoad(flat, start)).toEqual({ floor: 'code', viewId: ROOT_ID });
-    expect(nav.placeOnLoad(index, start)).toBeNull();
     expect(nav.placeForFloor(flat, 'architecture', { ...start, floor: 'code' })).toEqual({
       floor: 'architecture',
       viewId: ROOT_ID,
     });
     expect(nav.repairPlace(flat, start)).toBeNull();
+  });
+  it('opens a part at its folder, at its file, or around all of them', () => {
+    const at = (...covers: string[]) =>
+      nav.placeOfPart(index, 'part:p', {
+        id: 'part:p',
+        title: '',
+        summary: '',
+        covers,
+        risky: false,
+        by: 'ai',
+      });
+    expect(at('a')).toEqual({ floor: 'code', viewId: groupId('a'), selection: null });
+    expect(at('b/y.ts')).toMatchObject({
+      viewId: groupId('b'),
+      selection: { kind: 'box', id: fileId('b/y.ts') },
+    });
+    const top = {
+      floor: 'architecture',
+      viewId: ROOT_ID,
+      selection: { kind: 'box', id: 'part:p' },
+    };
+    expect(at('a', 'b/y.ts')).toEqual(top);
+    expect(at('gone')).toEqual(top);
   });
   it('keeps the folder when the floor changes', () => {
     const at = (floor: 'architecture' | 'code', viewId: string, id?: string): Place => ({
@@ -85,6 +115,7 @@ describe('moving between floors', () => {
       selection: id ? { kind: 'box', id } : null,
       tool: null,
       reviewId: null,
+      pointId: null,
     });
     expect(nav.placeForFloor(index, 'code', at('architecture', ROOT_ID))).toEqual({
       floor: 'code',

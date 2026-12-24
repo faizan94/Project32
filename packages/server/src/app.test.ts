@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   fileId,
   groupId,
+  standingOf,
   type MapDiff,
   type MapDoc,
   type Overlay,
@@ -21,7 +22,7 @@ import {
 } from '@p32/core';
 import { createApp } from './app.ts';
 import { createProject, withoutOwnFiles } from './project.ts';
-import { batches, findBox } from './routes/ai.ts';
+import { batches, findBox, findPath } from './routes/ai.ts';
 import { whyNot } from './routes/reviews.ts';
 
 let root = '';
@@ -281,7 +282,7 @@ describe('review', () => {
         .status,
     ).toBe(409);
     const record = await call<{ markdown: string }>('GET', `/reviews/${id}/record`);
-    expect(record.data.markdown).toContain('Approved by Tester');
+    expect(record.data.markdown).toContain('Signed by Tester');
     expect(record.data.markdown).toContain('checked again');
     expect(record.data.markdown).toContain('opened file:src/pay/pay.ts');
 
@@ -413,10 +414,12 @@ describe('findBox', () => {
 
 describe('whyNot', () => {
   const base = { total: 3, ok: 0, concern: 0, stale: [], open: [], canApprove: false };
+  const standing = standingOf([], [], {}, {});
   it('names the files that stand in the way', () => {
     const text = whyNot({
       progress: { ...base, ok: 1, concern: 1, stale: ['a.ts'], open: ['a.ts', 'b.ts'] },
       blocked: {},
+      standing,
     });
     expect(text).toContain('The code changed after your verdict: a.ts.');
     expect(text).toContain('Not looked at yet: b.ts.');
@@ -424,8 +427,24 @@ describe('whyNot', () => {
   });
   it('keeps a long list short', () => {
     const open = ['a', 'b', 'c', 'd', 'e'];
-    expect(whyNot({ progress: { ...base, total: 5, open }, blocked: {} })).toContain(
+    expect(whyNot({ progress: { ...base, total: 5, open }, blocked: {}, standing })).toContain(
       'a, b, c and 2 more',
     );
+  });
+});
+
+describe('findPath', () => {
+  const paths = ['src/auth/roles.ts', 'src/billing/usage.ts', 'src/a/index.ts', 'src/b/index.ts'];
+  it('finds the file the AI meant, with or without a line number', () => {
+    expect(findPath(paths, 'src/auth/roles.ts')).toBe('src/auth/roles.ts');
+    expect(findPath(paths, 'src/auth/roles.ts:2')).toBe('src/auth/roles.ts');
+    expect(findPath(paths, 'roles.ts:2-4')).toBe('src/auth/roles.ts');
+    expect(findPath(paths, 'b/src/billing/usage.ts#L10')).toBe('src/billing/usage.ts');
+    expect(findPath(paths, ' auth/roles.ts (12)')).toBe('src/auth/roles.ts');
+  });
+  it('gives nothing when the name fits two files or none', () => {
+    expect(findPath(paths, 'index.ts')).toBeNull();
+    expect(findPath(paths, 'other.ts')).toBeNull();
+    expect(findPath(paths, 'oles.ts')).toBeNull();
   });
 });

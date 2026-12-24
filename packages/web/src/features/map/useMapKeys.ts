@@ -3,7 +3,7 @@ import { goUp } from '../../state/navigate.ts';
 import { go, usePlace } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 
-/** Backspace goes one level up and Escape clears the selection, except while typing. */
+/** Backspace goes one level up. Escape clears the selection first. Not while typing. */
 export function useMapKeys(): void {
   const { index } = useWorkspace();
   useEffect(() => {
@@ -11,7 +11,9 @@ export function useMapKeys(): void {
       const typing =
         event.target instanceof Element && event.target.closest('input, textarea, select, dialog');
       if (event.key === 'Backspace' && !typing) goUp(index, usePlace.getState());
-      if (event.key === 'Escape' && !typing) go({ selection: null });
+      if (event.key !== 'Escape' || typing) return;
+      if (usePlace.getState().selection) go({ selection: null });
+      else goUp(index, usePlace.getState());
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

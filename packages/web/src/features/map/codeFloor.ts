@@ -26,6 +26,8 @@ export interface FilePlace {
   folder: string;
 }
 export interface FloorView extends MapView {
+  /** A sentence on a box, by box id. */
+  notes?: Record<string, string>;
   /** Set when the files are shown in frames, one per folder. */
   frames?: { sections: Section[]; files: Record<string, FilePlace> };
 }

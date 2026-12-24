@@ -11,6 +11,7 @@ import { allTools, Slot } from '../plugins/registry.tsx';
 import type { ToolProps } from '../plugins/types.ts';
 import { go, usePlace } from '../state/place.ts';
 import { useInspectorWidth } from '../state/narrow.ts';
+import { isAiText } from '../state/parts.ts';
 import type { Target, Workspace } from '../state/workspace.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
 
@@ -102,16 +103,16 @@ function BoxHeading({ target, workspace }: { target: BoxTarget; workspace: Works
       <p className="truncate text-xs text-faint" title={shown}>
         {[
           shown !== box.title && shown,
-          box.kind === 'group' && !path && plural(box.fileCount, 'file'),
-          box.kind !== 'goal' && !path && plural(box.lineCount, 'line'),
-          changed.length > 0 && box.kind === 'group' && !path && `${changed.length} changed`,
+          box.kind !== 'file' && !path && plural(box.fileCount, 'file'),
+          !path && plural(box.lineCount, 'line'),
+          changed.length > 0 && box.kind !== 'file' && !path && `${changed.length} changed`,
         ]
           .filter(Boolean)
           .join(', ')}
       </p>
       {box.summary && !path && (
         <p className="mt-1 text-soft">
-          {workspace.overlay.aiSummaries?.includes(box.id) && <AiMark />}
+          {isAiText(workspace, box) && <AiMark />}
           {box.summary}
         </p>
       )}

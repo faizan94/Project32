@@ -1,5 +1,13 @@
-import { type Box, filesUnder, type Floor, type MapIndex, ROOT_ID } from '@p32/core';
-import { holderIn, holdsFolders, wholeFolder } from './folders.ts';
+import {
+  ancestors,
+  type Box,
+  filesUnder,
+  type Floor,
+  type MapIndex,
+  type Part,
+  ROOT_ID,
+} from '@p32/core';
+import { holderIn, holdsFolders, isMadeUp, wholeFolder } from './folders.ts';
 import { go, type Place, usePlace } from './place.ts';
 import { startPlace } from './url.ts';
 
@@ -36,7 +44,8 @@ export function placeForFloor(index: MapIndex, floor: Floor, place: Place): Part
   if (floor === 'code') return { floor, viewId: wholeFolder(index, place.viewId) };
   const selected = place.selection?.kind === 'box' ? index.byId.get(place.selection.id) : undefined;
   const viewId = architectureView(index, place.viewId);
-  if (selected?.kind === 'goal') return { floor, viewId };
+  // A selected part stays selected, so its folders light up.
+  if (selected?.kind === 'part') return { floor, viewId };
   // The selected file, or the folder just left, is inside one of the boxes here.
   const id =
     (selected && holderIn(index, viewId, selected.id)) ?? holderIn(index, viewId, place.viewId);
@@ -56,17 +65,13 @@ export function repairPlace(index: MapIndex, place: Place): Partial<Place> | nul
 
 /**
  * A link can name a box without the group it is in. Gives the group, so the box is on the map.
- * A project without folders starts on the code floor.
  * A link that also names a group or a floor is left alone.
  */
 export function placeOnLoad(index: MapIndex, place: Place): Partial<Place> | null {
   const { floor, viewId, selection } = place;
   if (floor !== startPlace.floor || viewId !== startPlace.viewId) return null;
   const box = selection?.kind === 'box' ? index.byId.get(selection.id) : undefined;
-  if (box?.parentId && box.kind !== 'goal' && box.parentId !== viewId)
-    return viewHolding(index, box);
-  const start = viewInside(index, viewId);
-  return start.floor === floor ? null : start;
+  return box?.parentId ? viewHolding(index, box) : null;
 }
 
 /** The person looks at all files of a folder and its subfolders, and wants to keep doing so. */
@@ -81,10 +86,32 @@ export function enterGroup(index: MapIndex, id: string): void {
   go({ ...view, selection: null });
 }
 
-/** Goes up to the next folder and, on the architecture floor, selects the group just left. */
+/**
+ * Where the code of a part is: inside its folder, or at its file. With several of them it is the
+ * folder around them all, and the part stays selected, so its boxes light up there.
+ */
+export function placeOfPart(index: MapIndex, id: string, part: Part | undefined): Partial<Place> {
+  const covers = new Set(part?.covers);
+  const boxes = [...index.byId.values()].filter(
+    (box) => box.id !== ROOT_ID && box.kind !== 'part' && !isMadeUp(box) && covers.has(box.path),
+  );
+  const [first, ...others] = boxes;
+  if (first && others.length === 0)
+    return first.kind === 'file'
+      ? { ...viewHolding(index, first), selection: { kind: 'box', id: first.id }, tool: 'code' }
+      : { ...viewInside(index, first.id), selection: null };
+  const around = first ? ancestors(index, first.id).map((box) => box.id) : [];
+  const shared = around.filter((folder) =>
+    others.every((box) => ancestors(index, box.id).some((one) => one.id === folder)),
+  );
+  return { ...viewInside(index, shared.at(-1) ?? ROOT_ID), selection: { kind: 'box', id } };
+}
+
+/** Goes up to the next folder and, on the architecture floor, selects the group just left. The top leads Home. */
 export function goUp(index: MapIndex, place: Place): void {
   const parentId = index.byId.get(place.viewId)?.parentId;
-  if (place.floor === 'business' || !parentId) return;
+  if (place.floor === 'business') return;
+  if (!parentId) return go({ floor: 'business', selection: null });
   const viewId = architectureView(index, parentId);
   if (isAmongFiles(index, place)) return go({ floor: 'code', viewId, selection: null });
   const id = holderIn(index, viewId, place.viewId);
@@ -108,6 +135,6 @@ export function revealBox(
     selection: { kind: 'box', id, ...(path ? { path } : {}) },
     ...(tool ? { tool } : {}),
   };
-  if (box.kind === 'goal') return go({ ...place, floor: 'business' });
+  if (box.kind === 'part') return go({ ...place, floor: 'business', viewId: ROOT_ID });
   go({ ...place, ...viewHolding(index, box) });
 }

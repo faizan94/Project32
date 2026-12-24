@@ -1,11 +1,8 @@
 import {
   Background,
-  type Connection,
-  ConnectionMode,
   ControlButton,
   Controls,
   type EdgeTypes,
-  MiniMap,
   type NodeTypes,
   ReactFlow,
   useNodesState,
@@ -13,8 +10,7 @@ import {
 import { Maximize } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react';
 import { editOverlay } from '../../api/overlay.ts';
-import { enterGroup } from '../../state/navigate.ts';
-import { useCoveredWidth } from '../../state/narrow.ts';
+import { enterGroup, placeOfPart } from '../../state/navigate.ts';
 import { go } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 import { BoxNodeView } from './BoxNode.tsx';
@@ -31,7 +27,6 @@ import { FrameNodeView } from './FrameNode.tsx';
 import { type Direction, neighbor } from './geometry.ts';
 import { isBoxKey } from './keys.ts';
 import { LineEdgeView } from './LineEdge.tsx';
-import { askLink } from './link.ts';
 import { separate } from './placing.ts';
 import { requestFit } from './requests.ts';
 import { MAX_ZOOM, MIN_ZOOM, useViewport } from './useViewport.ts';
@@ -49,20 +44,36 @@ interface CanvasProps {
   viewId: string;
   /** The map is fitted to the window when this changes. */
   fitKey: string;
+  /** Only to look at: no selecting, opening or moving. */
+  readOnly?: boolean;
 }
 
-export function Canvas({ nodes: boxes, frames, edges, viewId, fitKey }: CanvasProps) {
+export function Canvas({
+  nodes: boxes,
+  frames,
+  edges,
+  viewId,
+  fitKey,
+  readOnly = false,
+}: CanvasProps) {
   const given = useMemo((): MapNode[] => [...frames, ...boxes], [frames, boxes]);
-  const { index } = useWorkspace();
+  const { index, parts } = useWorkspace();
   const [nodes, setNodes, onNodesChange] = useNodesState<MapNode>(given);
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => setNodes(given), [given, setNodes]);
-  const covered = useCoveredWidth();
   const { setMoved } = useViewport({ nodes: given, edges, fitKey, wrapper });
 
   const open = (id: string) => {
     const kind = index.byId.get(id)?.kind;
     if (kind === 'group') enterGroup(index, id);
+    else if (kind === 'part')
+      go(
+        placeOfPart(
+          index,
+          id,
+          parts.find((part) => part.id === id),
+        ),
+      );
     else go({ selection: { kind: 'box', id }, tool: kind === 'file' ? 'code' : null });
   };
 
@@ -90,6 +101,29 @@ export function Canvas({ nodes: boxes, frames, edges, viewId, fitKey }: CanvasPr
     editOverlay((overlay) => savePositions(overlay, viewId, places), SAVE_DELAY);
   };
 
+  if (readOnly)
+    return (
+      <div ref={wrapper} className="absolute inset-0">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          nodesFocusable={false}
+          edgesFocusable={false}
+          elementsSelectable={false}
+          // The wheel scrolls the page.
+          zoomOnScroll={false}
+          zoomOnDoubleClick={false}
+          preventScrolling={false}
+          disableKeyboardA11y
+        />
+      </div>
+    );
   return (
     <div ref={wrapper} className="absolute inset-0" onKeyDown={onKeyDown}>
       <ReactFlow
@@ -108,9 +142,7 @@ export function Canvas({ nodes: boxes, frames, edges, viewId, fitKey }: CanvasPr
         onNodeDragStop={(_event, node) => onDrop(node)}
         // Only a move by hand has an event.
         onMoveStart={(event) => event && setMoved(true)}
-        onConnect={({ source, target }: Connection) => void askLink(index, source, target)}
-        isValidConnection={({ source, target }) => source !== target}
-        connectionMode={ConnectionMode.Loose}
+        nodesConnectable={false}
         nodesDraggable={frames.length === 0}
         nodeDragThreshold={4}
         minZoom={MIN_ZOOM}
@@ -142,17 +174,11 @@ export function Canvas({ nodes: boxes, frames, edges, viewId, fitKey }: CanvasPr
                 <Maximize aria-hidden />
               </ControlButton>
             </Controls>
-            {covered === 0 && <MiniMap<MapNode> pannable zoomable nodeColor={minimapColor} />}
           </>
         )}
       </ReactFlow>
     </div>
   );
-}
-
-function minimapColor(node: MapNode): string {
-  if (!isBox(node)) return 'var(--hover)';
-  return node.data.change ? `var(--${node.data.change.status})` : 'var(--edge-strong)';
 }
 
 /**

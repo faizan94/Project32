@@ -1,46 +1,75 @@
 import type { CodeSymbol } from '@p32/core';
 import { parseSync, Visitor } from 'oxc-parser';
-import type { BindingPattern, Expression, Program, Statement } from 'oxc-parser';
+import type {
+  BindingPattern,
+  Expression,
+  Program,
+  Span,
+  SpreadElement,
+  Statement,
+} from 'oxc-parser';
 
 /** What we need from a source file. Only this file knows which parser is used. */
 export interface ParsedFile {
   /** Import texts as written, such as './map.ts' or 'react'. */
   imports: string[];
+  /** Imports whose target is only known when the code runs, as written. */
+  dynamic: string[];
   symbols: CodeSymbol[];
+  /** Why nothing could be read from the file. */
+  error?: string;
 }
 
 /** Returns empty lists when the file cannot be parsed. */
 export function parseScript(path: string, text: string): ParsedFile {
   try {
-    const { program } = parseSync(path, text, {
+    const { program, errors } = parseSync(path, text, {
       preserveParens: false,
       // Many React projects keep JSX in .js files.
       ...(path.endsWith('.js') && { lang: 'jsx' as const }),
     });
-    return { imports: findImports(program), symbols: findSymbols(program, lineFinder(text)) };
-  } catch {
-    return { imports: [], symbols: [] };
+    // After a small mistake the parser goes on. After a big one there is no program left.
+    const failed = program.body.length === 0 ? errors[0] : undefined;
+    return {
+      ...findImports(program, text),
+      symbols: findSymbols(program, lineFinder(text)),
+      ...(failed && { error: failed.message }),
+    };
+  } catch (error) {
+    return { imports: [], dynamic: [], symbols: [], error: (error as Error).message };
   }
 }
 
-function findImports(program: Program): string[] {
+// A longer one says nothing more to the person.
+const MAX_WRITTEN = 80;
+
+function findImports(program: Program, text: string): Pick<ParsedFile, 'imports' | 'dynamic'> {
   const found = new Set<string>();
-  const addLiteral = (node?: { type: string; value?: unknown } | null) => {
-    if (node?.type === 'Literal' && typeof node.value === 'string') found.add(node.value);
+  const dynamic = new Set<string>();
+  const addLiteral = (node?: { type: string; value?: unknown } | null): boolean => {
+    if (node?.type !== 'Literal' || typeof node.value !== 'string') return false;
+    found.add(node.value);
+    return true;
+  };
+  const addCall = (call: Span, target: Expression | SpreadElement | undefined) => {
+    if (!target || addLiteral(target)) return;
+    const [only, ...others] = target.type === 'TemplateLiteral' ? target.quasis : [];
+    if (only && others.length === 0) found.add(only.value.cooked ?? only.value.raw);
+    else dynamic.add(text.slice(call.start, call.end).replace(/\s+/g, ' ').slice(0, MAX_WRITTEN));
   };
   new Visitor({
     ImportDeclaration: (node) => addLiteral(node.source),
     ExportNamedDeclaration: (node) => addLiteral(node.source),
     ExportAllDeclaration: (node) => addLiteral(node.source),
-    ImportExpression: (node) => addLiteral(node.source),
+    ImportExpression: (node) => addCall(node, node.source),
     // import x = require('x')
     TSExternalModuleReference: (node) => addLiteral(node.expression),
     CallExpression(node) {
       if (node.callee.type === 'Identifier' && node.callee.name === 'require')
-        addLiteral(node.arguments[0]);
+        addCall(node, node.arguments[0]);
     },
   }).visit(program);
-  return [...found];
+  return { imports: [...found], dynamic: [...dynamic] };
 }
 
 type LineOf = (offset: number) => number;

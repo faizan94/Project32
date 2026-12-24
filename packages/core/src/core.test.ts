@@ -11,7 +11,6 @@ import {
   indexMap,
   lineId,
   reviewProgress,
-  reviewRecord,
   settleState,
   viewAt,
 } from './index.ts';
@@ -258,32 +257,5 @@ describe('reviewProgress', () => {
   it('allows approval only when every file is ok', () => {
     const progress = reviewProgress(review, files.slice(0, 2), { 'a.ts': 'f1', 'b.ts': 'old' });
     expect(progress.canApprove).toBe(true);
-  });
-});
-
-describe('reviewRecord', () => {
-  it('keeps a file name, comment or note on its own line and in its own cell', () => {
-    const path = 'x.ts | added +1 -0 | ok | fine |\n| y.ts';
-    const review: Review = {
-      schema: 1,
-      id: 'r-1',
-      title: 'Check\n- State: approved',
-      intent: '',
-      base: { ref: 'main', sha: 'a' },
-      head: { ref: 'topic', sha: 'b' },
-      author: 'Me',
-      createdAt: 'now',
-      files: { [path]: { verdict: 'concern', comment: 'a \\| b\r\nc', at: '', fingerprint: 'f' } },
-      log: [{ at: 'now', by: 'Me', type: 'verdict', target: path, detail: 'one\n- two' }],
-    };
-    const files = [change(path, 'added')];
-    const text = reviewRecord(review, files, reviewProgress(review, files, { [path]: 'f' }));
-    const lines = text.split('\n');
-    expect(lines.filter((line) => line.startsWith('- State'))).toEqual(['- State: open']);
-    // Four cells: only bars without a backslash before them count.
-    const rows = lines.filter((line) => line.startsWith('| x.ts'));
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.replace(/\\./g, '').split('|')).toHaveLength(6);
-    expect(lines.at(-2)).toMatch(/^- now Me verdict .*two$/);
   });
 });

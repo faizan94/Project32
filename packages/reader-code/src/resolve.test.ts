@@ -55,9 +55,24 @@ test.each([
   expect(resolve(from, specifier)).toBe(expected);
 });
 
-test.each(['react', '@x/other', './missing', '../../outside', 'node:fs', 'ui/missing'])(
-  'drops %s',
+test.each(['react', '@x/other', 'node:fs', 'virtual:pages', 'https://example.test/a.js'])(
+  '%s comes from outside',
   (specifier) => {
     expect(resolve('src/app.ts', specifier)).toBeUndefined();
   },
 );
+
+test.each(['./missing', '../../outside', 'ui/missing', '@/missing', '~/missing', '#inner'])(
+  '%s should be here, but is not',
+  (specifier) => {
+    expect(resolve('src/app.ts', specifier)).toBeNull();
+  },
+);
+
+test('a path pattern for everything does not make a package our own', () => {
+  const config =
+    '{"compilerOptions":{"paths":{"*":["./types/*"],"react":["./node_modules/react"]}}}';
+  const loose = createResolver(['a.ts'], new Map([['tsconfig.json', config]]));
+  expect(loose('a.ts', 'left-pad')).toBeUndefined();
+  expect(loose('a.ts', 'react')).toBeUndefined();
+});

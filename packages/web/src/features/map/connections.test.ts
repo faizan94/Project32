@@ -5,10 +5,12 @@ import {
   indexMap,
   lineId,
   type MapDoc,
+  type Part,
   ROOT_ID,
   viewAt,
 } from '@p32/core';
 import { describe, expect, it } from 'vitest';
+import { withParts } from '../../state/parts.ts';
 import { connectionsOf, outsideOf } from './connections.ts';
 
 const box = (id: string, parentId: string | null): Box => ({
@@ -48,11 +50,20 @@ const map: MapDoc = {
   ],
 };
 const index = indexMap(map);
+const part = (id: string, covers: string[]): Part => ({
+  id,
+  title: id,
+  summary: '',
+  covers,
+  risky: false,
+  by: 'ai',
+});
+const workspace = withParts(map, [part('part:sales', ['orders', 'api']), part('part:db', ['db'])]);
 const names = (list: { box: Box; count: number }[]) => list.map((one) => [one.box.path, one.count]);
 
 describe('connections', () => {
   it('lists the files a file uses and is used by, in any folder', () => {
-    const { uses, usedBy } = connectionsOf(map, index, fileId('orders/create.ts'));
+    const { uses, usedBy } = connectionsOf(workspace, fileId('orders/create.ts'));
     expect(names(uses)).toEqual([
       ['db/client.ts', 1],
       ['db/users.ts', 1],
@@ -63,9 +74,17 @@ describe('connections', () => {
     ]);
   });
   it('lists folders for a folder, and leaves out what stays inside', () => {
-    const { uses, usedBy } = connectionsOf(map, index, groupId('orders'));
+    const { uses, usedBy } = connectionsOf(workspace, groupId('orders'));
     expect(names(uses)).toEqual([['db', 2]]);
     expect(names(usedBy)).toEqual([['api', 1]]);
+  });
+  it('lists parts for a part', () => {
+    const list = (id: string) => {
+      const { uses, usedBy } = connectionsOf(workspace, id);
+      return [uses, usedBy].map((all) => all.map(({ box: { id: to }, count }) => [to, count]));
+    };
+    expect(list('part:sales')).toEqual([[['part:db', 2]], []]);
+    expect(list('part:db')).toEqual([[], [['part:sales', 2]]]);
   });
   it('counts the lines that leave the map', () => {
     const outside = outsideOf(map, index, viewAt(map, groupId('orders')));

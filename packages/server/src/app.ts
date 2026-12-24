@@ -9,7 +9,9 @@ import { HttpError } from './errors.ts';
 import type { Project } from './project.ts';
 import { aiRoutes } from './routes/ai.ts';
 import { mapRoutes } from './routes/map.ts';
+import { pointRoutes } from './routes/points.ts';
 import { reviewRoutes } from './routes/reviews.ts';
+import { runRoutes } from './routes/runs.ts';
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const WEB_DIST = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -64,6 +66,8 @@ export function createApp(project: Project, webDist = WEB_DIST): Hono {
   const api = new Hono();
   api.route('/', mapRoutes(project));
   api.route('/', reviewRoutes(project));
+  api.route('/', pointRoutes(project));
+  api.route('/', runRoutes(project));
   api.route('/', aiRoutes(project));
   api.all('*', (c) => c.json({ error: 'No such route.' }, 404));
   app.route('/api', api);

@@ -68,6 +68,7 @@ describe('flow', () => {
     const edges = toEdges({
       view,
       selection: { kind: 'box', id: 'a' },
+      marks: [],
       nodes: [],
       layout: { positions: auto, routes: { 'a->b': [], 'b->c': [] }, frames: {} },
     });
@@ -82,18 +83,28 @@ describe('flow', () => {
     expect(lineWidth(1)).toBe(1.25);
     expect(lineWidth(100000)).toBe(3);
   });
-  it('fades boxes a review is not about, but never the selected one', () => {
-    const faded = (selected: string | null) =>
-      toNodes({
-        view,
-        automatic: { ...auto, b: { x: 400, y: 0 }, c: { x: 800, y: 0 } },
-        saved: {},
-        marks: [],
-        selection: selected ? { kind: 'box', id: selected } : null,
-        bright: new Set(['a']),
-      }).map((node) => node.data.faded);
-    expect(faded(null)).toEqual([false, true, true]);
-    expect(faded('b')).toEqual([false, false, true]);
+  it('points out boxes with only the lines between them, and says which one failed', () => {
+    const lines = [line('a', 'b'), line('b', 'c'), line('a', 'c')];
+    const marks = [{ signs: {}, highlight: ['a', 'b'], failed: ['b'] }];
+    const automatic = { a: { x: 0, y: 0 }, b: { x: 400, y: 0 }, c: { x: 800, y: 0 } };
+    const shown = { boxes: view.boxes, lines };
+    const nodes = toNodes({ view: shown, automatic, saved: {}, marks, selection: null });
+    expect(nodes.map(({ data }) => [data.lit, data.failed, data.dim])).toEqual([
+      [true, false, false],
+      [true, true, false],
+      [false, false, true],
+    ]);
+    const layout = { positions: automatic, routes: {}, frames: {} };
+    const edges = toEdges({ view: shown, selection: null, marks, nodes, layout });
+    expect(edges.map(({ id }) => id)).toEqual([lineId('a', 'b', 'import')]);
+  });
+  it('places the parts the same with a change and without it', () => {
+    const parts = view.boxes.map((part) => ({ ...part, kind: 'part' as const }));
+    const now = [line('a', 'b')];
+    const gone = { ...line('b', 'c'), change: 'removed' as const };
+    const input = (lines: ViewLine[]) =>
+      layoutInput({ boxes: parts, lines }, 'wide').lines.map(({ from, to }) => `${from}${to}`);
+    expect(input([...now, gone])).toEqual(input(now));
   });
   it('says what a box uses outside the map, among many files only for the selected one', () => {
     const outsideOn = (shown: FloorView) =>
@@ -141,6 +152,7 @@ describe('flow', () => {
       toEdges({
         view: framed,
         selection: id ? { kind: 'box', id } : null,
+        marks: [],
         nodes: [],
         layout: { positions: {}, routes: {}, frames: {} },
       }).length;

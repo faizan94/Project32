@@ -2,8 +2,11 @@ import { posix } from 'node:path';
 import stripJsonComments from 'strip-json-comments';
 import { compareText } from './sort.ts';
 
-/** Finds the listed file an import points to, or undefined when it is external. */
-export type Resolve = (fromPath: string, specifier: string) => string | undefined;
+/**
+ * Finds the listed file an import points to. Undefined when it is external.
+ * Null when it must be a file of the project, but none was found.
+ */
+export type Resolve = (fromPath: string, specifier: string) => string | null | undefined;
 
 type FindFile = (path: string) => string | undefined;
 type Json = Record<string, unknown>;
@@ -31,11 +34,14 @@ export function createResolver(paths: string[], configs: Map<string, string>): R
   return (fromPath, specifier) => {
     // Bundlers allow suffixes such as './logo.svg?url'.
     const target = specifier.replace(/\?.*$/, '');
-    if (/^\.\.?(\/|$)/.test(target)) return findFile(posix.join(posix.dirname(fromPath), target));
-    return (
-      resolveAlias(aliases, fromPath, target, findFile) ??
-      resolvePackage(packages, target, findFile)
-    );
+    if (/^\.\.?(\/|$)/.test(target))
+      return findFile(posix.join(posix.dirname(fromPath), target)) ?? null;
+    const alias = resolveAlias(aliases, fromPath, target, findFile);
+    const found = alias ?? resolvePackage(packages, target, findFile);
+    if (found) return found;
+    // No package can have a name like the last ones, so they are short names for the project's files.
+    const own = alias === null || found === null || /^(#|\/|[@~]\/)/.test(target);
+    return own ? null : undefined;
   };
 }
 
@@ -73,7 +79,7 @@ function resolvePackage(
   packages: Map<string, Package>,
   specifier: string,
   findFile: FindFile,
-): string | undefined {
+): string | null | undefined {
   const parts = specifier.split('/');
   const nameLength = specifier.startsWith('@') ? 2 : 1;
   const found = packages.get(parts.slice(0, nameLength).join('/'));
@@ -88,7 +94,7 @@ function resolvePackage(
     // Entries often point to build output that is not listed, so end with the usual source file.
     targets.push(...[source, module, main, types].filter(isText), 'src/index', 'index');
   }
-  return firstFound(targets, (target) => findFile(posix.join(folder, target)));
+  return firstFound(targets, (target) => findFile(posix.join(folder, target))) ?? null;
 }
 
 /** Every file the "exports" field can give for one entry such as '.' or './button'. */
@@ -147,14 +153,17 @@ function resolveAlias(
   fromPath: string,
   specifier: string,
   findFile: FindFile,
-): string | undefined {
+): string | null | undefined {
   let folder = fromPath;
+  let matched = false;
   do {
     folder = posix.dirname(folder);
     for (const { base, hasBaseUrl, paths } of aliases.get(folder) ?? []) {
       for (const [pattern, targets] of paths) {
         const middle = matchStar(pattern, specifier);
         if (middle === undefined) continue;
+        // A pattern for everything, or one that points at installed packages, says nothing.
+        matched ||= pattern !== '*' && !targets.every((target) => target.includes('node_modules'));
         const found = firstFound(targets, (target) =>
           findFile(
             posix.join(
@@ -169,7 +178,7 @@ function resolveAlias(
       if (found) return found;
     }
   } while (folder !== '.');
-  return undefined;
+  return matched ? null : undefined;
 }
 
 /** The text that '*' stands for, '' for an exact match, undefined for no match. */

@@ -1,0 +1,61 @@
+import type {
+  ApprovalRequest,
+  DecisionRequest,
+  PointEdit,
+  ReviewEdit,
+  ReviewState,
+  Value,
+} from '@p32/core';
+import { useMutation } from '@tanstack/react-query';
+import { api } from '../../api/client.ts';
+import { reviewMutation, sendOnce } from './reviewMutation.ts';
+
+export interface ReviewActions {
+  /** onTaken runs when the server took the decision. A double click is sent once. */
+  decide: (
+    pointId: string,
+    request: DecisionRequest,
+    onTaken?: (next: ReviewState) => void,
+  ) => void;
+  editPoint: (pointId: string, edit: PointEdit) => void;
+  /** Says what is right in an example. */
+  setRight: (exampleId: string, expected: Value) => void;
+  /** Gives whether the server took it, so the next step can build on it. */
+  edit: (edit: ReviewEdit) => Promise<boolean>;
+  close: (request: ApprovalRequest) => void;
+  reopen: () => void;
+  /** Compares with another commit of the base branch. */
+  moveBase: (sha: string) => void;
+  busy: boolean;
+}
+
+/** Everything the person changes in a review. */
+export function useReviewActions(id: string): ReviewActions {
+  const { mutate, mutateAsync, isPending } = useMutation(reviewMutation);
+  const run = (send: () => Promise<ReviewState>) => mutate({ id, send });
+  return {
+    decide: (pointId, request, onTaken) => {
+      const send = sendOnce(JSON.stringify([id, pointId, request]), () =>
+        api.decide(id, pointId, request),
+      );
+      if (!send) return;
+      const step = async () => {
+        const next = await send();
+        onTaken?.(next);
+        return next;
+      };
+      mutate({ id, kind: 'decision', send: step });
+    },
+    editPoint: (pointId, edit) => run(() => api.editPoint(id, pointId, edit)),
+    setRight: (exampleId, expected) => run(() => api.editExample(id, exampleId, { expected })),
+    edit: (edit) =>
+      mutateAsync({ id, send: () => api.editReview(id, edit) }).then(
+        () => true,
+        () => false,
+      ),
+    close: (request) => mutate({ id, kind: 'decision', send: () => api.settle(id, request) }),
+    moveBase: (sha) => run(() => api.moveBase(id, { sha })),
+    reopen: () => run(() => api.reopen(id)),
+    busy: isPending,
+  };
+}

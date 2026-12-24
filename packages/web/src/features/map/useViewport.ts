@@ -7,7 +7,6 @@ import { usePlace } from '../../state/place.ts';
 import { isBox, type LineEdge, type MapNode, rectOf } from './flow.ts';
 import { fitView, uncovered } from './fit.ts';
 import { type Rect, viewShowing, zoomed } from './geometry.ts';
-import { useLegendOpen } from './Legend.tsx';
 import { useViewRequest } from './requests.ts';
 
 export const MIN_ZOOM = 0.1;
@@ -16,7 +15,7 @@ const ZOOM_STEP = 1.4;
 /** A small map is not blown up. */
 const LARGEST_FIT = 1.1;
 /** What lies on top of the map. Other parts are found by the attribute data-over-map. */
-const OVER_MAP = '[data-over-map], .react-flow__minimap, .react-flow__controls';
+const OVER_MAP = '[data-over-map], .react-flow__controls';
 /** A new view is never shown smaller than this, so the names stay readable. */
 const READABLE_ZOOM = 0.4;
 /** Longer than a double click, so the map does not move between the two clicks. */
@@ -51,7 +50,6 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
   const { width, height } = useSize(wrapper);
   const covered = useCoveredWidth();
   const { count: requests, kind } = useViewRequest();
-  const isLegendOpen = useLegendOpen();
   const selection = usePlace((place) => place.selection);
   const last = useRef({ fitKey: '', requests, room: '', moved: false });
   const latest = useRef({ nodes, edges });
@@ -68,7 +66,7 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
     const wasAsked = before.requests !== requests;
     const isAsked = wasAsked && kind === 'fit';
     const isNew = before.fitKey !== fitKey;
-    const room = `${width} ${height} ${covered} ${amount} ${isLegendOpen}`;
+    const room = `${width} ${height} ${covered} ${amount}`;
     if (wasAsked && kind !== 'fit') {
       Object.assign(before, { requests, moved: true });
       const factor = kind === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP;
@@ -120,7 +118,6 @@ export function useViewport({ nodes, edges, fitKey, wrapper }: Input): {
     height,
     covered,
     amount,
-    isLegendOpen,
     selection,
     wrapper,
     getViewport,

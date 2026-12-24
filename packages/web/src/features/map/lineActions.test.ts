@@ -28,11 +28,8 @@ const line = {
   weight: 1,
 } as const;
 const index = indexMap({ schema: 1, boxes, lines: [line] });
-const titles = (selected: string | null) =>
-  lines.lineActions(index, { boxes, lines: [line] }, selected).map((action) => action.title);
 
-it('reaches every line without a mouse, and draws one from the selected box', () => {
-  expect(titles(null)).toEqual(['Show line A to B']);
-  expect(titles('a')).toEqual(['Connect A to B', 'Connect A to C', 'Show line A to B']);
-  expect(titles('not in this view')).toEqual(['Show line A to B']);
+it('reaches every line without a mouse', () => {
+  const actions = lines.lineActions(index, { boxes, lines: [line] });
+  expect(actions.map(({ title }) => title)).toEqual(['Show line A to B']);
 });

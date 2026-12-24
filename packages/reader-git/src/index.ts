@@ -1,13 +1,14 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EMPTY, WORKTREE, pullRequestRef, type FileChange, type RefList } from '@p32/core';
+import { copyTo } from './copy.ts';
 import { compareCommits, compareDisk, patchText, type Comparison } from './diff.ts';
 import { diskEntries, diskFiles, withStagedDisk, type DiskEntry } from './disk.ts';
 import { blobText, diskText, entryAt, readDisk, type FileText } from './files.ts';
 import { openHistory, saveSnapshot, type SnapshotCheck } from './history.ts';
 import { branchesOf, fetchFrom, remotes } from './fetch.ts';
 import { currentBranch, defaultBase, findCommit, listRefs } from './refs.ts';
-import { LOOSE_PATHS, alsoReadObjects, git, gitMaybe, keepNoHistory } from './run.ts';
+import { LOOSE_PATHS, alsoReadObjects, git, gitMaybe, keepNoHistory, historyOf } from './run.ts';
 import { commitSource, type GitFileSource } from './source.ts';
 
 export type { Comparison, DiskEntry, FileText, GitFileSource, SnapshotCheck };
@@ -36,6 +37,16 @@ export interface Git {
   /** What on disk differs from the last commit or may do so. Equal answers mean equal files. */
   diskEntries(): Promise<DiskEntry[]>;
   fileAt(ref: string, path: string): Promise<string | null>;
+  /**
+   * Writes every file of a commit, or of the disk as it is now, into the empty folder `dir`.
+   * Links become plain files. Nothing in the project or its repo changes.
+   */
+  copyTo(ref: string, dir: string): Promise<void>;
+  /**
+   * Who wrote the commits between two points, sorted, each once. Files that are only on disk have
+   * no author yet. Empty in a plain folder: a snapshot says who saved it, not who wrote it.
+   */
+  authors(base: string, head: string): Promise<string[]>;
   /** Unified diff text for the given changed files. */
   patch(base: string, head: string, files: FileChange[]): Promise<string>;
   /**
@@ -168,6 +179,18 @@ function gitFor(root: string): Git {
       const entry = await entryAt(root, await resolve(ref), path);
       if (entry?.type !== 'blob') return null;
       return git(root, ['cat-file', 'blob', entry.sha]);
+    },
+
+    copyTo: async (ref, dir) => copyTo(root, ref === WORKTREE ? ref : await resolve(ref), dir),
+
+    async authors(base, head) {
+      if (historyOf(root)) return [];
+      const from = await resolve(base);
+      const to = head === WORKTREE ? await findCommit(root, 'HEAD') : await resolve(head);
+      if (!to) return []; // a new repo without a commit
+      const range = from === (await emptyTree()) ? [to] : [to, `^${from}`];
+      const args = ['log', '--no-show-signature', '-z', '--format=%aN', ...range, '--', '.'];
+      return [...new Set((await git(root, args)).split('\0').filter(Boolean))].sort();
     },
 
     async patch(base, head, files) {

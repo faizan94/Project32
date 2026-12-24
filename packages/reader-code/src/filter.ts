@@ -32,13 +32,17 @@ const BINARY_EXTENSIONS = new Set(
   ).split(' '),
 );
 
+/** True for pictures, fonts and such, going by the name. */
+export const isBinaryName = (path: string): boolean =>
+  BINARY_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase());
+
 /** False for paths that never get a box, whichever source lists them. */
 export function isMapped(path: string): boolean {
   const folders = path.split('/').slice(0, -1);
   return (
     !folders.some((folder) => SKIPPED_FOLDERS.has(folder)) &&
     !LOCK_FILES.has(posix.basename(path)) &&
-    !BINARY_EXTENSIONS.has(posix.extname(path).slice(1).toLowerCase())
+    !isBinaryName(path)
   );
 }
 

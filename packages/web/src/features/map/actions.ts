@@ -1,22 +1,17 @@
-import { ROOT_ID } from '@p32/core';
 import {
   ArrowUp,
-  Contrast,
   FileCode2,
   Folder,
-  Info,
   Layers,
   Maximize,
   Pencil,
   RefreshCw,
   RotateCcw,
-  Sparkles,
-  Target,
+  Shapes,
   Text,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useAi } from '../../api/ai.ts';
 import { refreshAll } from '../../api/queries.ts';
 import { editOverlay } from '../../api/overlay.ts';
 import { ask } from '../../design/ask.tsx';
@@ -25,34 +20,28 @@ import { goUp, placeForFloor, revealBox } from '../../state/navigate.ts';
 import { go, usePlace } from '../../state/place.ts';
 import { useTarget, useWorkspaceOrNull } from '../../state/workspace.ts';
 import { askText } from './askText.ts';
-import { describeBoxes, groupsToDescribe } from './describe.ts';
 import { resetPositions } from './edits.ts';
-import { toggleFade, useFade } from './fade.ts';
 import { floors } from './floors.ts';
-import { toggleLegend, useLegendOpen } from './Legend.tsx';
 import { lineActions } from './lineActions.ts';
 import { requestFit, requestView } from './requests.ts';
 import { useViewOrNull } from './useView.ts';
 
-const icons = { goal: Target, group: Folder, file: FileCode2 };
+const icons = { goal: Shapes, part: Shapes, group: Folder, file: FileCode2 };
 
 export function useMapActions(): Action[] {
   const workspace = useWorkspaceOrNull();
   const place = usePlace();
   const target = useTarget();
   const open = useViewOrNull();
-  const { ready, model } = useAi();
-  const isLegendOpen = useLegendOpen();
-  const fades = useFade((state) => state.on);
   if (!workspace || !open) return [];
   const { index, map, overlay } = workspace;
 
   const actions: Action[] = [
-    ...floors.map(({ value, label, hint }) => ({
+    ...floors.map(({ value, label, title }) => ({
       id: `floor-${value}`,
-      title: `Show ${label.toLowerCase()} floor`,
+      title,
       group: 'Map',
-      keywords: `switch ${hint}`,
+      keywords: 'switch floor map',
       phrases: [`${label} floor`, `${label} level`],
       icon: Layers,
       run: () => go(placeForFloor(index, value, usePlace.getState())),
@@ -93,38 +82,8 @@ export function useMapActions(): Action[] {
       phrases: ['refresh', 'reload'],
       run: refreshAll,
     },
-    {
-      id: 'legend',
-      title: isLegendOpen ? 'Close the legend' : 'Show the legend',
-      group: 'Map',
-      keywords: 'lines colors meaning help',
-      icon: Info,
-      run: toggleLegend,
-    },
   ];
-  if (workspace.review) {
-    actions.push({
-      id: 'fade',
-      title: fades ? 'Show all boxes bright' : 'Fade what did not change',
-      group: 'Map',
-      keywords: 'review unchanged dim highlight',
-      icon: Contrast,
-      run: toggleFade,
-    });
-  }
-  if (ready && groupsToDescribe(open.view).length > 0) {
-    actions.push({
-      id: 'describe-view',
-      title: 'Describe these boxes',
-      group: 'Map',
-      keywords: 'ai summary one line',
-      icon: Sparkles,
-      phrases: ['describe the map', 'describe the boxes'],
-      askFirst: 'Shall the AI write one line on each box here?',
-      run: () => void describeBoxes(open.id, open.view, model),
-    });
-  }
-  if (place.floor !== 'business' && place.viewId !== ROOT_ID) {
+  if (place.floor !== 'business') {
     const run = () => goUp(index, usePlace.getState());
     actions.push({
       id: 'up',
@@ -148,7 +107,7 @@ export function useMapActions(): Action[] {
       run,
     });
   }
-  if (target?.kind === 'box' && target.box.kind !== 'goal') {
+  if (target?.kind === 'box' && target.box.kind !== 'part') {
     const { box } = target;
     actions.push(
       {
@@ -169,7 +128,7 @@ export function useMapActions(): Action[] {
       },
     );
   }
-  actions.push(...lineActions(index, open.view, target?.kind === 'box' ? target.box.id : null));
+  actions.push(...lineActions(index, open.view));
   for (const box of map.boxes) {
     actions.push({
       id: `go-${box.id}`,

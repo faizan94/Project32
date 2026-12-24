@@ -2,18 +2,20 @@ import {
   applyOverlay,
   type Box,
   type FileChange,
-  indexMap,
   type MapDiff,
   type MapDoc,
   type MapIndex,
+  type MapView,
   type Overlay,
+  type Part,
   type ReviewState,
 } from '@p32/core';
 import { createContext, useContext, useMemo } from 'react';
 import { errorText, ServerError } from '../api/client.ts';
 import { refreshAll, useMapDoc, useOverlay, useReview, useReviewDiff } from '../api/queries.ts';
-import { filesByBox, inReadingOrder } from './changes.ts';
+import { inReadingOrder } from './changes.ts';
 import { parseLineId } from './lines.ts';
+import { changedByBox, shownParts, withPartChanges, withParts } from './parts.ts';
 import { type Selection, usePlace } from './place.ts';
 
 /** Everything known about the version of the map on screen. */
@@ -22,6 +24,10 @@ export interface Workspace {
   map: MapDoc;
   index: MapIndex;
   overlay: Overlay;
+  /** The parts of the product that Home shows. */
+  parts: Part[];
+  /** The parts as boxes, with the lines between them. */
+  partsView: MapView;
   review?: CurrentReview;
 }
 
@@ -70,18 +76,25 @@ export function useLoadWorkspace(): WorkspaceState {
   const { data: overlay, error: overlayError, refetch } = useOverlay();
 
   const read = reviewId ? diff?.map : plain;
-  const map = useMemo(() => read && overlay && applyOverlay(read, overlay), [read, overlay]);
-  const index = useMemo(() => map && indexMap(map), [map]);
-  const changed = useMemo(() => diff && index && filesByBox(diff.files, index), [diff, index]);
+  const base = useMemo(() => {
+    if (!read || !overlay) return undefined;
+    // Goals of older versions are not drawn any more.
+    const code = applyOverlay(read, { ...overlay, goals: [] });
+    const parts = shownParts(code, overlay);
+    return { overlay, parts, ...withParts(code, parts, reviewId ? diff : undefined) };
+  }, [read, overlay, reviewId, diff]);
   const version = useMemo(() => state && versionOf(state), [state]);
   const error = overlayError ?? (reviewId ? (reviewError ?? diffError) : plainError);
 
   const workspace = useMemo((): Workspace | undefined => {
-    if (!map || !index || !overlay) return undefined;
-    if (!reviewId) return { map, index, overlay };
-    if (!state || !diff || !changed || version === undefined) return undefined;
-    return { map, index, overlay, review: { state, diff, changed, version } };
-  }, [map, index, overlay, reviewId, state, diff, changed, version]);
+    if (!base || !reviewId) return base;
+    if (!state || !diff || version === undefined) return undefined;
+    const changed = changedByBox(diff, base.index, base.parts);
+    return {
+      ...base,
+      review: { state, diff: withPartChanges(diff, base.parts), changed, version },
+    };
+  }, [base, reviewId, state, diff, version]);
 
   return useMemo(() => {
     const retry = () => {

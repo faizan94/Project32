@@ -1,21 +1,21 @@
 import { randomBytes } from 'node:crypto';
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   EMPTY,
   WORKTREE,
   byPath,
+  partsOfChange,
   pullRequestRef,
   reviewState,
   setByPath,
   type PullRequestRefs,
   type Review,
-  type ReviewEvent,
   type ReviewSummary,
 } from '@p32/core';
-import { HttpError, bad, missing } from '../errors.ts';
-import type { Project, ReviewChange } from '../project.ts';
-import { isSafeId } from '../store.ts';
+import { HttpError, bad } from '../errors.ts';
+import { pool, type Project, type ReviewChange } from '../project.ts';
+import { createReviewing, mustBeOpen, named, now, parse } from '../reviewing.ts';
 import { filePatch, safePath } from './map.ts';
 
 // Long enough for people, short enough to keep every review quick to load and read.
@@ -47,23 +47,14 @@ const BaseBody = z.object({ sha: z.string().min(1) });
 const ApprovalBody = z.object({ verdict: z.enum(['approved', 'rejected']), note: Text });
 const PullBody = z.object({ number: z.number().int().positive() });
 
-function parse<T>(schema: z.ZodType<T>, data: unknown): T {
-  const result = schema.safeParse(data);
-  if (!result.success) throw bad(result.error.issues[0]?.message ?? 'Bad request.');
-  return result.data;
-}
-
-const now = (): string => new Date().toISOString();
-
-const named = (paths: string[]): string =>
-  paths.slice(0, 3).join(', ') + (paths.length > 3 ? ` and ${paths.length - 3} more` : '');
-
 /** Says what stands in the way of an approval, with the files, so the person knows where to look. */
 export function whyNot({
   progress,
   blocked,
   baseMoved,
-}: Pick<ReviewChange, 'progress' | 'blocked' | 'baseMoved'>): string {
+  points,
+  standing,
+}: Pick<ReviewChange, 'progress' | 'blocked' | 'baseMoved' | 'points' | 'standing'>): string {
   const parts: string[] = [];
   if (baseMoved)
     parts.push(
@@ -73,6 +64,18 @@ export function whyNot({
   if (unread.length > 0) parts.push(`Cannot be reviewed: ${named(unread)}. Open it to see why.`);
   if (parts.length === 0 && progress.total === 0)
     return 'Nothing changed, so there is nothing to approve.';
+  if (points) {
+    const { open, stale, sentBack, engineer } = standing;
+    const undecided = open.length - stale.length;
+    const count = (n: number, one: string, many: string): void => {
+      if (n > 0) parts.push(`${n} ${n === 1 ? `point ${one}` : `points ${many}`}.`);
+    };
+    count(undecided, 'to decide', 'to decide');
+    count(stale.length, 'changed after your decision', 'changed after your decision');
+    count(sentBack, 'was sent back', 'were sent back');
+    count(engineer, 'waits for an engineer', 'wait for an engineer');
+    return `This cannot be signed yet. ${parts.join(' ')}`;
+  }
   const stale = progress.stale.filter((path) => !unread.includes(path));
   const untouched = progress.open.filter(
     (path) => !progress.stale.includes(path) && !unread.includes(path),
@@ -91,43 +94,30 @@ export function reviewRoutes(project: Project): Hono {
   const app = new Hono();
   const { git, store } = project;
 
-  async function load(id: string): Promise<Review> {
-    const review = isSafeId(id) ? await store.readReview(id) : null;
-    if (!review) throw missing('This review does not exist.');
-    return review;
-  }
-
-  const author = async (): Promise<string> => (await project.info()).user;
-
-  /** Adds to the record of what was looked at. */
-  async function note(review: Review, event: Omit<ReviewEvent, 'at' | 'by'>): Promise<Review> {
-    review.log.push({ at: now(), by: await author(), ...event });
-    return review;
-  }
-
-  const mustBeOpen = (review: Review): void => {
-    if (review.approval) throw new HttpError(409, 'This review is closed. Reopen it to change it.');
-  };
-
-  /**
-   * Loads a review, lets work change it, saves it, and answers with its new state.
-   * Changes to one review run one at a time, so none is lost.
-   */
-  const change = (work: (review: Review, c: Context) => Promise<Review>) => (c: Context) =>
-    store.lock(`review:${c.req.param('id')}`, async () => {
-      const review = await work(await load(c.req.param('id') ?? ''), c);
-      return c.json(await project.saveReview(review));
-    });
+  const { load, author, note, change, serve } = createReviewing(project);
 
   app.get('/reviews', async (c) => {
-    const list: ReviewSummary[] = (await store.listReviews()).map((review) => ({
-      id: review.id,
-      title: review.title,
-      base: review.base.ref,
-      head: review.head.ref,
-      createdAt: review.createdAt,
-      state: reviewState(review),
-    }));
+    const parts = await project.homeParts();
+    const list = await pool(
+      await store.listReviews(),
+      4,
+      async (review): Promise<ReviewSummary> => {
+        const summary = {
+          id: review.id,
+          title: review.title,
+          base: review.base.ref,
+          head: review.head.ref,
+          createdAt: review.createdAt,
+          state: reviewState(review),
+        };
+        try {
+          const { files, standing } = await project.reviewChange(review);
+          return { ...summary, standing, partIds: partsOfChange(files, parts) };
+        } catch (error) {
+          return { ...summary, problem: (error as Error).message };
+        }
+      },
+    );
     return c.json(list);
   });
 
@@ -167,7 +157,11 @@ export function reviewRoutes(project: Project): Hono {
 
   app.get('/reviews/:id/patch', async (c) => {
     const path = safePath(c.req.query('path'));
-    return c.json(filePatch(await project.reviewedFile(await load(c.req.param('id')), path)));
+    const review = await load(c.req.param('id'));
+    const found = await project.reviewedFile(review, path);
+    // What cannot be shown was not served.
+    if (!found.blocked) await serve(review, 'files', path, found.fingerprint);
+    return c.json(filePatch(found));
   });
 
   app.patch(
@@ -295,7 +289,9 @@ export function reviewRoutes(project: Project): Hono {
       const body = parse(ApprovalBody, await c.req.json());
       project.refresh();
       const found = await project.reviewChange(review);
-      if (body.verdict === 'approved' && !found.progress.canApprove) throw bad(whyNot(found));
+      if (body.verdict === 'approved' && !found.canSign) throw bad(whyNot(found));
+      if (body.verdict === 'rejected' && review.points && !body.note.trim())
+        throw bad('Say why you send this back.');
       const files = await project.inReadingOrder(found.headSha, found.files);
       const onDisk = review.head.ref === WORKTREE;
       const { plainFolder } = await project.info();
@@ -316,6 +312,9 @@ export function reviewRoutes(project: Project): Hono {
         note: body.note.trim(),
         files,
         fingerprints: found.fingerprints,
+        version: found.version,
+        madeBy: await project.madeBy(found),
+        needsEngineer: found.needsEngineer,
       };
       return note(review, { type: body.verdict, detail: body.note.trim() || undefined });
     }),

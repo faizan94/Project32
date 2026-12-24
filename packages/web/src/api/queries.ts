@@ -17,6 +17,8 @@ export const keys = {
   reviews: ['reviews'],
   review: (id: string) => ['review', id],
   record: (id: string) => ['record', id],
+  /** All that was read on the points of a review. */
+  evidence: (id: string) => ['evidence', id],
   reviewDiff: (id: string | null) => ['review-diff', id],
   file: (path: string, ref: string | undefined, fingerprint: string | undefined) => [
     'file',
@@ -98,6 +100,18 @@ export const useReviewPatch = (id: string, path: string, fingerprint: string | u
     staleTime: 0,
   });
 
+/**
+ * What a decision on a point rests on. hash is ReviewState.evidence[pointId], so new code or a new
+ * result is read again. The answer has its own hash, and only that one goes with a decision.
+ */
+export const useEvidence = (id: string, pointId: string | null, hash: string | undefined) =>
+  useQuery({
+    queryKey: [...keys.evidence(id), pointId, hash],
+    queryFn: () => api.evidence(id, pointId ?? ''),
+    enabled: pointId !== null && hash !== undefined,
+    staleTime: 0,
+  });
+
 /** version changes with the code and the intent. A guide only holds for one of them. */
 export const useSavedBrief = (reviewId: string, version: string) =>
   useQuery({
@@ -111,7 +125,7 @@ export const useRecord = (id: string) =>
 
 /** Forgets a deleted review, so going back in the browser cannot show it as if it were there. */
 export function forgetReview(id: string): void {
-  for (const queryKey of [keys.review(id), keys.record(id), keys.reviewDiff(id)])
+  for (const queryKey of [keys.review(id), keys.record(id), keys.reviewDiff(id), keys.evidence(id)])
     queryClient.removeQueries({ queryKey });
 }
 

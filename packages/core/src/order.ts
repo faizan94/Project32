@@ -1,13 +1,14 @@
 import type { FileChange } from './change.ts';
 import { fileId, type MapDoc } from './map.ts';
 
-const TEST = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[a-z]+$/i;
+const TEST = /(^|\/)(tests?|__tests__|specs?)\/|\.(test|spec)\.[^/]+$/i;
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php|swift|c|h|cpp|hpp|vue|svelte)$/i;
+
+export const isTest = (path: string): boolean => TEST.test(path);
 
 type Kind = 'code' | 'test' | 'other';
 
-const kindOf = (path: string): Kind =>
-  TEST.test(path) ? 'test' : CODE.test(path) ? 'code' : 'other';
+const kindOf = (path: string): Kind => (isTest(path) ? 'test' : CODE.test(path) ? 'code' : 'other');
 
 /**
  * The order to read a change in. A reviewer checks the last files worst, so the order

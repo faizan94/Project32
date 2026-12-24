@@ -7,10 +7,11 @@ export type Floor = z.infer<typeof FloorSchema>;
 
 /**
  * goal: typed by the person (business floor).
+ * part: a part of the product, made from an overlay part (business floor).
  * group: a folder-like part of the system (architecture floor).
  * file: one source file (code floor).
  */
-export const BoxKindSchema = z.enum(['goal', 'group', 'file']);
+export const BoxKindSchema = z.enum(['goal', 'part', 'group', 'file']);
 export type BoxKind = z.infer<typeof BoxKindSchema>;
 
 /** A named thing inside a file, such as a function or class. */
@@ -62,11 +63,26 @@ export const LineSchema = z.object({
 });
 export type Line = z.infer<typeof LineSchema>;
 
+/** Something a reader could not follow, so the map does not show it. */
+export const GapSchema = z.object({
+  path: z.string(),
+  /**
+   * language: code we have no parser for. parse: broken code.
+   * unresolved: an import we could not follow. unreadable: the file could not be opened.
+   */
+  reason: z.enum(['language', 'parse', 'unresolved', 'unreadable']),
+  /** language: its name, such as "Go". unresolved: the import. parse and unreadable: the error. */
+  detail: z.string().optional(),
+});
+export type Gap = z.infer<typeof GapSchema>;
+
 /** What a reader returns. Boxes and lines are sorted by id. */
 export const MapDocSchema = z.object({
   schema: z.literal(1),
   boxes: z.array(BoxSchema),
   lines: z.array(LineSchema),
+  /** Sorted by path, reason and detail. */
+  gaps: z.array(GapSchema).optional(),
 });
 export type MapDoc = z.infer<typeof MapDocSchema>;
 

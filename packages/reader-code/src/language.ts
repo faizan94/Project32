@@ -55,9 +55,61 @@ const BY_EXTENSION: Record<string, string> = {
   svg: 'xml',
 };
 
+/** Programming languages without a parser here, so what their files use is not known. */
+const NOT_READ: Record<string, string> = {
+  vue: 'Vue',
+  svelte: 'Svelte',
+  astro: 'Astro',
+  py: 'Python',
+  go: 'Go',
+  rs: 'Rust',
+  rb: 'Ruby',
+  php: 'PHP',
+  java: 'Java',
+  kt: 'Kotlin',
+  kts: 'Kotlin',
+  scala: 'Scala',
+  groovy: 'Groovy',
+  swift: 'Swift',
+  dart: 'Dart',
+  c: 'C',
+  h: 'C',
+  cc: 'C++',
+  cpp: 'C++',
+  cxx: 'C++',
+  hpp: 'C++',
+  cs: 'C#',
+  fs: 'F#',
+  vb: 'Visual Basic',
+  ex: 'Elixir',
+  exs: 'Elixir',
+  erl: 'Erlang',
+  hs: 'Haskell',
+  clj: 'Clojure',
+  lua: 'Lua',
+  pl: 'Perl',
+  r: 'R',
+  jl: 'Julia',
+  zig: 'Zig',
+  sol: 'Solidity',
+  sh: 'Shell',
+  bash: 'Shell',
+  ps1: 'PowerShell',
+  bat: 'Batch',
+  cmd: 'Batch',
+};
+
+const ending = (path: string): string => posix.extname(path).slice(1).toLowerCase();
+
+/** The name of the language when it is one we cannot read. Not for text, styles or data. */
+export function unreadLanguage(path: string): string | undefined {
+  const extension = ending(path);
+  return Object.hasOwn(NOT_READ, extension) ? NOT_READ[extension] : undefined;
+}
+
 /** Language name used for highlighting, or '' when unknown. */
 export function languageOf(path: string): string {
-  const extension = posix.extname(path).slice(1).toLowerCase();
+  const extension = ending(path);
   return Object.hasOwn(BY_EXTENSION, extension) ? BY_EXTENSION[extension]! : '';
 }
 

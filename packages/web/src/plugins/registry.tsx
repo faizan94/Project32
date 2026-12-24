@@ -19,6 +19,10 @@ export const useAllActions = (): Action[] =>
 export const useAllMarks = (boxes: Box[]): Marks[] =>
   features.flatMap((feature) => feature.useMarks?.(boxes) ?? []);
 
+/** Whether a feature draws something there. */
+export const isFilled = (name: SlotName): boolean =>
+  features.some((feature) => feature.parts?.some((part) => part.slot === name));
+
 /** Draws every part registered for a place in the page. */
 export function Slot<S extends SlotName>({ name, props }: { name: S; props: SlotProps[S] }) {
   return features

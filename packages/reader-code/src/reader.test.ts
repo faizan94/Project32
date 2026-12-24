@@ -219,3 +219,44 @@ test('reads this repo', async () => {
   for (const { title, fileCount, lineCount } of childrenOf(map, ROOT_ID))
     console.log(`${title}: ${fileCount} files, ${lineCount} lines`);
 });
+
+test('names what it could not read or follow, and nothing else', async () => {
+  const files = {
+    'z.ts': `import './gone'; import { x } from '@/nope'; import '#inner'; import 'react';
+      import 'node:fs'; import './logo.png?url'; import './a'; import 'virtual:pages';
+      const page = import(\`./pages/\${name}.ts\`); const plain = import(\`./a\`); require(name);`,
+    'a.ts': 'export const a = 1;',
+    'broken ü.ts': "import './a';\nexport const y = ;",
+    'main.go': 'package main',
+    'App.vue': '<template />',
+    'notes.md': '',
+    'style.css': '',
+    'data.json': '{}',
+    'locked.ts': '',
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+  };
+  const source = memorySource(files);
+  const read = (path: string) =>
+    path === 'locked.ts'
+      ? Promise.reject(Object.assign(new Error('open C:\\x'), { code: 'EBUSY' }))
+      : source.read(path);
+  const map = await createCodeReader().read({ ...source, read });
+  MapDocSchema.parse(map);
+  expect(map.gaps).toEqual([
+    { path: 'App.vue', reason: 'language', detail: 'Vue' },
+    { path: 'broken ü.ts', reason: 'parse', detail: expect.any(String) },
+    { path: 'locked.ts', reason: 'unreadable', detail: 'EBUSY' },
+    { path: 'main.go', reason: 'language', detail: 'Go' },
+    { path: 'z.ts', reason: 'unresolved', detail: '#inner' },
+    { path: 'z.ts', reason: 'unresolved', detail: './gone' },
+    { path: 'z.ts', reason: 'unresolved', detail: '@/nope' },
+    { path: 'z.ts', reason: 'unresolved', detail: 'import(`./pages/${name}.ts`)' },
+    { path: 'z.ts', reason: 'unresolved', detail: 'require(name)' },
+  ]);
+  expect(map.lines.map(({ from, to }) => [from, to])).toEqual([[fileId('z.ts'), fileId('a.ts')]]);
+  const again = await createCodeReader().read({
+    list: async () => Object.keys(files).reverse(),
+    read,
+  });
+  expect(again).toEqual(map);
+});

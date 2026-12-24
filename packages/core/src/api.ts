@@ -24,6 +24,12 @@
  * POST   /reviews/:id/approval ApprovalRequest -> ReviewState
  * DELETE /reviews/:id/approval         -> ReviewState (reopens the review)
  * POST   /reviews/:id/base   BaseRequest -> ReviewState (answers ReviewState.baseMoved)
+ * POST   /reviews/:id/points           -> ReviewState (starts without AI)
+ * GET    /reviews/:id/points/:pointId  -> PointEvidence
+ * PATCH  /reviews/:id/points/:pointId  PointEdit -> ReviewState
+ * PUT    /reviews/:id/points/:pointId/decision DecisionRequest -> ReviewState
+ * PATCH  /reviews/:id/examples/:exampleId ExampleEdit -> ReviewState
+ * POST   /reviews/:id/runs   RunsRequest -> ReviewState
  * GET    /reviews/:id/record           -> { markdown: string } (the approval record)
  * GET    /reviews/:id/diff             -> MapDiff (use this, not /diff, while in a review)
  * GET    /reviews/:id/patch?path=      -> FilePatch
@@ -36,10 +42,16 @@
  * POST   /ai/brief           BriefRequest -> ExplainResult, or null when only a saved one was asked for
  * POST   /ai/call            CallRequest -> text/event-stream of StreamEvent, with one 'action'
  * POST   /ai/describe        DescribeRequest -> DescribeResult
+ * POST   /ai/points          DraftRequest -> ReviewState
+ * POST   /ai/examples        DraftRequest -> ReviewState
+ * POST   /ai/parts           { model? } -> PartsDraft
  *
  * Errors are JSON: ApiError, with a 4xx or 5xx status.
  */
 import type { ModelInfo } from './plugins.ts';
+import type { FileChange } from './change.ts';
+import type { Part } from './parts.ts';
+import type { ChangePoint, Example, Outcome, PointVerdict, Standing, Value } from './points.ts';
 import type { Review, ReviewProgress } from './review.ts';
 import { PRODUCT } from './product.ts';
 
@@ -136,11 +148,28 @@ export interface ReviewSummary {
   head: string;
   createdAt: string;
   state: 'open' | 'approved' | 'rejected';
+  /** Missing when the change cannot be read. `problem` then says why. */
+  standing?: Standing;
+  problem?: string;
+  /** Parts of the product the change touches. Missing when it cannot be read. */
+  partIds?: string[];
 }
 
 export interface ReviewState {
+  /** Its points are the ones that count for the change as it is now. */
   review: Review;
   progress: ReviewProgress;
+  /** Hash of the base commit and all fingerprints: this exact code. */
+  version: string;
+  /** What a decision on each point rests on now, by point id. */
+  evidence: Record<string, string>;
+  /** By example id. */
+  outcomes: Record<string, Outcome>;
+  /** Ids of points that touch a risky part. */
+  needsEngineer: string[];
+  standing: Standing;
+  /** What the map of the head does not show, in words. '' when all was read. */
+  gaps: string;
   /** Hash of each changed file's change as it is now. Send these back with a verdict. */
   fingerprints: Record<string, string>;
   /** True when the review is closed and the code has changed since. */
@@ -157,6 +186,54 @@ export interface ReviewState {
   recordPath: string;
   /** Set when the review is saved but its readable copy could not be written. Says why. */
   recordProblem?: string;
+}
+
+export interface PointFile {
+  path: string;
+  status: FileChange['status'];
+  /** Files that import it, in the head map. Missing: not known. Entry points have none either. */
+  importedBy?: string[];
+}
+/** Everything to decide one point. Asking for it is what makes it "served". */
+export interface PointEvidence {
+  point: ChangePoint;
+  /** Send this back with the decision. */
+  evidence: string;
+  files: PointFile[];
+  examples: { example: Example; outcome: Outcome }[];
+  /** Files whose patch must be served before an accept. Only for `rest` and `check`. */
+  needsCode: string[];
+}
+export interface PointEdit {
+  text?: string;
+  /** null takes the label away. */
+  label?: 'asked' | 'extra' | null;
+}
+export interface DecisionRequest {
+  /** null takes the decision back. */
+  verdict: PointVerdict | null;
+  note: string;
+  /** From PointEvidence. Needed unless verdict is null. */
+  evidence?: string;
+}
+export interface ExampleEdit {
+  /** What the person says is right. */
+  expected: Value;
+}
+export interface RunsRequest {
+  /** The person's click on "Run". Logged with their name. */
+  agreed: true;
+  /** Missing: all examples of the review. */
+  exampleIds?: string[];
+}
+export interface DraftRequest {
+  reviewId: string;
+  model?: string;
+}
+export interface PartsDraft {
+  /** Not saved. The person corrects them, then PUT /overlay saves them. */
+  parts: Part[];
+  model: string;
 }
 
 export interface NewReview {
@@ -314,6 +391,8 @@ export interface CallRequest {
   /** The box that is open, if any. */
   boxId?: string;
   reviewId?: string;
+  /** The point that is open, if any. */
+  pointId?: string;
   /**
    * What the UI can do right now. The answer may pick one. Mark a command `danger` when it
    * approves, rejects, reopens or deletes: the server never passes such a command on.

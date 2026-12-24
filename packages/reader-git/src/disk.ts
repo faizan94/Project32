@@ -191,7 +191,7 @@ async function otherCase(root: string, tracked: Set<string>): Promise<[string, s
 }
 
 /** Where the project folder sits in its repo, such as 'packages/web/', or '' at the top. */
-const prefixOf = async (root: string): Promise<string> =>
+export const prefixOf = async (root: string): Promise<string> =>
   (await git(root, ['rev-parse', '--show-prefix'])).replace(/\r?\n$/, '');
 
 /** Something on disk that may differ from the last commit. */

@@ -14,7 +14,7 @@ export const USES_TOOL = 'uses';
 /** What the selected box uses and what uses it, also outside the open folder. */
 export function UsesTool({ target, workspace }: ToolProps) {
   if (target.kind !== 'box') return null;
-  const { uses, usedBy } = connectionsOf(workspace.map, workspace.index, target.box.id);
+  const { uses, usedBy } = connectionsOf(workspace, target.box.id);
   return (
     <div className="space-y-5 p-4">
       <List title="Uses" none="It uses nothing else in this project." list={uses} {...workspace} />
@@ -74,8 +74,8 @@ function List({ title, none, list, index }: ListProps) {
 
 /** The numbers in one line, so they are seen without opening the tab. */
 export function UsesLine({ target, workspace }: ToolProps) {
-  if (target.kind !== 'box' || target.box.kind === 'goal' || target.path) return null;
-  const { uses, usedBy } = connectionsOf(workspace.map, workspace.index, target.box.id);
+  if (target.kind !== 'box' || target.path) return null;
+  const { uses, usedBy } = connectionsOf(workspace, target.box.id);
   if (uses.length + usedBy.length === 0) return null;
   return (
     <button

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BoxSchema, LineSchema } from './map.ts';
+import { PartSchema } from './parts.ts';
 
 /** A note or a decision the person saved on a box or a line. */
 export const NoteSchema = z.object({
@@ -29,6 +30,8 @@ export const OverlaySchema = z.object({
   summaries: z.record(z.string(), z.string()),
   /** Box ids whose summary the AI wrote and the person has not changed. */
   aiSummaries: z.array(z.string()).optional(),
+  /** The parts of the product, in the person's order. */
+  parts: z.array(PartSchema).default([]),
   /** Business floor boxes. */
   goals: z.array(BoxSchema),
   /** Lines the person drew, including goal to box lines. */
@@ -43,6 +46,7 @@ export const emptyOverlay = (): Overlay => ({
   schema: 1,
   titles: {},
   summaries: {},
+  parts: [],
   goals: [],
   links: [],
   notes: [],

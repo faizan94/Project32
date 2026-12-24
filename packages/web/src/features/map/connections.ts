@@ -6,6 +6,7 @@ import {
   type MapIndex,
   type MapView,
 } from '@p32/core';
+import type { Workspace } from '../../state/workspace.ts';
 
 export interface Connection {
   box: Box;
@@ -19,11 +20,28 @@ export interface Connections {
 
 const isUse = ({ kind }: { kind: string }): boolean => kind !== 'realizes';
 
+/** Between parts the lines are already rolled up. */
+function betweenParts({ index, partsView }: PartsMap, id: string): Connections {
+  const lines = partsView.lines.filter((line) => line.change !== 'removed');
+  const named = (other: string, count: number): Connection[] => {
+    const box = index.byId.get(other);
+    return box ? [{ box, count }] : [];
+  };
+  return {
+    uses: lines.flatMap((line) => (line.from === id ? named(line.to, line.weight) : [])),
+    usedBy: lines.flatMap((line) => (line.to === id ? named(line.from, line.weight) : [])),
+  };
+}
+
+type PartsMap = Pick<Workspace, 'map' | 'index' | 'partsView'>;
+
 /**
  * What a box uses and what uses it, anywhere in the map. For a file these are files. For a folder
  * they are the largest boxes that do not hold the folder itself, so the list stays short.
  */
-export function connectionsOf(map: MapDoc, index: MapIndex, id: string): Connections {
+export function connectionsOf(workspace: PartsMap, id: string): Connections {
+  const { map, index } = workspace;
+  if (index.byId.get(id)?.kind === 'part') return betweenParts(workspace, id);
   const inside = new Set([id, ...filesUnder(index, id).map((box) => box.id)]);
   const above = new Set(ancestors(index, id).map((box) => box.id));
   const isFile = index.byId.get(id)?.kind === 'file';

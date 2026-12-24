@@ -1,4 +1,5 @@
 import type { MapDoc } from './map.ts';
+import type { Value } from './points.ts';
 
 /** Where a reader gets files from: the disk, a git commit, or anything else. */
 export interface FileSource {
@@ -45,4 +46,28 @@ export interface Worker {
   models(): ModelInfo[];
   /** onText gets pieces of the answer as they arrive. */
   run(request: WorkRequest, onText?: (piece: string) => void): Promise<WorkResult>;
+}
+
+export interface RunRequest {
+  /** A separate copy of one version of the project. Never the person's own folder. */
+  dir: string;
+  /** Module text. Its default export returns the measured value. */
+  script: string;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+/** Either `actual` or `problem` is set. There is no "passed": a runner does not judge. */
+export interface RunAnswer {
+  actual?: Value;
+  problem?: string;
+  output: string;
+  ms: number;
+}
+/** Runs a small script against a copy of the project. */
+export interface Runner {
+  id: string;
+  name: string;
+  /** Why it cannot run on this computer, or null. */
+  problem(): string | null;
+  run(request: RunRequest): Promise<RunAnswer>;
 }

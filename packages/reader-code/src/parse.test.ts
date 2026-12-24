@@ -83,6 +83,12 @@ test('reads declaration files', () => {
   ]);
 });
 
-test('gives empty lists for a broken file', () => {
-  expect(parseScript('a.ts', "import './b'; function ( {{{")).toEqual({ imports: [], symbols: [] });
+test('says why a broken file gave nothing', () => {
+  expect(parseScript('a.ts', "import './b'; function ( {{{")).toEqual({
+    imports: [],
+    dynamic: [],
+    symbols: [],
+    error: expect.stringMatching(/./),
+  });
+  expect(parseScript('a.ts', '// only words').error).toBeUndefined();
 });

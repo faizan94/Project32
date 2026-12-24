@@ -16,16 +16,18 @@ export interface BoxData extends Record<string, unknown> {
   marks: Mark[];
   /** Not what the person points out now. */
   dim: boolean;
-  /** Not part of the change under review. */
-  faded: boolean;
+  /** Pointed out now. */
+  lit: boolean;
+  /** Pointed out for a failed example. */
+  failed: boolean;
   /** The AI wrote the summary. */
   isAiText: boolean;
   /** Where a file is inside its frame. */
   folder: string;
   /** Files that are not on the map which it uses, or which use it. */
   outside?: Outside;
-  /** For a goal, the names of the boxes that carry it out. */
-  carriedBy?: string[];
+  /** A sentence below the summary. */
+  note?: string;
 }
 export type BoxNode = Node<BoxData, 'box'>;
 export type FrameNode = Node<{ section: Section }, 'frame'>;
@@ -43,25 +45,38 @@ export type LineEdge = Edge<{ line: ViewLine; dim: boolean; slots: Slots; route?
 export const BOX_WIDTH = 256;
 const BOX_HEIGHT = 76;
 const SUMMARY_HEIGHT = 36;
-/** The title of a goal can take a second line, and below are the boxes that carry it out. */
-const GOAL_HEIGHT = 56;
-export const boxHeight = (box: Box): number =>
-  BOX_HEIGHT + (box.summary ? SUMMARY_HEIGHT : 0) + (box.kind === 'goal' ? GOAL_HEIGHT : 0);
-export const rectOf = ({ position, data }: { position: Point; data: { box: Box } }): Rect => ({
+const NOTE_HEIGHT = 38;
+export const boxHeight = (box: Box, note?: string): number =>
+  BOX_HEIGHT + (box.summary ? SUMMARY_HEIGHT : 0) + (note ? NOTE_HEIGHT : 0);
+export const rectOf = ({
+  position,
+  data,
+}: {
+  position: Point;
+  data: Pick<BoxData, 'box' | 'note'>;
+}): Rect => ({
   ...position,
   width: BOX_WIDTH,
-  height: boxHeight(data.box),
+  height: boxHeight(data.box, data.note),
 });
 
-/** Lines the person draws do not move boxes, except between goals, which have no other lines. */
+/**
+ * Lines a person drew do not move boxes. Lines a change takes away do not move parts, so the
+ * parts stand at the same place with the change and without it.
+ */
 const isLaidOut = (line: ViewLine, view: FloorView): boolean =>
-  line.kind === 'import' || view.boxes[0]?.kind === 'goal';
+  line.kind === 'import' && !(line.change === 'removed' && view.boxes[0]?.kind === 'part');
 
 export const layoutInput = (view: FloorView, shape: Shape): LayoutInput => ({
   shape,
   boxes: view.boxes.map((box) => {
     const frame = view.frames?.files[box.id]?.sectionId;
-    return { id: box.id, width: BOX_WIDTH, height: boxHeight(box), ...(frame ? { frame } : {}) };
+    return {
+      id: box.id,
+      width: BOX_WIDTH,
+      height: boxHeight(box, view.notes?.[box.id]),
+      ...(frame ? { frame } : {}),
+    };
   }),
   // Lines do not move files that are in frames.
   lines: view.frames ? [] : view.lines.filter((line) => isLaidOut(line, view)),
@@ -81,11 +96,20 @@ interface FlowInput {
   marks: Marks[];
   selection: Selection | null;
   diff?: MapDiff | undefined;
-  /** The boxes a review is about. The others fade. */
-  bright?: ReadonlySet<string> | null;
-  aiSummaries?: string[] | undefined;
+  /** Ids of boxes whose text the AI wrote. */
+  aiTexts?: ReadonlySet<string>;
   outside?: ReadonlyMap<string, Outside>;
-  carriedBy?: ReadonlyMap<string, string[]>;
+}
+
+const dataOf = (view: FloorView, box: Box): Pick<BoxData, 'box' | 'note'> => {
+  const note = view.notes?.[box.id];
+  return note ? { box, note } : { box };
+};
+
+/** The boxes to point out. null when there are none, so nothing is dimmed. */
+function litBoxes(marks: Marks[]): Set<string> | null {
+  const ids = new Set(marks.flatMap((entry) => entry.highlight ?? []));
+  return ids.size > 0 ? ids : null;
 }
 
 /** Boxes the person placed keep their spot. A box that lies on one of them makes room. */
@@ -95,7 +119,7 @@ function placeBoxes({ view, automatic, saved }: Pick<FlowInput, 'view' | 'automa
     .flatMap((box): BoxRect[] => {
       const position = saved[box.id] ?? automatic[box.id];
       // The layout for a new box can still be on its way.
-      return position ? [{ id: box.id, ...rectOf({ position, data: { box } }) }] : [];
+      return position ? [{ id: box.id, ...rectOf({ position, data: dataOf(view, box) }) }] : [];
     });
   const isSaved = ({ id }: BoxRect) => id in saved;
   return separate([...rects.filter(isSaved), ...rects.filter((rect) => !isSaved(rect))]);
@@ -108,14 +132,11 @@ export function toNodes({
   marks,
   selection,
   diff,
-  bright = null,
-  aiSummaries,
+  aiTexts,
   outside: outsides,
-  carriedBy: carriers,
 }: FlowInput): BoxNode[] {
-  const lists = marks.flatMap((entry) => entry.highlight ?? []);
-  const highlighted = new Set(lists);
-  const byAi = new Set(aiSummaries);
+  const lit = litBoxes(marks);
+  const failed = new Set(marks.flatMap((entry) => entry.failed ?? []));
   const places = placeBoxes({ view, automatic, saved });
   return view.boxes.flatMap((box): BoxNode[] => {
     const position = places[box.id];
@@ -124,25 +145,25 @@ export function toNodes({
     const selected = selection?.kind === 'box' && selection.id === box.id;
     // Between many files only the selected one shows it, just as with lines.
     const outside = view.frames && !selected ? undefined : outsides?.get(box.id);
-    const carriedBy = carriers?.get(box.id);
+    const data = dataOf(view, box);
     return [
       {
         id: box.id,
         type: 'box',
         position,
         width: BOX_WIDTH,
-        height: boxHeight(box),
+        height: boxHeight(box, data.note),
         selected,
         data: {
-          box,
+          ...data,
           marks: marks.flatMap((entry) => entry.signs[box.id] ?? []),
-          dim: highlighted.size > 0 && !highlighted.has(box.id),
-          faded: bright !== null && highlighted.size === 0 && !selected && !bright.has(box.id),
-          isAiText: byAi.has(box.id),
+          dim: lit !== null && !lit.has(box.id),
+          lit: lit?.has(box.id) ?? false,
+          failed: failed.has(box.id),
+          isAiText: aiTexts?.has(box.id) ?? false,
           folder: view.frames?.files[box.id]?.folder ?? '',
           ...(change ? { change } : {}),
           ...(outside ? { outside } : {}),
-          ...(carriedBy ? { carriedBy } : {}),
         },
       },
     ];
@@ -174,12 +195,12 @@ export function toFrames(view: FloorView, layout: LayoutResult): FrameNode[] {
   });
 }
 
-interface EdgeInput extends Pick<FlowInput, 'view' | 'selection' | 'bright'> {
+interface EdgeInput extends Pick<FlowInput, 'view' | 'selection' | 'marks'> {
   nodes: BoxNode[];
   layout: LayoutResult;
 }
 
-export function toEdges({ view, selection, nodes, layout, bright = null }: EdgeInput): LineEdge[] {
+export function toEdges({ view, selection, marks, nodes, layout }: EdgeInput): LineEdge[] {
   const boxId =
     selection?.kind === 'box' && view.boxes.some((box) => box.id === selection.id)
       ? selection.id
@@ -187,14 +208,16 @@ export function toEdges({ view, selection, nodes, layout, bright = null }: EdgeI
   const isNear = (line: ViewLine) => line.from === boxId || line.to === boxId;
   const isPicked = (line: ViewLine) => selection?.kind === 'line' && selection.id === line.id;
   // Between many files only the lines the person asks for are drawn.
-  const isDrawn = (line: ViewLine) =>
+  const isAsked = (line: ViewLine) =>
     !view.frames || line.kind === 'link' || isNear(line) || isPicked(line);
+  const lit = litBoxes(marks);
+  const isDrawn = (line: ViewLine) =>
+    lit ? lit.has(line.from) && lit.has(line.to) : isAsked(line);
   const lines = view.lines.filter((line) => line.kind !== 'realizes' && isDrawn(line));
   const slots = spreadLines(lines, new Map(nodes.map((node) => [node.id, rectOf(node)])));
   return lines.map((line) => {
     const selected = isPicked(line);
     const near = isNear(line);
-    const isFaded = bright !== null && !(bright.has(line.from) && bright.has(line.to));
     const points = isLaidOut(line, view) && layout.routes[routeKey(line.from, line.to)];
     const from = layout.positions[line.from];
     const to = layout.positions[line.to];
@@ -207,7 +230,7 @@ export function toEdges({ view, selection, nodes, layout, bright = null }: EdgeI
       zIndex: selected || near ? 1 : 0,
       data: {
         line,
-        dim: boxId !== null ? !near : isFaded && !selected,
+        dim: boxId !== null && !near && !lit,
         slots: slots.get(line.id) ?? { from: 0.5, to: 0.5 },
         ...(points && from && to ? { route: { points, from, to } } : {}),
       },

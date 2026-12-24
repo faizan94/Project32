@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { evidence, example, failed, point, stateOf } from './fixtures.ts';
+import {
+  codeToSee,
+  nextOpen,
+  orderedPoints,
+  pickPoint,
+  sentBackNote,
+  whyNoDecision,
+  whyNote,
+} from './points.ts';
+
+const ids = ['a', 'b', 'c', 'd'];
+
+it('goes to the next undecided point, around the end', () => {
+  expect(nextOpen(ids, 'b', ['a', 'd'])).toBe('d');
+  expect(nextOpen(ids, 'd', ['a'])).toBe('a');
+  expect(nextOpen(ids, 'a', [])).toBeNull();
+});
+
+it('opens the first undecided point, and stays on the one in the link', () => {
+  expect(pickPoint(ids, null, ['c', 'd'])).toBe('c');
+  expect(pickPoint(ids, 'a', ['c'])).toBe('a');
+  expect(pickPoint(ids, 'gone', [])).toBe('a');
+  expect(pickPoint([], null, [])).toBeNull();
+});
+
+it('puts a failed point first', () => {
+  const state = stateOf([point('a'), point('b')], {
+    review: { examples: [example('x', 'b')] },
+    outcomes: { x: failed },
+  });
+  expect(orderedPoints(state).map(({ id }) => id)).toEqual(['b', 'a']);
+});
+
+describe('a decision', () => {
+  const a = point('a');
+  const state = stateOf([a]);
+  it('needs the evidence on screen', () => {
+    expect(whyNoDecision('accepted', undefined, state)).toContain('not on screen');
+    expect(whyNoDecision('accepted', evidence(a), state)).toBe('');
+  });
+  it('is refused for every verdict when the evidence is an old one', () => {
+    const moved = { ...state, evidence: { a: 'e2' } };
+    for (const verdict of ['accepted', 'sent back', 'engineer'] as const)
+      expect(whyNoDecision(verdict, evidence(a), moved)).toContain('Look at this point again');
+  });
+  it('needs the code of files no sentence speaks about, only to accept', () => {
+    const shown = evidence(a, { needsCode: ['x.ts', 'y.ts'] });
+    const now = { ...state, fingerprints: { 'x.ts': '2', 'y.ts': '1' } };
+    const served = (files: object) => ({
+      ...now,
+      review: { ...now.review, served: { files: files as Record<string, string>, points: {} } },
+    });
+    expect(whyNoDecision('accepted', shown, now)).toContain('2 more files');
+    // The code of x.ts changed after it was shown.
+    expect(codeToSee(shown, served({ 'x.ts': '1', 'y.ts': '1' }))).toEqual(['x.ts']);
+    expect(whyNoDecision('sent back', shown, now)).toBe('');
+    expect(whyNoDecision('accepted', shown, served({ 'x.ts': '2', 'y.ts': '1' }))).toBe('');
+  });
+  it('is off in a closed change', () => {
+    const closed = stateOf([a], { review: { approval: {} } });
+    expect(whyNoDecision('accepted', evidence(a), closed)).toContain('closed');
+  });
+});
+
+it('asks for a note when an example failed, or when the AI has two answers', () => {
+  const passed = { result: 'passed', why: '' } as const;
+  expect(whyNote({ examples: [{ example: example('x', 'a'), outcome: failed }] })).toContain(
+    'failed',
+  );
+  const unsure = example('x', 'a', { expected: 300, blind: 0 });
+  expect(whyNote({ examples: [{ example: unsure, outcome: passed }] })).toContain('two answers');
+  expect(whyNote({ examples: [{ example: example('x', 'a'), outcome: passed }] })).toBe('');
+});
+
+it('starts the last note with what was sent back', () => {
+  const decision = {
+    verdict: 'sent back',
+    note: 'Month two is billed.',
+    by: '',
+    at: '',
+    evidence: '',
+  } as const;
+  expect(sentBackNote([point('a', { decision }), point('b')])).toBe(
+    '- Point a\n  Month two is billed.',
+  );
+});

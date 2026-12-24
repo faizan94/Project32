@@ -1,4 +1,8 @@
 export * from './map.ts';
+export * from './by-path.ts';
+export * from './parts.ts';
+export * from './points.ts';
+export * from './facts.ts';
 export * from './overlay.ts';
 export * from './change.ts';
 export * from './review.ts';
@@ -7,5 +11,6 @@ export * from './api.ts';
 export * from './view.ts';
 export * from './diff.ts';
 export * from './progress.ts';
+export * from './record.ts';
 export * from './order.ts';
 export * from './product.ts';

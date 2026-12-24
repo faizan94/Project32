@@ -1,33 +1,40 @@
-import { Hono } from 'hono';
+import { randomBytes } from 'node:crypto';
+import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import {
   ROOT_ID,
   filesUnder,
   indexMap,
+  settlePoints,
+  takeDraft,
   viewAt,
   type DescribeResult,
   type DriftFinding,
   type DriftResult,
   type ExplainResult,
-  type FileChange,
   type MakeResult,
   type MapDoc,
   type ModelList,
+  type PartsDraft,
   type Review,
   type StreamEvent,
 } from '@p32/core';
 import { boxContext, changeText, contextMap } from '../ai/context.ts';
 import { createCallReader } from '../ai/callReply.ts';
+import type { Ask } from '../ai/answer.ts';
+import { draftExamples, mainPoint } from '../ai/examples.ts';
+import { batches, findPath } from '../ai/files.ts';
+import { draftParts } from '../ai/parts.ts';
+import { MAX_POINTS, draftPoints } from '../ai/points.ts';
 import { DESCRIBE_SCHEMA, DRIFT_SCHEMA, SYSTEM } from '../ai/prompts.ts';
 import { HttpError, bad, missing } from '../errors.ts';
 import type { Project } from '../project.ts';
 import { pool } from '../project.ts';
+import { createReviewing, mustBeOpen, parse } from '../reviewing.ts';
 import { hash, isSafeId } from '../store.ts';
 
 const DEFAULT_MODEL = 'sonnet';
-// Changed lines per drift request. Bigger changes are checked in several passes.
-const DRIFT_LINES = 1500;
 
 const Common = {
   ref: z.string().optional(),
@@ -76,6 +83,9 @@ const CallBody = z.object({
   model: z.string().optional(),
 });
 
+const DraftBody = z.object({ reviewId: z.string(), model: z.string().optional() });
+const PartsBody = z.object({ model: z.string().optional() });
+
 const DescribeBody = z.object({ viewId: z.string(), model: z.string().optional() });
 // Files named per box when the map is described.
 const DESCRIBE_FILES = 14;
@@ -88,30 +98,10 @@ const CALL_MEMORY = 8;
 // Steps only the person may take. The name is checked too, in case the mark was forgotten.
 const DANGER = /approve|reject|reopen|delete|remove/i;
 
-function parse<T>(schema: z.ZodType<T>, data: unknown): T {
-  const result = schema.safeParse(data);
-  if (!result.success) throw bad('Bad request.');
-  return result.data;
-}
+/** Ids are never used again, so a decision can never land on another point. */
+const newId = (start: string): string => `${start}-${randomBytes(6).toString('hex')}`;
 
-/** Splits changed files into groups small enough for one request each. */
-export function batches(files: FileChange[], limit = DRIFT_LINES): FileChange[][] {
-  const out: FileChange[][] = [];
-  let current: FileChange[] = [];
-  let size = 0;
-  for (const file of files) {
-    const lines = file.additions + file.deletions + 1;
-    if (current.length > 0 && size + lines > limit) {
-      out.push(current);
-      current = [];
-      size = 0;
-    }
-    current.push(file);
-    size += lines;
-  }
-  if (current.length > 0) out.push(current);
-  return out;
-}
+export { batches, findPath };
 
 /** The id of the box an answer points at. It may have given a title or a path instead. */
 export function findBox(map: MapDoc, wanted: unknown): string {
@@ -129,6 +119,7 @@ export function findBox(map: MapDoc, wanted: unknown): string {
 export function aiRoutes(project: Project): Hono {
   const app = new Hono();
   const { store, worker } = project;
+  const { load, note, update } = createReviewing(project);
 
   function model(asked: string | undefined): string {
     const id = asked || DEFAULT_MODEL;
@@ -158,6 +149,113 @@ export function aiRoutes(project: Project): Hono {
       );
     }
   }
+
+  /** Asks for data with one model, until the person stops waiting. */
+  const asker =
+    (c: Context, chosen: string): Ask =>
+    (system, prompt, schema) =>
+      ask(async () => {
+        const signal = c.req.raw.signal;
+        return (await worker.run({ system, prompt, model: chosen, schema, signal })).data;
+      });
+
+  /** The review to draft for, on exactly the code of this moment. */
+  async function open(id: string) {
+    const target = await load(id);
+    mustBeOpen(target);
+    project.refresh();
+    const found = await project.reviewChange(target);
+    if (found.files.length === 0) throw bad('Nothing changed, so there is nothing to check.');
+    return { target, found };
+  }
+
+  /** Saves a draft. No lock was held while the AI worked, so the code may be another by now. */
+  const save = (id: string, version: string, work: (review: Review) => Promise<Review>) =>
+    update(id, async (latest) => {
+      mustBeOpen(latest);
+      project.refresh();
+      if ((await project.reviewChange(latest)).version !== version)
+        throw new HttpError(409, 'The code changed while the AI read it. Try again.');
+      return work(latest);
+    });
+
+  app.post('/ai/points', async (c) => {
+    const body = parse(DraftBody, await c.req.json());
+    const chosen = model(body.model);
+    const { target, found } = await open(body.reviewId);
+    const { files, version } = found;
+    const kept = takeDraft(target, files, [], () => '').points.filter(({ by }) => by !== 'tool');
+    const room = MAX_POINTS - kept.length;
+    if (room < 1) throw bad(`You keep ${kept.length} points already. There is no room for more.`);
+    const drafts = await draftPoints(project, target, files, kept, room, asker(c, chosen));
+    if (drafts.length === 0 && kept.length === 0)
+      throw new HttpError(503, 'The AI gave no points for this change. Try again.');
+    const state = await save(target.id, version, async (latest) => {
+      const { replaced, ...next } = takeDraft(latest, files, drafts, () => newId('p'));
+      // What a person said is right outlives the point it was on.
+      const home = mainPoint(settlePoints(next.points, files))?.id ?? '';
+      const own = (latest.examples ?? []).filter(
+        (example) => example.by === 'person' && !next.examples.some(({ id }) => id === example.id),
+      );
+      Object.assign(latest, next);
+      latest.examples = [...next.examples, ...own.map((item) => ({ ...item, pointId: home }))];
+      for (const lost of replaced) await note(latest, { type: 'points', ...lost });
+      return note(latest, {
+        type: 'points',
+        detail: `drafted by AI (${chosen}): ${drafts.length}`,
+      });
+    });
+    return c.json(state);
+  });
+
+  app.post('/ai/examples', async (c) => {
+    const body = parse(DraftBody, await c.req.json());
+    const chosen = model(body.model);
+    const { target, found } = await open(body.reviewId);
+    if (!target.intent.trim()) throw bad('Write what you wanted first.');
+    const points = found.points ?? [];
+    if (points.length === 0) throw bad('Draft the points first.');
+    const isOwn = ({ by }: { by: string }): boolean => by === 'person';
+    const { examples, dropped } = await draftExamples(
+      project,
+      target,
+      found.files,
+      points,
+      (target.examples ?? []).filter(isOwn),
+      () => newId('e'),
+      asker(c, chosen),
+    );
+    if (examples.length === 0)
+      throw new HttpError(503, 'The AI gave no examples for what you wanted. Try again.');
+    const state = await save(target.id, found.version, async (latest) => {
+      // Points may have been drafted again in the meantime.
+      const now = settlePoints(latest.points ?? [], found.files);
+      const known = new Set(now.map(({ id }) => id));
+      const home = mainPoint(now)?.id ?? '';
+      latest.examples = [
+        ...(latest.examples ?? []).filter(isOwn),
+        ...examples.map((item) => (known.has(item.pointId) ? item : { ...item, pointId: home })),
+      ];
+      const ids = new Set(latest.examples.map(({ id }) => id));
+      latest.runs = (latest.runs ?? []).filter((run) => ids.has(run.exampleId));
+      const left = dropped > 0 ? `, ${dropped} left out: not about what was asked` : '';
+      return note(latest, {
+        type: 'example',
+        detail: `drafted by AI (${chosen}): ${examples.length}${left}`,
+      });
+    });
+    return c.json(state);
+  });
+
+  app.post('/ai/parts', async (c) => {
+    const body = parse(PartsBody, await c.req.json());
+    const chosen = model(body.model);
+    const answer: PartsDraft = {
+      parts: await draftParts(project, asker(c, chosen)),
+      model: chosen,
+    };
+    return c.json(answer);
+  });
 
   app.get('/models', async (c) => {
     const check = await project.workerCheck();
@@ -257,7 +355,12 @@ export function aiRoutes(project: Project): Hono {
       }),
     );
     // Every changed file gets a finding, even when the model skipped it.
-    const found = new Map(answers.flatMap((a) => a.findings).map((f) => [f.path, f]));
+    const paths = files.map((file) => file.path);
+    const found = new Map<string, DriftFinding>();
+    for (const finding of answers.flatMap((a) => a.findings)) {
+      const path = findPath(paths, finding.path);
+      if (path && !found.has(path)) found.set(path, { ...finding, path });
+    }
     const findings: DriftFinding[] = files.map(
       (file) =>
         found.get(file.path) ?? {

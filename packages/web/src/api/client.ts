@@ -5,10 +5,13 @@ import type {
   BriefRequest,
   CallRequest,
   ChatRequest,
+  DecisionRequest,
   DescribeRequest,
   DescribeResult,
+  DraftRequest,
   DriftRequest,
   DriftResult,
+  ExampleEdit,
   ExplainRequest,
   ExplainResult,
   FetchResult,
@@ -22,6 +25,9 @@ import type {
   NewReview,
   Overlay,
   OpenProjectRequest,
+  PartsDraft,
+  PointEdit,
+  PointEvidence,
   ProjectInfo,
   ProjectList,
   PullRequestRefs,
@@ -29,6 +35,7 @@ import type {
   ReviewEdit,
   ReviewState,
   ReviewSummary,
+  RunsRequest,
   SeenRequest,
   StreamEvent,
   VerdictRequest,
@@ -118,6 +125,8 @@ async function* ask(path: string, body: unknown, signal: AbortSignal): AsyncGene
 }
 
 const review = (id: string): string => `/reviews/${encodeURIComponent(id)}`;
+const point = (id: string, pointId: string): string =>
+  `${review(id)}/points/${encodeURIComponent(pointId)}`;
 
 /** One function for every route in core/api.ts. */
 export const api = {
@@ -153,10 +162,30 @@ export const api = {
   reopen: (id: string) => remove<ReviewState>(`${review(id)}/approval`),
   reviewDiff: (id: string) => get<MapDiff>(`${review(id)}/diff`),
   reviewPatch: (id: string, path: string) => get<FilePatch>(`${review(id)}/patch`, { path }),
+  /** Starts without the AI: only the points the tool makes itself. */
+  startPoints: (id: string) => write<ReviewState>('POST', `${review(id)}/points`, {}),
+  /** The server takes a decision only on evidence that was read here. */
+  evidence: (id: string, pointId: string) => get<PointEvidence>(point(id, pointId)),
+  editPoint: (id: string, pointId: string, body: PointEdit) =>
+    write<ReviewState>('PATCH', point(id, pointId), body),
+  decide: (id: string, pointId: string, body: DecisionRequest) =>
+    write<ReviewState>('PUT', `${point(id, pointId)}/decision`, body),
+  editExample: (id: string, exampleId: string, body: ExampleEdit) =>
+    write<ReviewState>('PATCH', `${review(id)}/examples/${encodeURIComponent(exampleId)}`, body),
+  /** Runs code of the project. Only on the person's click. */
+  runExamples: (id: string, body: RunsRequest, signal: AbortSignal) =>
+    write<ReviewState>('POST', `${review(id)}/runs`, body, signal),
   record: (id: string) => get<{ markdown: string }>(`${review(id)}/record`),
   pullRequest: (number: number) => write<PullRequestRefs>('POST', '/pull-requests', { number }),
 
   models: () => get<ModelList>('/models'),
+  draftPoints: (body: DraftRequest, signal: AbortSignal) =>
+    write<ReviewState>('POST', '/ai/points', body, signal),
+  draftExamples: (body: DraftRequest, signal: AbortSignal) =>
+    write<ReviewState>('POST', '/ai/examples', body, signal),
+  /** Not saved. The person corrects it first. */
+  draftParts: (body: { model?: string }, signal: AbortSignal) =>
+    write<PartsDraft>('POST', '/ai/parts', body, signal),
   explain: (body: ExplainRequest, signal: AbortSignal) =>
     write<ExplainResult>('POST', '/ai/explain', body, signal),
   drift: (body: DriftRequest, signal: AbortSignal) =>

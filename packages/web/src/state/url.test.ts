@@ -14,12 +14,18 @@ describe('place in the URL', () => {
         selection: { kind: 'line', id: 'import:group:a->group:b' },
         tool: 'notes',
         reviewId: 'r1',
+        pointId: 'p2',
       },
       { ...startPlace, selection: { kind: 'box', id: 'group:img', path: 'img/a&b.png' } },
     ];
     for (const place of places) expect(fromQuery(toQuery(place))).toEqual(place);
   });
   it('ignores an unknown floor', () => {
-    expect(fromQuery('?floor=attic').floor).toBe('architecture');
+    expect(fromQuery('?floor=attic').floor).toBe('business');
+  });
+  it('opens an old link to a folder, which names no floor, on the architecture floor', () => {
+    const place = fromQuery('?view=group:src');
+    expect(place.floor).toBe('architecture');
+    expect(fromQuery(toQuery(place))).toEqual(place);
   });
 });

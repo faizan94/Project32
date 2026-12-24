@@ -368,8 +368,8 @@ describe('the record and the requests', () => {
       const record = await call<{ markdown: string }>('GET', `/reviews/${id}/record`);
       return [...record.data.markdown.matchAll(/^\| (\S+\.ts) /gm)].map((match) => match[1]);
     };
-    expect(await order()).toEqual(['z.ts', 'a.ts']);
     await okAll(data);
+    expect(await order()).toEqual(['z.ts', 'a.ts']);
     await close(id);
     writeIn(root, 'a.ts', 'nothing\n');
     await settle();

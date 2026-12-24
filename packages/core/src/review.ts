@@ -1,30 +1,7 @@
 import { z } from 'zod';
+import { byPath } from './by-path.ts';
 import { FileChangeSchema, RefInfoSchema } from './change.ts';
-
-const isRecord = (data: unknown): data is Record<string, unknown> =>
-  typeof data === 'object' && data !== null && !Array.isArray(data);
-
-/** Values by file path. Not z.record, which drops a file named "__proto__". */
-export const byPath = <T>(value: z.ZodType<T>) =>
-  z.custom<Record<string, unknown>>(isRecord).transform((data, ctx): Record<string, T> => {
-    const entries: [string, T][] = [];
-    for (const [path, item] of Object.entries(data)) {
-      const parsed = value.safeParse(item);
-      if (parsed.success) entries.push([path, parsed.data]);
-      else ctx.addIssue({ code: 'custom', path: [path], message: 'Wrong value for this file.' });
-    }
-    return Object.fromEntries(entries);
-  });
-
-/** Sets a value by file path. A plain assignment would not keep a file named "__proto__". */
-export function setByPath<T>(record: Record<string, T>, path: string, value: T): void {
-  Object.defineProperty(record, path, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
-}
+import { ChangePointSchema, ExampleSchema, RunSchema, ServedSchema } from './points.ts';
 
 /** The person's verdict on one changed file. */
 export const FileVerdictSchema = z.object({
@@ -51,6 +28,11 @@ export const ReviewEventSchema = z.object({
     'approved',
     'rejected',
     'reopened',
+    'points',
+    'label',
+    'decision',
+    'example',
+    'runs',
   ]),
   /** Box id or file path the event is about. */
   target: z.string().optional(),
@@ -71,6 +53,12 @@ export const ApprovalSchema = z.object({
   files: z.array(FileChangeSchema),
   /** Hash of each of those changes at that moment. Missing in reviews closed by older versions. */
   fingerprints: byPath(z.string()).optional(),
+  /** ReviewState.version at that moment. */
+  version: z.string().optional(),
+  /** Who wrote the commits, from base to head. */
+  madeBy: z.array(z.string()).optional(),
+  /** Ids of the points that touched a risky part, as the parts were at signing. */
+  needsEngineer: z.array(z.string()).optional(),
 });
 export type Approval = z.infer<typeof ApprovalSchema>;
 
@@ -91,6 +79,12 @@ export const ReviewSchema = z.object({
   createdAt: z.string(),
   /** Verdicts by file path. */
   files: byPath(FileVerdictSchema),
+  /** Missing when nothing was drafted yet. An empty list is a start without AI. */
+  points: z.array(ChangePointSchema).optional(),
+  examples: z.array(ExampleSchema).optional(),
+  /** The last run of each example on each side. */
+  runs: z.array(RunSchema).optional(),
+  served: ServedSchema.optional(),
   approval: ApprovalSchema.optional(),
   log: z.array(ReviewEventSchema),
 });

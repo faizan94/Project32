@@ -60,6 +60,8 @@ export interface Marks {
   signs: Record<string, Mark[]>;
   /** Boxes to point out. The others are dimmed. */
   highlight?: string[];
+  /** Of these, the ones with a failed example. */
+  failed?: string[];
 }
 
 /** Named places in the page, and what a part gets when it is drawn there. */
@@ -69,7 +71,20 @@ export interface SlotProps {
   'top-right': object;
   /** A row between the top bar and the page. */
   banner: object;
-  /** Left column. Drawn when the map is loaded. */
+  /** Left of the map while no change is open. Drawn when the map is loaded. */
+  home: object;
+  /** The whole page while a change is open. Drawn when its map is loaded. */
+  change: object;
+  /** Always there, at the bottom of the page. */
+  talk: object;
+  /** The changed lines of these files, in the open change. */
+  code: { paths: string[] };
+  /**
+   * The parts of the product, to look at only: these light up, those with a failed example red.
+   * Brings its own height. In a narrow window it is one line of names with "Show map".
+   */
+  'parts-map': { partIds: string[]; failed: string[] };
+  /** Left column of the old review screen. */
   side: object;
   /** Center of the page. Drawn when the map is loaded. */
   main: object;

@@ -1,11 +1,11 @@
 import type { Floor } from '@p32/core';
 
-export const floors: { value: Floor; label: string; hint: string }[] = [
-  { value: 'business', label: 'Business', hint: 'What we want and why' },
+export const floors: { value: Floor; label: string; title: string }[] = [
+  { value: 'business', label: 'Business', title: 'Show the parts of the product' },
   {
     value: 'architecture',
     label: 'Architecture',
-    hint: 'The folders, and how they use each other',
+    title: 'Show the folders',
   },
-  { value: 'code', label: 'Code', hint: 'The files in this folder and its subfolders' },
+  { value: 'code', label: 'Code', title: 'Show the files' },
 ];

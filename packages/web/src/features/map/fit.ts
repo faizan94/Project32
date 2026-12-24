@@ -24,14 +24,14 @@ export const touches = (a: Rect, b: Rect, gap = 0): boolean =>
 
 /**
  * Shows all boxes as large as possible without one lying under the things on top of the map, such
- * as the legend. It tries to leave out each side they are on, and keeps the largest free result.
+ * as a button. It tries to leave out each side they are on, and keeps the largest free result.
  */
 export function fitView(
   boxes: Rect[],
   room: Room,
   covers: Rect[],
   [minZoom, maxZoom]: [number, number],
-  /** Corners of the lines. They must be on screen, but the legend may lie over a line. */
+  /** Corners of the lines. They must be on screen, but something may lie over a line. */
   corners: Point[] = [],
 ): View {
   const all = [...boxes, ...corners.map((point) => ({ ...point, width: 0, height: 0 }))];

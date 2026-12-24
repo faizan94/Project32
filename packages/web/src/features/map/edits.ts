@@ -1,7 +1,4 @@
-import { type Line, lineId, type Overlay, type Point } from '@p32/core';
-
-/** The view id under which positions on the business floor are saved. */
-export const BUSINESS_VIEW = 'business';
+import type { Overlay, Point } from '@p32/core';
 
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
@@ -30,12 +27,6 @@ export const resetPositions = (overlay: Overlay, viewId: string): Overlay => ({
   positions: without(overlay.positions, viewId),
 });
 
-/** Adds a line the person drew, or changes its reason when it is already there. */
-export function putLink(overlay: Overlay, from: string, to: string, reason: string): Overlay {
-  const link: Line = { id: lineId(from, to, 'link'), from, to, kind: 'link', weight: 1, reason };
-  return { ...overlay, links: [...overlay.links.filter((line) => line.id !== link.id), link] };
-}
-
 export const removeLink = (overlay: Overlay, id: string): Overlay => ({
   ...overlay,
   links: overlay.links.filter((line) => line.id !== id),
@@ -54,21 +45,11 @@ export function setText(
   const edited = { ...overlay, [field]: text === '' ? others : { ...others, [boxId]: text } };
   // What the person writes is theirs, so the AI mark goes.
   return field === 'summaries'
-    ? { ...edited, aiSummaries: aiIds(overlay).filter((id) => id !== boxId) }
+    ? {
+        ...edited,
+        ...(overlay.aiSummaries && {
+          aiSummaries: overlay.aiSummaries.filter((id) => id !== boxId),
+        }),
+      }
     : edited;
-}
-
-const aiIds = ({ aiSummaries = [] }: Overlay): string[] => aiSummaries;
-
-/** Adds lines the AI wrote. A line a person wrote always stays. */
-export function addAiSummaries(overlay: Overlay, summaries: Record<string, string>): Overlay {
-  const byAi = new Set(aiIds(overlay));
-  const added = Object.entries(summaries).filter(
-    ([id, text]) => text !== '' && (byAi.has(id) || !Object.hasOwn(overlay.summaries, id)),
-  );
-  return {
-    ...overlay,
-    summaries: { ...overlay.summaries, ...Object.fromEntries(added) },
-    aiSummaries: [...new Set([...byAi, ...added.map(([id]) => id)])].toSorted(),
-  };
 }

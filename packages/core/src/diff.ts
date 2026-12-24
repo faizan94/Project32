@@ -117,7 +117,12 @@ export function diffMaps(
     if (line.kind === 'import' && !baseLines.has(line.id)) lineStatus[line.id] = 'added';
   }
 
-  const map: MapDoc = { schema: 1, boxes: boxes.sort(byId), lines: lines.sort(byId) };
+  const map: MapDoc = {
+    schema: 1,
+    boxes: boxes.sort(byId),
+    lines: lines.sort(byId),
+    ...(head.gaps && { gaps: head.gaps }),
+  };
   const index = indexMap(map);
 
   // Roll file changes up to every box above them.

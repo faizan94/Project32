@@ -167,6 +167,28 @@ export async function changeText(
   ].join('\n');
 }
 
+/**
+ * The code a script for a change may call: the changed files as they are now, and the files
+ * next to them. New files are left out, the diff has them in full.
+ */
+export async function codeAround(
+  project: Project,
+  review: Review,
+  files: FileChange[],
+): Promise<string> {
+  const { map, head } = await project.reviewDiff(review);
+  const byPath = new Map(files.map((file) => [file.path, file.status]));
+  const inside = map.boxes.filter((box) => box.kind === 'file' && byPath.has(box.path));
+  const edited = inside.filter((box) => !['added', 'removed'].includes(byPath.get(box.path) ?? ''));
+  const [own, near] = await Promise.all([
+    code(project, edited, head.sha),
+    connectedFiles(project, map, inside, head.sha),
+  ]);
+  return [own && `## Edited files, as they are after the change\n${own}`, near]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** The map a question is about, with what the person added: the reviewed change, or one point. */
 export async function contextMap(
   project: Project,

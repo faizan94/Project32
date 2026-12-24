@@ -1,0 +1,118 @@
+import {
+  ValueSchema,
+  kindOf,
+  type ChangePoint,
+  type Example,
+  type FileChange,
+  type Review,
+  type Value,
+} from '@p32/core';
+import { z } from 'zod';
+import type { Project } from '../project.ts';
+import { itemsOf, line, type Ask } from './answer.ts';
+import { changeText, codeAround } from './context.ts';
+import { BLIND_SCHEMA, EXAMPLES_SCHEMA, SYSTEM } from './prompts.ts';
+
+const MAX_EXAMPLES = 8;
+const MAX_SCRIPT = 20_000;
+
+const DraftItem = z.object({
+  sentence: z.string(),
+  case: z.enum(['once', 'again', 'none', 'other', 'before']),
+  given: z.string().min(1),
+  measure: z.string(),
+  expected: ValueSchema,
+  sameAsBefore: z.boolean(),
+  script: z.string().min(1).max(MAX_SCRIPT),
+  pointId: z.string(),
+});
+type DraftItem = z.infer<typeof DraftItem>;
+const BlindItem = z.object({ id: z.string(), expected: ValueSchema });
+
+/** What the examples are filed under. An asked point first, so nothing is lost. */
+export const mainPoint = (points: ChangePoint[]): ChangePoint | undefined =>
+  points.find((point) => kindOf(point) === 'asked') ?? points[0];
+
+/**
+ * Worked cases for a change, each with a script that gives one value. Nothing is run here.
+ * `kept` are the examples that stay. `dropped` counts the ones about something nobody asked for.
+ */
+export async function draftExamples(
+  project: Project,
+  review: Review,
+  files: FileChange[],
+  points: ChangePoint[],
+  kept: Example[],
+  newId: () => string,
+  ask: Ask,
+): Promise<{ examples: Example[]; dropped: number }> {
+  // Short names, so the AI can copy them. The worries stay out: a checker looks for itself.
+  const ids = new Map(points.map((point, i) => [`p${i + 1}`, point]));
+  const prompt = [
+    `# What the person asked for\n${review.intent}`,
+    `# The points someone else drafted, only for filing\n${[...ids].map(([id, { text }]) => `- ${id}: ${text}`).join('\n')}`,
+    ...(kept.length > 0
+      ? [
+          `# Examples that are there already, do not write them again\n${kept.map(({ given }) => `- ${given}`).join('\n')}`,
+        ]
+      : []),
+    `# The change\n${await changeText(project, review, files)}`,
+    await codeAround(project, review, files),
+  ].join('\n\n');
+  const answer = await ask(SYSTEM.examples, prompt, EXAMPLES_SCHEMA);
+  const all = itemsOf(answer, 'examples', DraftItem);
+  const asked = all.filter(({ sentence }) => isIn(review.intent, sentence));
+  const drafts = asked.slice(0, MAX_EXAMPLES);
+  const right = await askBlind(review.intent, drafts, ask);
+
+  const at = new Date().toISOString();
+  const examples = drafts.map((item, i): Example => {
+    const blind = right.get(i);
+    return {
+      ...item,
+      id: newId(),
+      pointId: (ids.get(item.pointId) ?? mainPoint(points))?.id ?? '',
+      sentence: line(item.sentence),
+      given: line(item.given),
+      measure: line(item.measure),
+      ...(blind !== undefined && { blind }),
+      by: 'ai',
+      at,
+    };
+  });
+  return { examples, dropped: all.length - asked.length };
+}
+
+const words = (text: string): string =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+
+/** True when the person really wrote this. Spaces, quotes and full stops may differ. */
+const isIn = (intent: string, sentence: string): boolean =>
+  words(sentence) !== '' && ` ${words(intent)} `.includes(` ${words(sentence)} `);
+
+/** What is right, from a second AI that sees the wish and the cases, but no code and no answer. */
+async function askBlind(
+  intent: string,
+  drafts: DraftItem[],
+  ask: Ask,
+): Promise<Map<number, Value>> {
+  const cases = [...drafts.entries()].filter(([, item]) => !item.sameAsBefore);
+  if (cases.length === 0) return new Map();
+  const listed = cases.map(
+    ([i, { given, measure, expected }]) =>
+      `- c${i + 1}: ${line(given)} Measured: ${line(measure)}. Answer with a ${typeof expected}.`,
+  );
+  const prompt = `# What the person asked for\n${intent}\n\n# Cases\n${listed.join('\n')}`;
+  const answers = itemsOf(await ask(SYSTEM.blind, prompt, BLIND_SCHEMA), 'answers', BlindItem);
+  return new Map(
+    cases.map(([i, { expected }]) => {
+      const said = answers.find(({ id }) => id === `c${i + 1}`)?.expected ?? null;
+      return [i, sameKind(said, expected)];
+    }),
+  );
+}
+
+/** "300" and 300, or "Refused" and "refused", are one answer and not two. */
+function sameKind(said: Value, expected: Value): Value {
+  return said !== null && words(String(said)) === words(String(expected)) ? expected : said;
+}

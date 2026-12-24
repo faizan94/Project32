@@ -1,5 +1,5 @@
 import type { MapIndex } from '@p32/core';
-import { ArrowRight, Pencil, Trash2 } from 'lucide-react';
+import { ArrowRight, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { editOverlay } from '../../api/overlay.ts';
 import { ask } from '../../design/ask.tsx';
@@ -10,7 +10,7 @@ import type { ToolProps } from '../../plugins/types.ts';
 import { parseLineId } from '../../state/lines.ts';
 import { revealBox } from '../../state/navigate.ts';
 import { go } from '../../state/place.ts';
-import { putLink, removeLink } from './edits.ts';
+import { removeLink } from './edits.ts';
 import { underlyingLines } from './underlying.ts';
 
 const SHOWN = 200;
@@ -27,7 +27,7 @@ export function ConnectionTool({ target, workspace }: ToolProps) {
   const imports = lines.filter((line) => line.kind === 'import');
   return (
     <div className="space-y-5 p-4">
-      {own && <DrawnLine id={own.id} from={own.from} to={own.to} reason={own.reason ?? ''} />}
+      {own && <DrawnLine id={own.id} reason={own.reason ?? ''} />}
       {!own && imports.length > 0 && (
         <p className="text-soft">
           {plural(imports.length, 'import')} in the code make this connection.
@@ -68,25 +68,8 @@ function BoxLink({ id, index }: { id: string; index: MapIndex }) {
   );
 }
 
-function DrawnLine({
-  id,
-  from,
-  to,
-  reason,
-}: {
-  id: string;
-  from: string;
-  to: string;
-  reason: string;
-}) {
-  const change = async () => {
-    const next = await ask({
-      title: 'Change the reason',
-      confirm: 'Save',
-      input: { label: 'Why are they connected?', initial: reason, required: true },
-    });
-    if (next !== null) editOverlay((overlay) => putLink(overlay, from, to, next));
-  };
+/** From older versions. Lines are not drawn by hand any more. */
+function DrawnLine({ id, reason }: { id: string; reason: string }) {
   const remove = async () => {
     const yes = await ask({
       title: 'Delete this line?',
@@ -102,14 +85,9 @@ function DrawnLine({
     <div className="space-y-3">
       <p className="text-soft">You drew this line.</p>
       <p className="text-sm">{reason}</p>
-      <div className="flex gap-2">
-        <Button icon={Pencil} onClick={() => void change()}>
-          Change reason
-        </Button>
-        <Button icon={Trash2} variant="ghost" onClick={() => void remove()}>
-          Delete line
-        </Button>
-      </div>
+      <Button icon={Trash2} variant="ghost" onClick={() => void remove()}>
+        Delete line
+      </Button>
     </div>
   );
 }
