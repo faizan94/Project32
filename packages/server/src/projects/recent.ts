@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { RecentProject } from '@p32/core';
@@ -30,7 +30,10 @@ export function createRecent(file = join(homedir(), '.p32', 'recent.json')) {
     const next = [{ root, name: basename(root) || root, openedAt: at.toISOString() }, ...rest];
     const kept = next.slice(0, KEPT);
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify(kept, null, 2));
+    // In one move, so another server never reads half a list.
+    const temp = `${file}.${process.pid}.tmp`;
+    await writeFile(temp, JSON.stringify(kept, null, 2));
+    await rename(temp, file);
     return kept;
   }
 

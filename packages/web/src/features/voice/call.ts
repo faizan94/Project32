@@ -1,6 +1,6 @@
-import type { CallRequest, StreamEvent } from '@p32/core';
+import { type CallRequest, PRODUCT, type StreamEvent } from '@p32/core';
 import type { Action } from '../../plugins/types.ts';
-import { isStop, matchAnswer, matchLocal } from './match.ts';
+import { isGreeting, isStop, matchAnswer, matchLocal } from './match.ts';
 import { createSentences } from './sentences.ts';
 
 // The turns of a call. It knows nothing about the browser, so tests can run it with fakes.
@@ -119,6 +119,7 @@ const CUT_OFF = '(this answer was not finished)';
 const HOW_TO_ANSWER = 'Say "yes, confirm", or anything else to cancel.';
 const ALMOST = 'Cancelled. Only "yes, confirm" or a click counts as a yes.';
 const DID_NOT_GET_IT = 'I did not get that. Can you say it again?';
+const LISTENING = 'I am listening.';
 const FAILED = 'That did not work.';
 
 const done = ({ boxId, title }: Action): string => (boxId ? `Here is ${title}.` : `${title}.`);
@@ -147,6 +148,8 @@ export function createCall(deps: CallDeps, openMic = false): Call {
   let parts: string[] = [];
   /** From pressing the button until the last words are in. */
   let holding = false;
+  /** The person cut an answer off, and no line came after that yet. */
+  let cutOff = false;
   let lastWords: ReturnType<typeof setTimeout> | undefined;
 
   const update = (change: Partial<CallState>) => {
@@ -233,6 +236,7 @@ export function createCall(deps: CallDeps, openMic = false): Call {
   };
   /** Stops the voice and the request. What was asked stays known for the next question. */
   const dropAnswer = () => {
+    if (turn || stopVoice) cutOff = true;
     closeVoice();
     if (!turn) return;
     turn.controller.abort();
@@ -323,7 +327,7 @@ export function createCall(deps: CallDeps, openMic = false): Call {
       timers: [
         setTimeout(() => speak(status, true), SPEAK_STATUS_AFTER),
         setTimeout(() => {
-          update({ status: 'Still thinking' });
+          update({ status: `${PRODUCT.name} is still thinking` });
           speak('Still thinking', true);
         }, SLOW_AFTER),
       ],
@@ -373,10 +377,14 @@ export function createCall(deps: CallDeps, openMic = false): Call {
     const text = spoken.trim().slice(0, MAX_TEXT);
     if (ended || !text) return;
     dropAnswer();
+    const wasCutOff = cutOff;
+    cutOff = false;
     update({ heard: text, live: '', problem: '', reply: '', status: '' });
     if (deps.questions.open() && answerQuestion(text)) return;
-    if (isStop(text)) return yieldTurn();
     const match = matchLocal(text, deps.actions());
+    // 'Stop talking' silences an answer. When it is quiet already, it ends the talk.
+    if (isStop(text) && (wasCutOff || !match)) return yieldTurn();
+    if (isGreeting(text)) return say(LISTENING);
     if (!match) return void askAi(text);
     const { action, said } = match;
     const answer = start(action, said);

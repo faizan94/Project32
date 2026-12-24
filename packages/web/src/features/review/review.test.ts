@@ -1,4 +1,10 @@
-import { type DriftFinding, type Review, type ReviewState, type ReviewSummary } from '@p32/core';
+import {
+  type DriftFinding,
+  PRODUCT,
+  type Review,
+  type ReviewState,
+  type ReviewSummary,
+} from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import type { Drawn } from '../../state/drawn.ts';
 import {
@@ -48,7 +54,7 @@ describe('names for people', () => {
   };
   it('names refs', () => {
     expect(refName('WORKTREE', git)).toBe('Files on disk');
-    expect(refName('refs/p32/pr-12', git)).toBe('PR #12');
+    expect(refName(`refs/${PRODUCT.id}/pr-12`, git)).toBe('PR #12');
     expect(refName('feature/x', git)).toBe('feature/x');
   });
   it('names what a review looks at', () => {

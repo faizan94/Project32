@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HttpError } from './errors.ts';
 import type { Project } from './project.ts';
@@ -29,38 +29,37 @@ const PAGE_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+export const pagePolicy: MiddlewareHandler = async (c, next) => {
+  await next();
+  c.header('Content-Security-Policy', PAGE_POLICY);
+};
+
+/** This server reads the person's code. Only its own pages may call it. */
+export const localOnly: MiddlewareHandler = async (c, next) => {
+  const origin = c.req.header('origin');
+  const host = c.req.header('host') ?? '';
+  // The browser says which site asks. A page on another local port is another site too.
+  const site = c.req.header('sec-fetch-site') ?? 'same-origin';
+  if (
+    !['same-origin', 'none'].includes(site) ||
+    !LOCAL.test(host) ||
+    (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))
+  ) {
+    return c.json({ error: 'Only local requests are allowed.' }, 403);
+  }
+  await next();
+};
+
+export const sizeLimit: MiddlewareHandler = bodyLimit({
+  maxSize: MAX_BODY,
+  onError: (c) => c.json({ error: 'This is too much to save in one go.' }, 413),
+});
+
 /** The local server: the API under /api and the built UI under /. */
 export function createApp(project: Project, webDist = WEB_DIST): Hono {
   const app = new Hono();
-
-  app.use('*', async (c, next) => {
-    await next();
-    c.header('Content-Security-Policy', PAGE_POLICY);
-  });
-
-  // This server reads the person's code. Only its own pages may call it.
-  app.use('/api/*', async (c, next) => {
-    const origin = c.req.header('origin');
-    const host = c.req.header('host') ?? '';
-    // The browser says which site asks. A page on another local port is another site too.
-    const site = c.req.header('sec-fetch-site') ?? 'same-origin';
-    if (
-      !['same-origin', 'none'].includes(site) ||
-      !LOCAL.test(host) ||
-      (origin && !LOCAL.test(origin.replace(/^https?:\/\//, '')))
-    ) {
-      return c.json({ error: 'Only local requests are allowed.' }, 403);
-    }
-    await next();
-  });
-
-  app.use(
-    '/api/*',
-    bodyLimit({
-      maxSize: MAX_BODY,
-      onError: (c) => c.json({ error: 'This is too much to save in one go.' }, 413),
-    }),
-  );
+  app.use('*', pagePolicy);
+  app.use('/api/*', localOnly, sizeLimit);
 
   const api = new Hono();
   api.route('/', mapRoutes(project));

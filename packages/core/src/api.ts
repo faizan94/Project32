@@ -6,6 +6,7 @@
  * POST   /projects/pick                -> { path: string | null } (shows the system folder dialog)
  * POST   /projects/open      OpenProjectRequest -> ProjectList (the server moves to that folder)
  * GET    /refs                         -> RefList
+ * POST   /refs/fetch                   -> FetchResult (gets new branches; only on the person's click)
  * POST   /snapshots          { note? }  -> RefList (plain folders only)
  * GET    /map?ref=                     -> MapDoc (read map, no overlay)
  * GET    /file?path=&ref=              -> FileContent
@@ -89,6 +90,14 @@ export interface RefList {
   commits: { sha: string; subject: string; author: string; date: string }[];
   /** Best guess for what to compare against, such as 'main'. */
   defaultBase: string;
+  /** When branches were last fetched, by this tool or any other. Missing when not known. */
+  lastFetchedAt?: string;
+}
+
+export interface FetchResult extends RefList {
+  fetchedAt: string;
+  /** Set when some remotes worked and others did not. Says which and why. */
+  problem?: string;
 }
 
 export interface FileContent {

@@ -63,7 +63,7 @@ A map of boxes and lines for reviewing and approving AI work. First job: code re
 
 ### Docs and plans
 
-29. `plans/` holds what we still need to build. `docs/` holds what is built. Never mix them.
+29. `plans/` holds what we still need to build. It stays on this computer and is not in git. `docs/` holds what is built. Never mix them.
 30. When a plan item is built, remove it from `plans/` and describe the result in `docs/` in the same change.
 31. Both are short. One fact lives in one place. Link to it, never copy it.
 32. No doc that repeats what the code or git history already says.

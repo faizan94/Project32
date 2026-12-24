@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    // Set P32_API to use a server for another repo.
-    proxy: { '/api': process.env['P32_API'] ?? 'http://localhost:4320' },
+    // Set API_URL to use a server for another repo.
+    proxy: { '/api': process.env['API_URL'] ?? 'http://localhost:4320' },
   },
 });

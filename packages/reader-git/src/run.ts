@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { delimiter } from 'node:path';
 
 /** Fixed options, so user config and odd file names cannot change the output. */
@@ -35,6 +35,11 @@ const extraObjects = new Map<string, string>();
 /** From now on, git for this folder uses the history in `dir`. */
 export function keepHistoryIn(root: string, dir: string): void {
   historyDirs.set(root, dir);
+}
+
+/** From now on, git for this folder uses the folder's own repo, if it has one. */
+export function keepNoHistory(root: string): void {
+  historyDirs.delete(root);
 }
 
 /** The folder's own history dir, or undefined when it is a normal repo. */
@@ -80,10 +85,13 @@ const allArgs = (root: string, args: string[]): string[] => [
 
 export class GitError extends Error {
   readonly code: number | string | undefined;
+  /** What git itself said. */
+  readonly said: string;
 
   constructor(args: string[], code: number | string | undefined, stderr: string) {
     super(`git ${args.join(' ')} failed: ${stderr.trim() || code}`);
     this.code = code;
+    this.said = stderr.trim();
   }
 }
 
@@ -100,9 +108,15 @@ interface Output {
   stderr: string;
 }
 
-function run(root: string, args: string[], options: RunOptions = {}): Promise<Output> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
+/** Starts git, for a caller that may want to stop it. */
+export function startGit(
+  root: string,
+  args: string[],
+  options: RunOptions = {},
+): { child: ChildProcess; done: Promise<Output> } {
+  let child!: ChildProcess;
+  const done = new Promise<Output>((resolve, reject) => {
+    child = execFile(
       'git',
       allArgs(root, args),
       {
@@ -121,7 +135,11 @@ function run(root: string, args: string[], options: RunOptions = {}): Promise<Ou
     child.stdin?.on('error', () => {});
     child.stdin?.end(options.input ?? '');
   });
+  return { child, done };
 }
+
+const run = (root: string, args: string[], options?: RunOptions): Promise<Output> =>
+  startGit(root, args, options).done;
 
 export const git = async (root: string, args: string[], options?: RunOptions): Promise<string> =>
   (await run(root, args, options)).stdout.toString('utf8');

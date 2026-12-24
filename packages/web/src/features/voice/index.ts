@@ -1,4 +1,5 @@
-import { Mic, Phone, PhoneOff } from 'lucide-react';
+import { PRODUCT } from '@p32/core';
+import { AudioLines, Mic, X } from 'lucide-react';
 import { useSettings } from '../../state/settings.ts';
 import type { Action, Feature } from '../../plugins/types.ts';
 import './call.css';
@@ -6,8 +7,9 @@ import { MapCallBar } from './CallBar.tsx';
 import { CallButton } from './CallButton.tsx';
 import { CallSession } from './CallSession.tsx';
 import { MicButton } from './MicButton.tsx';
+import { nameAsOneWord } from './match.ts';
 import { canDictate } from './recognition.ts';
-import { hangUp, setOpenMic, startCall, useCall } from './store.ts';
+import { hangUp, setOpenMic, startCall, talkTo, useCall } from './store.ts';
 
 const group = 'App';
 
@@ -15,16 +17,29 @@ function useCallActions(): Action[] {
   const on = useCall((store) => store.on);
   const openMic = useSettings((settings) => settings.openMic);
   if (!on) {
-    const keywords = 'voice talk speak ai';
-    return [{ id: 'call', title: 'Start a call', group, keywords, icon: Phone, run: startCall }];
+    const keywords = `hey hello start talking voice speak ai call ${nameAsOneWord}`;
+    return [{ id: 'call', title: talkTo, group, keywords, icon: AudioLines, run: startCall }];
   }
   const actions: Action[] = [
     {
       id: 'hang-up',
-      title: 'Hang up',
+      title: 'End the talk',
       group,
-      icon: PhoneOff,
-      phrases: ['end call', 'end the call', 'bye', 'goodbye'],
+      keywords: `stop talking hang up call ${PRODUCT.name}`,
+      icon: X,
+      phrases: [
+        'stop talking',
+        `stop talking to ${PRODUCT.name}`,
+        'stop the talk',
+        'end this talk',
+        'bye',
+        `bye ${PRODUCT.name}`,
+        'goodbye',
+        `goodbye ${PRODUCT.name}`,
+        'hang up',
+        'end the call',
+        'stop the call',
+      ],
       run: hangUp,
     },
   ];

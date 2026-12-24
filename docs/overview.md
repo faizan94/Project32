@@ -11,6 +11,12 @@ Version 1 does one job: code review on a map, for the person who signs off.
 5. The person opens each changed box, reads the code or the diff, asks the AI, and gives a verdict.
 6. When every changed file is OK, they approve. The record is saved in the folder.
 
+## Choosing a folder
+
+The server can move to another project folder while it runs, picked in the system's folder window or typed as a path. The code does not have to be on GitHub. Folders opened before are kept in `~/.p32/recent.json`. When a folder cannot be opened, the old one stays open. A tab of a folder that was left is told to reload.
+
+Branches can be fetched from every remote on a click. The refs say when that last happened, by any tool.
+
 ## Folders without git
 
 A plain folder works the same way. The tool keeps its own snapshots in `.p32/history` and the folder never becomes a repo. A folder that a bigger repo ignores counts as plain too. A review compares the files now with a snapshot, or with nothing. Approving saves a snapshot, so the next review shows only what changed since. `node_modules` and anything in a `.gitignore` stay out. A repo inside the folder is read file by file. If the folder becomes a repo later, its old reviews still work.
@@ -58,7 +64,7 @@ All AI calls go through the `Worker` contract. Each request gets the whole map i
 - Chat: streamed.
 - "Does it match the intent?": compares every changed file with the intent the person typed. Large changes are checked in batches.
 - Make: a doc, slide outline or task from a box.
-- Call: one spoken turn. The answer is a short sentence to say, and at most one screen command and one box to open. It can never approve, reject or delete.
+- Talk: one spoken turn. The answer is a short sentence to say, and at most one screen command and one box to open. It can never approve, reject or delete.
 
 ## UI
 
@@ -77,7 +83,7 @@ All AI calls go through the `Worker` contract. Each request gets the whole map i
 - A review of files on disk is read again every few seconds. A file that changed after its verdict is named, with a button to open it.
 - In a plain folder, a new review starts from the last approval that still holds, not from a later snapshot.
 - An OK carries the fingerprint that came with the diff on screen. A file another program keeps locked takes no OK, and the page says why.
-- Call: talk instead of clicking. Hold Space or the button to talk, or keep the microphone open. While a call is on, Space does not press buttons, Enter does. Simple commands ("open billing", "next file") run on the spot, anything else goes to the AI. Its words are shown and spoken sentence by sentence as they come, then it acts. Talking, typing or Stop ends the voice and the request. The bar says where the sound goes: on this device when the browser has the language installed, otherwise to its speech service. Without a microphone the same bar takes typing. A question during a call never takes the focus. Only a click or "yes, confirm" accepts it. Any other line cancels it and is then handled as usual.
+- Talk: talk to the product instead of clicking. The code folder is still named `voice`. Hold Space or the button to talk, or keep the microphone open. While a talk is on, Space does not press buttons, Enter does. Simple commands ("open billing", "next file") run on the spot, anything else goes to the AI. Its words are shown and spoken sentence by sentence as they come, then it acts. Talking, typing or Stop ends the voice and the request. The bar says where the sound goes: on this device when the browser has the language installed, otherwise to its speech service. Without a microphone the same bar takes typing. A question during a talk never takes the focus. Only a click or "yes, confirm" accepts it. Any other line cancels it and is then handled as usual.
 - When reading the code again fails, a bar says the page may be old. An edit that could not be saved stays and is tried again.
 - Text from the AI cannot load anything from other sites: images are not shown, and the server sends a content security policy.
 - Boxes never overlap. Dropping a box saves the place of every box in that view.
@@ -86,5 +92,5 @@ All AI calls go through the `Worker` contract. Each request gets the whole map i
 ## Not verified yet
 
 - A real GitHub pull request. Tested against a local remote only.
-- Speech in and out on a call. The test browser has no microphone, so calls were tested by typing.
+- Speech in and out in a talk. The test browser has no microphone, so talks were tested by typing.
 - The UI in a normal browser window. It was tested in an embedded pane that draws slowly.

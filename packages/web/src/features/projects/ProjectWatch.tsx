@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { useProject } from '../../api/queries.ts';
-import { startOver } from './projects.ts';
+import { startOver, useProjectList } from './projects.ts';
 
-/** Another tab can move the server to another folder. This page then shows the wrong project. */
+/**
+ * Another tab can move the server to another folder. This page then shows the wrong project.
+ * Only the list tells it. Every other request for the old folder is refused.
+ */
 export function ProjectWatch() {
-  const root = useProject().data?.root;
+  const root = useProjectList().data?.current;
   const first = useRef(root);
   useEffect(() => {
     first.current ??= root;

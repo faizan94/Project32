@@ -1,6 +1,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { OverlaySchema, WORKTREE, type FileContent, type FilePatch } from '@p32/core';
+import {
+  OverlaySchema,
+  WORKTREE,
+  type FetchResult,
+  type FileContent,
+  type FilePatch,
+} from '@p32/core';
 import { languageOf } from '@p32/reader-code';
 import { bad } from '../errors.ts';
 import type { ChangedFile, Project } from '../project.ts';
@@ -67,6 +73,22 @@ export function mapRoutes(project: Project): Hono {
 
   app.get('/refs', async (c) => {
     return c.json(await git.refs());
+  });
+
+  app.post('/refs/fetch', async (c) => {
+    // One at a time: two fetches would fight over the same refs.
+    const problems = await store.lock('fetch', () =>
+      git.fetchBranches().catch((error: Error) => {
+        throw bad(error.message);
+      }),
+    );
+    project.refresh();
+    const body: FetchResult = {
+      ...(await git.refs()),
+      fetchedAt: new Date().toISOString(),
+      ...(problems.length > 0 ? { problem: problems.join(' ') } : {}),
+    };
+    return c.json(body);
   });
 
   app.post('/snapshots', async (c) => {

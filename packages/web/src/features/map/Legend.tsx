@@ -1,6 +1,7 @@
 import { Info, X } from 'lucide-react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { storageKey } from '../../state/storageKey.ts';
 import { IconButton } from '../../design/Button.tsx';
 import { statusLabel } from '../../design/tone.ts';
 import { useWorkspace } from '../../state/workspace.ts';
@@ -8,7 +9,7 @@ import { toggleFade, useFade } from './fade.ts';
 import { lineWidth } from './flow.ts';
 
 const useLegend = create<{ open: boolean }>()(
-  persist((): { open: boolean } => ({ open: true }), { name: 'p32-legend' }),
+  persist((): { open: boolean } => ({ open: true }), { name: storageKey('legend') }),
 );
 export const useLegendOpen = (): boolean => useLegend((state) => state.open);
 export const toggleLegend = (): void => void useLegend.setState(({ open }) => ({ open: !open }));

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { storageKey } from './storageKey.ts';
 
 export type Theme = 'dark' | 'light';
 
@@ -10,7 +11,7 @@ interface Settings {
   inspectorWidth: number;
   /** null lets the window size decide. */
   reviewPanelOpen: boolean | null;
-  /** A call listens all the time, not only while a button is held. */
+  /** A talk listens all the time, not only while a button is held. */
   openMic: boolean;
   /** Long lines in a diff go on below instead of off the screen. */
   wrapLines: boolean;
@@ -31,7 +32,7 @@ export const useSettings = create<Settings>()(
       moveOn: true,
     }),
     {
-      name: 'p32-settings',
+      name: storageKey('settings'),
     },
   ),
 );

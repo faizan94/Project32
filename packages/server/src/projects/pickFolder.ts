@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { resolve as fullPath } from 'node:path';
 
 type Command = [file: string, args: string[]];
 
@@ -40,14 +41,24 @@ export async function pickFolder(
   open = true;
   try {
     return await new Promise<string | null>((resolve, reject) => {
-      const child = spawn(command[0], command[1], { windowsHide: true });
+      const child = spawn(command[0], command[1], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'], // nobody reads more, and a full pipe would block it
+      });
       let out = '';
       child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
       child.on('error', () =>
         reject(new Error('The folder dialog could not be opened. Type the path instead.')),
       );
       // Closing the dialog is not an error: it ends with no path.
-      child.on('close', () => resolve(out.trim().replace(/[\\/]+$/, '') || null));
+      child.on('close', (code) => {
+        const path = out.replace(/\r?\n$/, '');
+        if (path) resolve(fullPath(path));
+        // On Windows a closed dialog ends well too, so this is a real failure.
+        else if (code !== 0 && process.platform === 'win32')
+          reject(new Error('The folder dialog could not be opened. Type the path instead.'));
+        else resolve(null);
+      });
     });
   } finally {
     open = false;

@@ -5,8 +5,9 @@ import { compareCommits, compareDisk, patchText, type Comparison } from './diff.
 import { diskEntries, diskFiles, withStagedDisk, type DiskEntry } from './disk.ts';
 import { blobText, diskText, entryAt, readDisk, type FileText } from './files.ts';
 import { openHistory, saveSnapshot, type SnapshotCheck } from './history.ts';
+import { branchesOf, fetchFrom, remotes } from './fetch.ts';
 import { currentBranch, defaultBase, findCommit, listRefs } from './refs.ts';
-import { LOOSE_PATHS, alsoReadObjects, git, gitMaybe } from './run.ts';
+import { LOOSE_PATHS, alsoReadObjects, git, gitMaybe, keepNoHistory } from './run.ts';
 import { commitSource, type GitFileSource } from './source.ts';
 
 export type { Comparison, DiskEntry, FileText, GitFileSource, SnapshotCheck };
@@ -37,6 +38,11 @@ export interface Git {
   fileAt(ref: string, path: string): Promise<string | null>;
   /** Unified diff text for the given changed files. */
   patch(base: string, head: string, files: FileChange[]): Promise<string>;
+  /**
+   * Gets new branches from every remote and drops the ones deleted there. Never asks for a
+   * password. Answers with what went wrong when only some remotes worked.
+   */
+  fetchBranches(): Promise<string[]>;
   /** `note` says so when the base is not simply the point where the branch left. */
   fetchPullRequest(number: number): Promise<{ base: string; head: string; note?: string }>;
   /**
@@ -57,7 +63,7 @@ export async function createFolderHistory(
   leaveOut: string[] = [],
 ): Promise<Git> {
   await openHistory(root, dir, leaveOut);
-  return createGit(root);
+  return gitFor(root);
 }
 
 /** Lets git for a repo also read snapshots made before the folder became a repo. */
@@ -81,6 +87,12 @@ async function mergeOf(
 
 /** Git for one project folder. All paths are relative to it, with forward slashes. */
 export function createGit(root: string): Git {
+  // The folder may have been opened as a plain one before, and be a repo by now.
+  keepNoHistory(root);
+  return gitFor(root);
+}
+
+function gitFor(root: string): Git {
   let nothing: Promise<string> | undefined;
   /** The id git gives to a tree with no files. Git knows it without it being stored. */
   const emptyTree = (): Promise<string> =>
@@ -167,6 +179,22 @@ export function createGit(root: string): Git {
 
     snapshot: (note, by, check) => saveSnapshot(root, note, by, check),
 
+    async fetchBranches() {
+      const names = await remotes(root);
+      if (names.length === 0)
+        throw new Error('This folder has no remote, so there is nothing to fetch.');
+      const problems: string[] = [];
+      for (const [i, name] of names.entries()) {
+        // Added to the first one, so git's own note of the fetch covers them all.
+        const options = i === 0 ? ['--prune'] : ['--prune', '--append'];
+        await fetchFrom(root, name, [branchesOf(name)], options).catch((error: Error) =>
+          problems.push(error.message),
+        );
+      }
+      if (problems.length === names.length) throw new Error(problems.join(' '));
+      return problems;
+    },
+
     async fetchPullRequest(number) {
       if (!Number.isSafeInteger(number) || number < 1) {
         throw new Error(`Not a pull request number: ${number}`);
@@ -176,19 +204,7 @@ export function createGit(root: string): Git {
       }
       const ref = `refs/p32/pr-${number}`;
       // The branches are refreshed too: a stale base would add commits to the review.
-      await git(
-        root,
-        [
-          'fetch',
-          '--no-tags',
-          'origin',
-          '+refs/heads/*:refs/remotes/origin/*',
-          `+pull/${number}/head:${ref}`,
-        ],
-        // The one command that writes to the repo. Without old snapshots in reach, git stores
-        // every object it needs in the repo itself.
-        { env: { GIT_ALTERNATE_OBJECT_DIRECTORIES: '' } },
-      );
+      await fetchFrom(root, 'origin', [branchesOf('origin'), `+pull/${number}/head:${ref}`]);
       const name = await defaultBase(root);
       const base = (await findCommit(root, `refs/remotes/origin/${name}`))
         ? `origin/${name}`

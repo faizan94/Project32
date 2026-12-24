@@ -1,5 +1,6 @@
+import { PRODUCT } from '@p32/core';
 import clsx from 'clsx';
-import { ArrowUp, Mic, PhoneOff, Square } from 'lucide-react';
+import { ArrowUp, Mic, Square, X } from 'lucide-react';
 import { type SubmitEvent, useEffect, useRef, useState } from 'react';
 import { Markdown } from '../../adapters/Markdown.tsx';
 import { Button, IconButton } from '../../design/Button.tsx';
@@ -11,7 +12,7 @@ import { useCoveredWidth } from '../../state/narrow.ts';
 import { useSettings } from '../../state/settings.ts';
 import { MAX_TEXT, type Phase } from './call.ts';
 import { canDictate, useOnDevice } from './recognition.ts';
-import { hangUp, setOpenMic, useCall } from './store.ts';
+import { hangUp, setOpenMic, talkTo, useCall } from './store.ts';
 
 /** The bar on the map. Gives way to the one in a dialog when a dialog is open. */
 export function MapCallBar() {
@@ -20,11 +21,18 @@ export function MapCallBar() {
   return on && !dialog && <CallBar />;
 }
 
+const byTyping = `${talkTo} by typing`;
 const labels: Record<Phase, string> = {
-  waiting: canDictate ? 'Hold Space or the button to talk' : 'By typing',
+  waiting: `Hold Space to talk to ${PRODUCT.name}`,
   listening: 'Listening',
-  thinking: 'Thinking',
-  answering: 'Answering',
+  thinking: `${PRODUCT.name} is thinking`,
+  answering: `${PRODUCT.name} is speaking`,
+};
+
+/** Without a microphone it does not speak either. */
+const silent: Partial<Record<Phase, string>> = {
+  waiting: byTyping,
+  answering: `${PRODUCT.name} is answering`,
 };
 
 /** Keys that only move around must not cut an answer off. */
@@ -45,14 +53,14 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
       )}
     >
       <section
-        aria-label="Call"
+        aria-label={talkTo}
         onKeyDown={(event) => !MOVING_KEYS.has(event.key) && call?.interrupt()}
         className="appear pointer-events-auto w-full max-w-md space-y-2.5 rounded-panel border border-edge-strong bg-surface p-3 shadow-float"
       >
         <div className="flex items-center gap-2.5">
           <span aria-hidden className="call-orb" data-phase={phase} />
           <p role="status" className="min-w-0 flex-1 truncate font-semibold">
-            {status || (noMic && phase === 'waiting' ? 'By typing' : labels[phase])}
+            {status || ((noMic || !canDictate) && silent[phase]) || labels[phase]}
           </p>
           {busy && (
             <Button icon={Square} onClick={() => call?.interrupt()}>
@@ -60,8 +68,8 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
             </Button>
           )}
           <IconButton
-            icon={PhoneOff}
-            label="Hang up"
+            icon={X}
+            label="End the talk"
             onClick={hangUp}
             className="bg-removed/15 text-removed hover:bg-removed/25 hover:text-removed"
           />
@@ -79,6 +87,7 @@ export function CallBar({ inDialog = false }: { inDialog?: boolean }) {
         )}
         {reply && (
           <div aria-live="polite" className="max-h-32 overflow-auto">
+            <p className="text-faint">{PRODUCT.name}:</p>
             <Markdown text={reply} />
           </div>
         )}
@@ -120,7 +129,7 @@ function MicChoice() {
   if (!canDictate)
     return (
       <p className="text-xs text-faint">
-        This browser cannot listen. Chrome and Edge can. Here you type instead.
+        This browser cannot listen. Chrome and Edge can. Here you type to {PRODUCT.name} instead.
       </p>
     );
   return (
@@ -130,14 +139,14 @@ function MicChoice() {
         value={openMic ? 'open' : 'hold'}
         options={[
           { value: 'hold', label: 'Hold to talk', hint: 'Listens only while you hold' },
-          { value: 'open', label: 'Open mic', hint: 'Listens during the whole call' },
+          { value: 'open', label: 'Open mic', hint: 'Listens during the whole talk' },
         ]}
         onChange={(value) => setOpenMic(value === 'open')}
       />
       <p className="min-w-0 flex-1 text-xs text-faint">
         {onDevice
-          ? 'Your voice becomes text on this device.'
-          : "Your voice is sent to your browser's speech service."}
+          ? `What you say to ${PRODUCT.name} becomes text on this device.`
+          : `What you say to ${PRODUCT.name} is sent to your browser's speech service.`}
       </p>
     </div>
   );

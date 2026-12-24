@@ -1,7 +1,18 @@
+import { PRODUCT } from '@p32/core';
 import type { Action } from '../../plugins/types.ts';
 
 // Matches what the person said with the commands, on this computer and without the AI.
 // It only accepts a full match. A wrong guess is worse than asking the AI.
+
+/** The name without spaces, the other way to write it. */
+export const nameAsOneWord = PRODUCT.name.replace(/\s+/g, '').toLowerCase();
+const NAME = PRODUCT.name
+  .split(/\s+/)
+  .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('[\\s-]*');
+const anyName = new RegExp(`\\b${NAME}\\b`, 'gi');
+/** 'Hey <name>, open billing'. Only at the start. Later in a line the name can be a box. */
+const ADDRESS = new RegExp(`^\\W*(?:(?:hey|hi|hello)\\W+)?${NAME}\\b\\W*(?=\\w)`, 'i');
 
 /** Words that carry no meaning in a command. Words such as 'can', 'I' or 'not' do carry one. */
 const FILLER = new Set('please the a an hey claude'.split(' '));
@@ -15,6 +26,7 @@ const POLITE =
 
 const splitWords = (text: string): string[] =>
   text
+    .replace(anyName, nameAsOneWord)
     .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
@@ -42,7 +54,8 @@ export interface Match {
   said?: string;
 }
 
-export function matchLocal(text: string, actions: Action[]): Match | null {
+export function matchLocal(spoken: string, actions: Action[]): Match | null {
+  const text = spoken.replace(ADDRESS, '');
   const commands = actions.filter((action) => !action.boxId && !action.notOnCall);
   const exact = commands.find((action) => isCommand(text, action));
   if (exact) return { action: exact };
@@ -127,3 +140,9 @@ export function matchAnswer(text: string): 'yes' | 'no' | 'almost' | null {
 
 export const isStop = (text: string): boolean =>
   /^(stop|stop talking|be quiet|quiet)$/.test(splitWords(text).join(' '));
+
+/** Only gets its attention, or asks for the talk that is already on. */
+export const isGreeting = (text: string): boolean =>
+  new RegExp(
+    `^((hey |hi |hello )?${nameAsOneWord}|(talk|speak) (to|with) ${nameAsOneWord}|start (talking|a talk|the talk|a call|the call)( (to|with) ${nameAsOneWord})?|call ${nameAsOneWord})$`,
+  ).test(splitWords(text.replace(/\bplease\b/gi, '')).join(' '));

@@ -1,6 +1,10 @@
+import { PRODUCT } from '@p32/core';
 import { create } from 'zustand';
 import { useSettings } from '../../state/settings.ts';
 import { type Call, type CallState, startState } from './call.ts';
+
+/** What the feature is called on screen. The code says call. */
+export const talkTo = `Talk to ${PRODUCT.name}`;
 
 interface CallStore {
   on: boolean;

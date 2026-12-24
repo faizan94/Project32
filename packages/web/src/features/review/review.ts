@@ -45,7 +45,7 @@ export function refName(ref: string, { plainFolder, commits }: RefContext): stri
     if (!snapshot) return 'an earlier snapshot';
     return isApproval(snapshot) ? `the approval of ${day(snapshot.date)}` : snapshot.subject;
   }
-  const pull = /^refs\/p32\/pr-(\d+)$/.exec(ref);
+  const pull = /^refs\/[^/]+\/pr-(\d+)$/.exec(ref);
   return pull ? `PR #${pull[1]}` : shortSha(ref);
 }
 

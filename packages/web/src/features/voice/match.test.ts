@@ -1,6 +1,7 @@
+import { PRODUCT } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../plugins/types.ts';
-import { matchAnswer, matchLocal } from './match.ts';
+import { isGreeting, matchAnswer, matchLocal, nameAsOneWord } from './match.ts';
 
 const action = (id: string, title: string, more: Partial<Action> = {}): Action => ({
   id,
@@ -23,7 +24,16 @@ const actions = [
   action('approve', 'Approve review', { strict: true, phrases: ['approve', 'approve review'] }),
   action('reject', 'Reject review', { strict: true, phrases: ['reject', 'reject this'] }),
   action('delete', 'Delete review Login', { notOnCall: true }),
-  action('hang-up', 'Hang up'),
+  action('hang-up', 'End the talk', {
+    phrases: [
+      'stop talking',
+      `stop talking to ${PRODUCT.name}`,
+      `bye ${PRODUCT.name}`,
+      'hang up',
+      'end the call',
+    ],
+  }),
+  box('name', PRODUCT.name),
   box('billing', 'billing'),
   box('usage', 'usage.ts'),
   box('userService', 'userService.ts'),
@@ -44,6 +54,17 @@ describe('matchLocal', () => {
     ['Mark this okay', 'ok'],
     ['zoom out', 'zoom-out'],
     ['Hang up!', 'hang-up'],
+    ['End the talk.', 'hang-up'],
+    ['please end talk', 'hang-up'],
+    ['stop talking', 'hang-up'],
+    [`Stop talking to ${PRODUCT.name}`, 'hang-up'],
+    [`stop talking to ${nameAsOneWord}`, 'hang-up'],
+    [`Bye, ${PRODUCT.name}!`, 'hang-up'],
+    ['end the call', 'hang-up'],
+    [`Hey ${PRODUCT.name}, open billing`, 'go-billing'],
+    [`hey ${nameAsOneWord} next file`, 'next-file'],
+    [`${PRODUCT.name}, mark this ok`, 'ok'],
+    [`open ${PRODUCT.name}`, 'go-name'],
     ['Could you open billing?', 'go-billing'],
     ['Please mark it as OK.', 'ok'],
     ['Add a concern', 'concern'],
@@ -58,6 +79,9 @@ describe('matchLocal', () => {
 
   it.each([
     'open index',
+    `Is ${PRODUCT.name} ok?`,
+    `Hey ${PRODUCT.name}, is this ok?`,
+    'how do I stop talking to people',
     'what does billing do',
     'is this okay',
     'do not mark this ok',
@@ -110,4 +134,23 @@ describe('matchAnswer', () => {
     ['no billing', null],
     ['Stop it', 'no'],
   ])('%s', (text, answer) => expect(matchAnswer(text)).toBe(answer));
+});
+
+describe('isGreeting', () => {
+  it.each([
+    `Hey ${PRODUCT.name}`,
+    `hey ${nameAsOneWord}!`,
+    PRODUCT.name,
+    `Talk to ${PRODUCT.name}`,
+    `talk to ${nameAsOneWord}, please`,
+    'start talking',
+    'Start a call',
+    `call ${PRODUCT.name}`,
+  ])('%s', (text) => expect(isGreeting(text)).toBe(true));
+  it.each([
+    'hey',
+    `what is ${PRODUCT.name}`,
+    `hey ${PRODUCT.name}, open billing`,
+    'who calls this',
+  ])('not "%s"', (text) => expect(isGreeting(text)).toBe(false));
 });

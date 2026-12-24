@@ -339,7 +339,8 @@ export function reviewRoutes(project: Project): Hono {
   app.post('/pull-requests', async (c) => {
     const { number } = parse(PullBody, await c.req.json());
     try {
-      const refs = await git.fetchPullRequest(number);
+      const refs = await store.lock('fetch', () => git.fetchPullRequest(number));
+      project.refresh();
       const body: PullRequestRefs = { ...refs, headRef: `refs/p32/pr-${number}` };
       return c.json(body);
     } catch (error) {

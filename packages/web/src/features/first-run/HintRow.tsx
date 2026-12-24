@@ -1,13 +1,15 @@
+import { PRODUCT } from '@p32/core';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { IconButton } from '../../design/Button.tsx';
 import { usePlace } from '../../state/place.ts';
+import { storageKey } from '../../state/storageKey.ts';
 
 /** Kept in this browser, so closing it once is enough. */
 export const useHint = create<{ closed: boolean }>()(
-  persist((): { closed: boolean } => ({ closed: false }), { name: 'p32-first-run' }),
+  persist((): { closed: boolean } => ({ closed: false }), { name: storageKey('first-run') }),
 );
 
 /** Longer than a double click, so the page does not move between the two clicks. */
@@ -19,7 +21,7 @@ const steps = [
   { what: 'The arrow', does: 'looks inside' },
   { what: 'Ctrl+K', does: 'reaches everything' },
   { what: 'Review', does: 'starts a review' },
-  { what: 'Call', does: 'lets you talk' },
+  { what: 'Talk', does: `lets you speak with ${PRODUCT.name}` },
 ];
 
 /** The first steps in one row, until the person closes it. */

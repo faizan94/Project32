@@ -1,10 +1,10 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, parse } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ProjectInfo, ProjectList } from '@p32/core';
+import { PROJECT_HEADER, type ProjectInfo, type ProjectList, type RefList } from '@p32/core';
 import { createHost } from './host.ts';
-import { dialogCommand } from './pickFolder.ts';
+import { dialogCommand, pickFolder } from './pickFolder.ts';
 import { createRecent } from './recent.ts';
 
 let dir: string;
@@ -39,6 +39,25 @@ describe('the folder dialog', () => {
     expect(dialogCommand('darwin')?.[0]).toBe('osascript');
     expect(dialogCommand('linux')?.[0]).toBe('zenity');
     expect(dialogCommand('aix')).toBeNull();
+  });
+
+  it('gives any path as it is, one dialog at a time, and null when closed', async () => {
+    const path = join(dir, 'Größe 日本');
+    const print = (text: string): [string, string[]] => [
+      process.execPath,
+      ['-e', `setTimeout(() => process.stdout.write(${JSON.stringify(text)}), 200)`],
+    ];
+    const first = pickFolder(print(`${path}\n`));
+    await expect(pickFolder(print('x'))).rejects.toThrow('already open');
+    expect(await first).toBe(path);
+    expect(await pickFolder(print(''))).toBeNull();
+    await expect(pickFolder(['no-such-program', []])).rejects.toThrow('Type the path');
+  });
+
+  it.runIf(process.platform === 'win32')('gets letters of all languages from Windows', async () => {
+    const text =
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Console]::Out.Write('C:\\' + [char]0x00fc + [char]0x65e5)";
+    expect(await pickFolder(['powershell.exe', ['-NoProfile', '-Command', text]])).toBe('C:\\ü日');
   });
 });
 
@@ -97,6 +116,150 @@ describe('moving between folders', () => {
         }),
       );
       expect(cross.status).toBe(403);
+    } finally {
+      host.close();
+    }
+  });
+
+  async function hostOn(
+    folder: string,
+    name: string,
+    pick = async (): Promise<string | null> => null,
+  ) {
+    const recent = createRecent(join(dir, name, 'recent.json'));
+    const host = await createHost(folder, 4396, { recent, pick });
+    const send = (method: string, path: string, body?: unknown, headers = {}) =>
+      Promise.resolve(
+        host.fetch(
+          new Request(`http://localhost:4396${path}`, {
+            method,
+            headers: { ...local, 'content-type': 'application/json', ...headers },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }),
+        ),
+      );
+    const open = (path: string) => send('POST', '/api/projects/open', { path });
+    const info = async () => (await (await send('GET', '/api/project')).json()) as ProjectInfo;
+    return { host, send, open, info };
+  }
+
+  it('keeps a plain folder plain when it is opened again, also under another spelling', async () => {
+    const one = join(dir, 'one');
+    const { host, send, open, info } = await hostOn(one, 'h4');
+    try {
+      expect((await open(process.platform === 'win32' ? one.toUpperCase() : one)).status).toBe(200);
+      expect((await info()).root).toBe(one);
+      await open(join(dir, 'two'));
+      await open(one);
+      expect(await info()).toMatchObject({ name: 'one', plainFolder: true });
+      expect((await send('POST', '/api/snapshots', {})).status).toBe(200);
+    } finally {
+      host.close();
+    }
+  });
+
+  it('ends in the last folder asked for, and keeps no other', async () => {
+    const [one, two, three] = ['one', 'two', 'Größe 日本 3'].map((name) => join(dir, name));
+    await mkdir(three!, { recursive: true });
+    const { host, open, info } = await hostOn(one!, 'h5');
+    try {
+      const answers = await Promise.all([
+        open(two!),
+        open(one!),
+        open(join(dir, 'no')),
+        open(three!),
+      ]);
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200, 400, 200]);
+      expect((await info()).root).toBe(three);
+      const others = [await hostOn(one!, 'h6'), await hostOn(two!, 'h6')];
+      others.forEach((other) => other.host.close());
+      await expect(hostOn(three!, 'h6')).rejects.toThrow('already open');
+    } finally {
+      host.close();
+    }
+    (await hostOn(three!, 'h6')).host.close();
+  });
+
+  it('keeps the old folder working and claimed when the new one fails', async () => {
+    const { host, open, info, send } = await hostOn(join(dir, 'one'), 'h7');
+    const other = await hostOn(join(dir, 'two'), 'h8');
+    try {
+      expect((await open(join(dir, 'two'))).status).toBe(409);
+      expect((await info()).name).toBe('one');
+      expect((await send('GET', '/api/map')).status).toBe(200);
+      await expect(hostOn(join(dir, 'one'), 'h9')).rejects.toThrow('already open');
+    } finally {
+      other.host.close();
+      host.close();
+    }
+  });
+
+  it('finishes a request in the old folder before giving it back', async () => {
+    const one = join(dir, 'one');
+    const { host, open, send } = await hostOn(one, 'h10');
+    try {
+      let go = (): void => undefined;
+      const refs = host.project().git.refs;
+      let started = (): void => undefined;
+      const running = new Promise<void>((done) => (started = done));
+      host.project().git.refs = async (): Promise<RefList> => {
+        started();
+        await new Promise<void>((done) => (go = done));
+        return refs();
+      };
+      const slow = send('GET', '/api/refs');
+      await running;
+      await open(join(dir, 'two'));
+      await expect(hostOn(one, 'h11')).rejects.toThrow('already open');
+      go();
+      const answer = await slow;
+      expect(answer.status).toBe(200);
+      expect(decodeURIComponent(answer.headers.get(PROJECT_HEADER) ?? '')).toBe(one);
+      (await hostOn(one, 'h11')).host.close();
+    } finally {
+      host.close();
+    }
+  });
+
+  it('refuses a page that means another folder', async () => {
+    const { host, open, send } = await hostOn(join(dir, 'one'), 'h12');
+    try {
+      const name = (await send('GET', '/api/project')).headers.get(PROJECT_HEADER) ?? '';
+      const as = { [PROJECT_HEADER]: name };
+      expect((await send('GET', '/api/project', undefined, as)).status).toBe(200);
+      await open(join(dir, 'two'));
+      expect((await send('PUT', '/api/overlay', {}, as)).status).toBe(409);
+    } finally {
+      host.close();
+    }
+  });
+
+  it('refuses a whole disk, the home folder and what is above it', async () => {
+    const { host, open, info } = await hostOn(join(dir, 'one'), 'h13');
+    try {
+      const paths = [homedir(), dirname(homedir()), parse(homedir()).root];
+      if (process.platform === 'win32') paths.push(homedir().toUpperCase(), `\\\\?\\${homedir()}`);
+      for (const path of paths) expect((await open(path)).status, path).toBe(400);
+      expect((await info()).name).toBe('one');
+      await expect(hostOn(homedir(), 'h14')).rejects.toThrow('Choose the folder of one project');
+    } finally {
+      host.close();
+    }
+  });
+
+  it('answers other requests while the dialog is open, and limits every request', async () => {
+    let close = (): void => undefined;
+    const pick = () => new Promise<string | null>((done) => (close = () => done(null)));
+    const { host, send, info } = await hostOn(join(dir, 'one'), 'h15', pick);
+    try {
+      const picking = send('POST', '/api/projects/pick', {});
+      expect((await info()).name).toBe('one');
+      close();
+      const answer = await picking;
+      expect(await answer.json()).toEqual({ path: null });
+      expect(answer.headers.get('content-security-policy')).toContain("default-src 'self'");
+      const big = await send('POST', '/api/projects/open', { path: 'x'.repeat(9_000_000) });
+      expect(big.status).toBe(413);
     } finally {
       host.close();
     }

@@ -1,4 +1,4 @@
-import type { StreamEvent } from '@p32/core';
+import { PRODUCT, type StreamEvent } from '@p32/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Action } from '../../plugins/types.ts';
 import {
@@ -96,6 +96,13 @@ function setup({ typed = false, openMic = true } = {}) {
       group: '',
       danger: true,
       run: () => openQuestion('Reject?', true, (yes) => yes && ran.push('rejected')),
+    },
+    {
+      id: 'hang-up',
+      title: 'End the talk',
+      group: '',
+      phrases: ['stop talking'],
+      run: run('hang-up'),
     },
     { id: 'go-auth', title: 'auth', group: '', boxId: 'auth', run: run('go-auth') },
   ];
@@ -207,6 +214,7 @@ describe('a call', () => {
       'left',
       'approve',
       'reject',
+      'hang-up',
     ]);
     expect(ran).toEqual(['go-auth', 'zoom-out']);
     expect(state().reply).toBe('Here it is.');
@@ -483,6 +491,25 @@ describe('an answer that streams', () => {
     ]);
   });
 
+  it('is silent after "stop talking", and ends the talk when it was silent already', async () => {
+    const { call, ask, ran } = setup();
+    ask.mockReturnValueOnce(stream().events);
+    call.hear('is this risky');
+    call.hear('stop talking');
+    expect(ask.mock.calls[0]?.[1].aborted).toBe(true);
+    expect(ran).toEqual([]);
+    call.hear('stop talking');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ran).toEqual(['hang-up']);
+  });
+
+  it('answers a greeting without the AI', () => {
+    const { call, ask, state } = setup();
+    call.hear(`Hey ${PRODUCT.name}`);
+    expect(ask).not.toHaveBeenCalled();
+    expect(state().reply).toBe('I am listening.');
+  });
+
   it('says that it is slow and can be cancelled', async () => {
     const { call, ask, state, spoken, voice } = setup();
     ask.mockReturnValueOnce(stream().events);
@@ -490,7 +517,7 @@ describe('an answer that streams', () => {
     await vi.advanceTimersByTimeAsync(SPEAK_STATUS_AFTER);
     voice()?.onEnd();
     await vi.advanceTimersByTimeAsync(SLOW_AFTER);
-    expect(state().status).toBe('Still thinking');
+    expect(state().status).toBe(`${PRODUCT.name} is still thinking`);
     expect(spoken.at(-1)).toBe('(Still thinking)');
     call.interrupt();
     expect(ask.mock.calls[0]?.[1].aborted).toBe(true);

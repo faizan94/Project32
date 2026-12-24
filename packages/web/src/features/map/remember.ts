@@ -1,6 +1,7 @@
+import { storageKey } from '../../state/storageKey.ts';
 import { type Layout, type LayoutResult, RULES } from './layout.ts';
 
-const PREFIX = 'p32-layout:';
+const PREFIX = `${storageKey('layout')}:`;
 
 /** A short name for a text. Equal names are told apart by the text itself, see below. */
 function shortName(text: string): string {

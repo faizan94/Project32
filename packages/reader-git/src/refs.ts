@@ -1,11 +1,32 @@
+import { stat } from 'node:fs/promises';
 import type { RefList } from '@p32/core';
 import { git, gitFields, gitMaybe } from './run.ts';
 
 const COMMIT_LIMIT = 50;
 
+// A name that can be a branch, and steps back from it such as ~2.
+// Not a full commit id, a full ref name, or another sign of git.
+const MAYBE_BRANCH = /^(?!-|refs\/|[0-9a-f]{40,64}$|.*@\{)([^\s~^:?*[\\]+)([~^].*)?$/;
+
+/**
+ * By itself git takes a tag before a branch of the same name. Here a name means the branch,
+ * so its name is replaced by the commit it is on.
+ */
+async function branchFirst(root: string, ref: string): Promise<string> {
+  const [, name, steps = ''] = MAYBE_BRANCH.exec(ref) ?? [];
+  if (!name || name === 'HEAD') return ref;
+  const names = [`refs/heads/${name}`, `refs/remotes/${name}`];
+  const output = await git(root, ['for-each-ref', '--format=%(objectname) %(refname)', ...names]);
+  const lines = output.split('\n').map((line) => line.split(' '));
+  // A pattern also finds the names below it, so the whole name is compared.
+  const found = names.flatMap((full) => lines.filter((line) => line[1] === full));
+  return found[0] ? found[0][0] + steps : ref;
+}
+
 /** The full sha of a commit, or null when the name does not point to one. */
 export async function findCommit(root: string, ref: string): Promise<string | null> {
-  const args = ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`];
+  const id = await branchFirst(root, ref);
+  const args = ['rev-parse', '--verify', '--quiet', '--end-of-options', `${id}^{commit}`];
   return (await gitMaybe(root, args))?.trim() || null;
 }
 
@@ -22,10 +43,15 @@ export async function defaultBase(root: string): Promise<string> {
   if (originHead && (await findCommit(root, originHead))) {
     return originHead.replace(/^refs\/remotes\//, '');
   }
-  for (const name of ['main', 'master', 'develop']) {
-    if (await findCommit(root, `refs/heads/${name}`)) return name;
+  const known = await branches(root);
+  const names = ['main', 'master', 'develop'];
+  for (const name of names) if (known.some((b) => !b.remote && b.name === name)) return name;
+  // A clone may have no copy of its own of the main branch.
+  for (const name of names) {
+    const there = known.find((b) => b.remote && b.name.endsWith(`/${name}`));
+    if (there && there.name.split('/').length === 2) return there.name;
   }
-  return currentBranch(root);
+  return (await currentBranch(root)) || (known[0]?.name ?? '');
 }
 
 async function branches(root: string): Promise<RefList['branches']> {
@@ -68,10 +94,21 @@ async function commits(root: string): Promise<RefList['commits']> {
   return list;
 }
 
+/** When branches were last fetched, by anyone. Undefined when never, or when the last try failed. */
+async function lastFetchedAt(root: string): Promise<string | undefined> {
+  const args = ['rev-parse', '--path-format=absolute', '--git-path', 'FETCH_HEAD'];
+  const path = (await git(root, args)).replace(/\r?\n$/, '');
+  const info = await stat(path).catch(() => null);
+  // git empties the file first, and fills it when the fetch worked.
+  return info?.size ? info.mtime.toISOString() : undefined;
+}
+
 export async function listRefs(root: string): Promise<RefList> {
+  const fetched = await lastFetchedAt(root);
   return {
     branches: await branches(root),
     commits: await commits(root),
     defaultBase: await defaultBase(root),
+    ...(fetched ? { lastFetchedAt: fetched } : {}),
   };
 }
