@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { PRODUCT, type Example, type Run, type Runner } from '@p32/core';
+import { PRODUCT, outcomeOf, type Example, type Run, type Runner } from '@p32/core';
 import { createNodeRunner } from '@p32/runner-node';
 import { hidesErrors } from '../ai/examples.ts';
 import { HttpError, bad } from '../errors.ts';
 import { pool, type Project } from '../project.ts';
+import { hash } from '../store.ts';
 import { createReviewing, mustBeOpen, now, parse } from '../reviewing.ts';
 
 const RunsBody = z.object({
@@ -62,7 +63,13 @@ export function runRoutes(project: Project, runner: Runner = createNodeRunner())
           ...(latest.runs ?? []).filter(({ exampleId }) => !again.has(exampleId)),
           ...fresh,
         ];
-        return note(latest, { type: 'runs', detail: `agreed to run examples: ${examples.length}` });
+        const results = (latest.examples ?? [])
+          .filter(({ id }) => again.has(id))
+          .map((example) => outcomeOf(example, fresh, version).result);
+        const count = (wanted: string): number => results.filter((is) => is === wanted).length;
+        // In the log too, so a failure stays known when a later run or draft replaces it.
+        const detail = `agreed to run examples: ${examples.length}. Passed ${count('passed')}, failed ${count('failed')}, not tried ${count('not tried')}.`;
+        return note(latest, { type: 'runs', detail });
       });
       return c.json(state);
     } catch (error) {
@@ -90,7 +97,12 @@ async function runBoth(
   signal: AbortSignal,
 ): Promise<Run[]> {
   // The real path: on Windows the temp folder can have a short name, which Node does not allow.
-  const temp = await mkdtemp(join(await realpath(tmpdir()), `${PRODUCT.id}-run-`));
+  const place = await realpath(tmpdir());
+  const start = `${PRODUCT.id}-run-${hash(project.root).slice(0, 12)}-`;
+  // One run at a time and one server per folder, so an older copy is left from a crash.
+  for (const name of (await readdir(place)).filter((name) => name.startsWith(start)))
+    await rm(join(place, name), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+  const temp = await mkdtemp(join(place, start));
   try {
     const packages = await sharedPackages(project.root);
     const sides = await allDone(

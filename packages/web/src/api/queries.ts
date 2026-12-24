@@ -81,7 +81,7 @@ export const useFile = (path: string) =>
 
 /**
  * The fingerprint is part of the key, so changed code is read again. The text can be newer than
- * that. The answer has its own fingerprint, and only that one goes with a verdict.
+ * that. The answer has its own fingerprint, and only that one goes with a decision.
  */
 export const useReviewPatch = (id: string, path: string, fingerprint: string | undefined) =>
   useQuery({

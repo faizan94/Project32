@@ -10,8 +10,6 @@
  * POST   /snapshots          { note? }  -> RefList (plain folders only)
  * GET    /map                          -> MapDoc (the files on disk, no overlay)
  * GET    /file?path=                   -> FileContent (as it is on disk)
- * GET    /diff?base=&head=             -> MapDiff
- * GET    /patch?base=&head=&path=      -> FilePatch
  * GET    /overlay                      -> Overlay
  * PUT    /overlay            Overlay   -> Overlay
  * GET    /reviews                      -> ReviewSummary[]
@@ -29,7 +27,7 @@
  * PATCH  /reviews/:id/examples/:exampleId ExampleEdit -> ReviewState
  * POST   /reviews/:id/runs   RunsRequest -> ReviewState
  * GET    /reviews/:id/record           -> { markdown: string } (the approval record)
- * GET    /reviews/:id/diff             -> MapDiff (use this, not /diff, while in a review)
+ * GET    /reviews/:id/diff             -> MapDiff
  * GET    /reviews/:id/patch?path=      -> FilePatch
  * POST   /pull-requests      { number } -> PullRequestRefs (fetches a GitHub pull request from origin)
  * GET    /models                       -> ModelList
@@ -125,7 +123,7 @@ export interface FilePatch {
   binary: boolean;
   /** Set when the text does not tell the whole story: a mode change, line endings, a locked file. */
   note?: string;
-  /** The change may hold more than this text shows. Say so before the person gives an OK. */
+  /** The change may hold more than this text shows. Say so before the person decides. */
   inexact?: boolean;
   /** The content cannot be shown, so it cannot be accepted. `note` says why: locked, no access, a dirty submodule. */
   locked?: boolean;
@@ -141,6 +139,8 @@ export interface ReviewSummary {
   /** Missing when the change cannot be read. `problem` then says why. */
   standing?: Standing;
   problem?: string;
+  /** The review file is in the repo. Who decided and signed cannot be checked on this computer. */
+  fromGit?: true;
   /** Parts of the product the change touches. Missing when it cannot be read. */
   partIds?: string[];
 }
@@ -180,6 +180,8 @@ export interface ReviewState {
 export interface PointFile {
   path: string;
   status: FileChange['status'];
+  /** Why the reader knows nothing about its content, as a sentence. Then importedBy is missing. */
+  unread?: string;
   /** Files that import it, in the head map. Missing: not known. Entry points have none either. */
   importedBy?: string[];
 }
@@ -190,7 +192,7 @@ export interface PointEvidence {
   evidence: string;
   files: PointFile[];
   examples: { example: Example; outcome: Outcome }[];
-  /** Files whose patch must be served before an accept. Only for `rest` and `check`. */
+  /** Files whose patch must be served before an accept: nobody described them, or the AI read a part. */
   needsCode: string[];
 }
 export interface PointEdit {

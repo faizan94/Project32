@@ -2,8 +2,9 @@ import type { PointFile } from '@p32/core';
 import { plural } from '../../design/format.ts';
 import { fileStatus, statusLabel, statusTone, toneText } from '../../design/tone.ts';
 
-/** What the reader knows about who uses a file. It never says more than that. */
-function importWords({ status, importedBy }: PointFile): string {
+/** What the reader knows about who uses a file, or why it knows nothing. */
+export function importWords({ status, importedBy, unread }: PointFile): string {
+  if (unread) return unread;
   if (status === 'removed') return '';
   if (!importedBy) return 'Who imports it is not known';
   if (importedBy.length === 0) return 'No file imports it';

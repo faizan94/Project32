@@ -13,7 +13,6 @@ import {
   UserCog,
 } from 'lucide-react';
 import type { Tone } from '../../design/tone.ts';
-import { examplesOf } from './points.ts';
 
 /** A sign on a point or an example. Always an icon plus a word. */
 export interface PointMark {
@@ -30,7 +29,10 @@ export const resultMarks = {
   'not tried': { label: 'Not tried', icon: CircleDashed, tone: 'neutral' },
 } satisfies Record<string, PointMark>;
 
-const engineerMark: PointMark = { label: 'Needs engineer', icon: UserCog, tone: 'moved' };
+const engineerMarks = {
+  person: { label: 'Needs engineer', icon: UserCog, tone: 'moved' },
+  ai: { label: 'AI guess: may need engineer', icon: Sparkles, tone: 'moved', guess: true },
+} satisfies Record<string, PointMark>;
 export const guessMark: PointMark = {
   label: 'AI guess',
   icon: Sparkles,
@@ -47,9 +49,9 @@ const staleMark: PointMark = { label: 'Look again', icon: History, tone: 'change
 
 /** What the examples of a point gave together. One that failed or was not tried is never hidden. */
 function resultOf(state: ReviewState, pointId: string): keyof typeof resultMarks {
-  const results = examplesOf(state, pointId).map(
-    ({ id }) => ownValue(state.outcomes, id)?.result ?? 'not tried',
-  );
+  const results = (state.review.examples ?? [])
+    .filter((example) => example.pointId === pointId)
+    .map(({ id }) => ownValue(state.outcomes, id)?.result);
   if (results.includes('failed')) return 'failed';
   return results.length > 0 && results.every((result) => result === 'passed')
     ? 'passed'
@@ -82,11 +84,16 @@ export function decisionMark({ id, decision }: ChangePoint, state: ReviewState):
   return state.standing.open.includes(id) ? staleMark : verdictMarks[decision.verdict];
 }
 
-export function pointMarks(point: ChangePoint, state: ReviewState): PointMark[] {
+/** engineer: who marked a risky part this point touches, see whoMarked. */
+export function pointMarks(
+  point: ChangePoint,
+  state: ReviewState,
+  engineer: keyof typeof engineerMarks | null,
+): PointMark[] {
   return [
     decisionMark(point, state),
     resultMarks[resultOf(state, point.id)],
-    state.needsEngineer.includes(point.id) ? engineerMark : null,
+    engineer && engineerMarks[engineer],
     kindMark(point),
   ].filter((mark) => mark !== null);
 }

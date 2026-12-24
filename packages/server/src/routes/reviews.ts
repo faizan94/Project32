@@ -4,16 +4,18 @@ import { z } from 'zod';
 import {
   EMPTY,
   WORKTREE,
+  named,
   partsOfChange,
   pullRequestRef,
   reviewState,
+  INTENT_CHANGED,
   type PullRequestRefs,
   type Review,
   type ReviewSummary,
 } from '@p32/core';
 import { HttpError, bad } from '../errors.ts';
 import { pool, type Project, type ReviewChange } from '../project.ts';
-import { createReviewing, mustBeOpen, named, now, parse } from '../reviewing.ts';
+import { createReviewing, mustBeOpen, now, parse } from '../reviewing.ts';
 import { filePatch, safePath } from './map.ts';
 
 // Long enough for people, short enough to keep every review quick to load and read.
@@ -91,6 +93,7 @@ export function reviewRoutes(project: Project): Hono {
           head: review.head.ref,
           createdAt: review.createdAt,
           state: reviewState(review),
+          ...((await project.isFromGit(review)) && { fromGit: true as const }),
         };
         try {
           const { files, standing } = await project.reviewChange(review);
@@ -151,8 +154,11 @@ export function reviewRoutes(project: Project): Hono {
       mustBeOpen(review);
       const body = parse(EditBody, await c.req.json());
       if (body.title !== undefined) review.title = body.title;
-      if (body.intent !== undefined) review.intent = body.intent.trim();
-      return review;
+      const intent = body.intent?.trim() ?? review.intent;
+      if (intent === review.intent) return review;
+      const detail = `"${review.intent}" is now "${intent}"`;
+      review.intent = intent;
+      return note(review, { type: INTENT_CHANGED, detail });
     }),
   );
 

@@ -10,7 +10,7 @@ import { type BoxRect, separate } from './placing.ts';
 import type { Shape } from './shape.ts';
 import { type Slots, spreadLines } from './slots.ts';
 
-export interface BoxData extends Record<string, unknown> {
+interface BoxData extends Record<string, unknown> {
   box: Box;
   change?: BoxChange;
   marks: Mark[];
@@ -35,19 +35,22 @@ export type MapNode = BoxNode | FrameNode;
 export const isBox = (node: MapNode): node is BoxNode => node.type === 'box';
 
 /** The path the layout found. It only holds while both boxes are where the layout put them. */
-export interface Route {
+interface Route {
   points: Point[];
   from: Point;
   to: Point;
 }
 export type LineEdge = Edge<{ line: ViewLine; dim: boolean; slots: Slots; route?: Route }, 'line'>;
 
-export const BOX_WIDTH = 256;
+const BOX_WIDTH = 256;
 const BOX_HEIGHT = 76;
 const SUMMARY_HEIGHT = 36;
-const NOTE_HEIGHT = 38;
-export const boxHeight = (box: Box, note?: string): number =>
-  BOX_HEIGHT + (box.summary ? SUMMARY_HEIGHT : 0) + (note ? NOTE_HEIGHT : 0);
+const NOTE_LINE = 19;
+/** A note gets two to four lines, by its length, so the names in it can be read. */
+const noteHeight = (note: string): number =>
+  NOTE_LINE * Math.min(4, Math.max(2, Math.ceil(note.length / 28)));
+const boxHeight = (box: Box, note?: string): number =>
+  BOX_HEIGHT + (box.summary ? SUMMARY_HEIGHT : 0) + (note ? noteHeight(note) : 0);
 export const rectOf = ({
   position,
   data,

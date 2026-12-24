@@ -14,10 +14,6 @@ export function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 
 export const now = (): string => new Date().toISOString();
 
-/** "a, b, c and 2 more", so a message stays short. */
-export const named = (items: string[]): string =>
-  items.slice(0, 3).join(', ') + (items.length > 3 ? ` and ${items.length - 3} more` : '');
-
 export const mustBeOpen = (review: Review): void => {
   if (review.approval) throw new HttpError(409, 'This review is closed. Reopen it to change it.');
 };

@@ -10,7 +10,7 @@ import { Field, Input, RoomLeft, Select, TextArea } from '../../design/Field.tsx
 import { Segmented } from '../../design/Segmented.tsx';
 import { Failed, Loading, Notice } from '../../design/States.tsx';
 import { openReview } from '../../state/place.ts';
-import { defaultRange, sameSides } from './branches.ts';
+import { defaultRange, nothingOnDisk, sameSides } from './branches.ts';
 import { BranchUpdate } from './BranchUpdate.tsx';
 import { draftChange, goOnWithoutAi } from './draft.ts';
 import { MAX_TEXT, MAX_TITLE } from './limits.ts';
@@ -70,6 +70,10 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
   const pullIsWrong = withPull && !pullNumber;
   const read = fetched && fetched.number === Number(pullNumber) ? fetched.refs : undefined;
   const same = kind === 'compare' && !withPull ? sameSides(base, head, refs) : '';
+  const onDisk =
+    kind === 'compare' && !withPull && head === WORKTREE
+      ? nothingOnDisk(base, refs, project?.dirty === false)
+      : '';
   const range = kind === 'whole' ? { base: EMPTY, head: whole } : { base, head };
   const suggested = pullNumber ? `PR #${pullNumber}` : reviewScope(range.base, range.head, context);
 
@@ -203,6 +207,7 @@ function StartForm({ refs, approved }: { refs: RefList; approved: string | undef
               />
             </Field>
           </div>
+          {onDisk && !same && <Notice tone="changed">{onDisk}</Notice>}
           {same && <Notice tone="changed">{same}</Notice>}
           {project?.dirty && !withPull && head === current && (
             <p className="text-xs text-faint">

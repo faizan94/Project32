@@ -107,6 +107,20 @@ it('does not show old evidence when the code changed', () => {
 it('says that nobody checked a point without examples', () =>
   expect(withEvidence(stateOf([a]), {})).toContain('Nobody checked this.'));
 
+it('says so when the AI read a file only in part, or wrote for an earlier version', () => {
+  const partly = point('a', { partlyRead: ['a.ts'] });
+  const stale = { ...stateOf([a]).standing, stale: ['a'] };
+  const html = withEvidence(stateOf([partly], { standing: stale }), {});
+  expect(html).toContain('The AI read only part of: a.ts');
+  expect(html).toContain('for an earlier version');
+});
+
+it('offers both the new and the old state when the base moved', () => {
+  const html = inChange(stateOf([a], { baseMoved: { from: 'a', to: 'c' } }), screen.ChangeScreen);
+  expect(html).toContain('Compare with the new state');
+  expect(html).toContain('Stay with the old state');
+});
+
 it('lets neither the AI nor a talk decide, run or sign', () => {
   let list: ReturnType<typeof commands.useChangeCommands> = [];
   inChange(

@@ -10,7 +10,9 @@ import {
   foldersAsParts,
   importersOf,
   evidenceOf,
+  INTENT_CHANGED,
   gapWords,
+  unreadWords,
   outcomeOf,
   readingOrder,
   reviewRecord,
@@ -92,9 +94,9 @@ export interface ReviewChange
   canSign: boolean;
 }
 
-/** Files whose code must be seen before an accept: the points where nobody says what the code does. */
-export const needsCode = ({ kind, files }: ChangePoint): string[] =>
-  kind === 'rest' || kind === 'check' ? files : [];
+/** Files whose code must be seen before an accept: those the AI did not describe, or not read in full. */
+export const needsCode = ({ kind, files, partlyRead = [] }: ChangePoint): string[] =>
+  kind === 'rest' || kind === 'check' ? files : files.filter((path) => partlyRead.includes(path));
 
 /** One opened project folder and the plug-ins that work on it. */
 export interface Project {
@@ -114,12 +116,13 @@ export interface Project {
   diff(base: string, head: string): Promise<MapDiff>;
   /** The change a review is about. Frozen at the approved commits once the review is closed. */
   reviewDiff(review: Review): Promise<MapDiff>;
-  /** One changed file, between two points or in a review. */
-  changedFile(base: string, head: string, path: string): Promise<ChangedFile>;
+  /** One changed file of a review. */
   reviewedFile(review: Review, path: string): Promise<ChangedFile>;
   /** The change of a review without the map, for decisions. Frozen once the review is closed. */
   reviewChange(review: Review): Promise<ReviewChange>;
   reviewState(review: Review): Promise<ReviewState>;
+  /** True when the review file is in the repo, so nobody here can tell who wrote it. */
+  isFromGit(review: Review): Promise<boolean>;
   /** Everything to decide one point, or null when it is not there any more. */
   pointEvidence(review: Review, pointId: string): Promise<PointEvidence | null>;
   /** The parts Home shows: the person's own, or the top folders until there are any. */
@@ -442,9 +445,6 @@ export async function createProject(folder: string): Promise<Project> {
       };
     });
 
-  const changedFile = (base: string, head: string, path: string): Promise<ChangedFile> =>
-    asBad(async () => readFile(await pointsBetween(base, head), path));
-
   const reviewedFile = (review: Review, path: string): Promise<ChangedFile> =>
     asBad(async () => readFile(await pointsOf(review), path));
 
@@ -458,14 +458,16 @@ export async function createProject(folder: string): Promise<Project> {
     const code = Object.entries(fingerprints).sort(([a], [b]) => (a < b ? -1 : 1));
     const version = review.approval?.version ?? short(JSON.stringify([baseSha, code]));
     const points = review.points && settlePoints(review.points, files);
-    const { examples = [], runs = [] } = review;
+    const { examples = [], runs = [], log } = review;
+    // Only once it was changed, so reviews signed before this rule still count.
+    const intent = log.some(({ type }) => type === INTENT_CHANGED) ? review.intent : undefined;
     const outcomes = Object.fromEntries(
       examples.map((example) => [example.id, outcomeOf(example, runs, version)]),
     );
     const evidence = Object.fromEntries(
       (points ?? []).map((point) => [
         point.id,
-        short(evidenceOf(point, fingerprints, examples, outcomes)),
+        short(evidenceOf(point, fingerprints, examples, outcomes, intent)),
       ]),
     );
     const { parts } = await store.readOverlay();
@@ -479,6 +481,21 @@ export async function createProject(folder: string): Promise<Project> {
     };
   }
 
+  /** The last commit holds the file of this review, so it may come from another computer. */
+  const isFromGit = async (review: Review): Promise<boolean> => {
+    const saved = await brief('reviews in git', async () => {
+      const tree = git.source('HEAD');
+      const paths = plainFolder ? [] : await tree.list().catch(() => []);
+      await tree.close();
+      return new Set(paths.filter(isOwnFile));
+    });
+    return saved.has(store.recordPath(review.id).replace(/\.md$/, '.json'));
+  };
+  const gitWarning = async (review: Review): Promise<string[]> =>
+    (await isFromGit(review))
+      ? ['This review came in through git. Who decided and signed cannot be checked here.']
+      : [];
+
   /** What was approved or sent back, whatever happened to the code since. */
   async function closedChange(review: Review, closed: Approval): Promise<ReviewChange> {
     const { files } = closed;
@@ -491,7 +508,7 @@ export async function createProject(folder: string): Promise<Project> {
       files,
       fingerprints,
       blocked: {},
-      warnings: [],
+      warnings: await gitWarning(review),
       ...(await pointsOf(review)),
       ...(await pointState(review, closed.baseSha, { files, fingerprints })),
       canSign: false,
@@ -505,7 +522,7 @@ export async function createProject(folder: string): Promise<Project> {
       const found = await change(at);
       const state = await pointState(review, at.baseSha, found);
       const free = !at.baseMoved && Object.keys(found.blocked).length === 0;
-      const warnings = [...found.warnings];
+      const warnings = [...found.warnings, ...(await gitWarning(review))];
       if (found.files.length === 0 && at.baseSha === at.headSha)
         warnings.push(
           `${review.head.ref} is already part of ${review.base.ref}, so there is nothing to compare. To review it, take the commit before it was merged as the base.`,
@@ -555,10 +572,11 @@ export async function createProject(folder: string): Promise<Project> {
       evidence: found.evidence[pointId] ?? '',
       files: point.files.map((path) => {
         const importedBy = importersOf(map, path);
+        const unread = unreadWords(map, path);
         return {
           path,
           status: status.get(path) ?? 'modified',
-          ...(importedBy && { importedBy }),
+          ...(unread ? { unread } : importedBy && { importedBy }),
         };
       }),
       examples: (review.examples ?? []).flatMap((example) => {
@@ -630,10 +648,10 @@ export async function createProject(folder: string): Promise<Project> {
     mapAt,
     diff,
     reviewDiff,
-    changedFile,
     reviewedFile,
     reviewChange,
     reviewState,
+    isFromGit,
     saveReview,
     pointEvidence,
     homeParts,

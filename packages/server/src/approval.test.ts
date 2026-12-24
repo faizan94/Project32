@@ -174,10 +174,11 @@ describe('the map and the change list', () => {
     writeIn(root, 'gen/g.ts', 'x\n');
     writeIn(root, 'build/t.ts', 'x\n');
     writeIn(root, '.github/ci.ts', 'x\n');
-    const { project, call } = await openApp(root);
+    const { project, call, start } = await openApp(root);
     await call('POST', '/snapshots', {});
     writeIn(root, 'build/t.ts', 'y\n');
-    const { data } = await call<MapDiff>('GET', '/diff?base=snapshots&head=WORKTREE');
+    const { id } = (await start('snapshots', WORKTREE)).data.review;
+    const { data } = await call<MapDiff>('GET', `/reviews/${id}/diff`);
     expect(data.files.map(({ path }) => path)).toEqual(['build/t.ts']);
     expect(data.lines).toEqual({});
     expect(data.boxes[fileId('build/t.ts')]?.status).toBe('changed');
@@ -358,10 +359,9 @@ describe('a patch', () => {
     writeIn(root, 'a.ts', 'version 0\r\n');
     const { start, state, call } = await openApp(root);
     const { id } = (await start('HEAD', WORKTREE)).data.review;
-    const patches = [
-      `/reviews/${id}/patch?path=a.ts`,
-      `/patch?base=HEAD&head=${WORKTREE}&path=a.ts`,
-    ];
+    // Two reviews of one file, so a read of one can meet a read of the other.
+    const other = (await start('HEAD', WORKTREE)).data.review.id;
+    const patches = [id, other].map((review) => `/reviews/${review}/patch?path=a.ts`);
     const texts = new Map<string, string>();
     for (let version = 1; version <= 8; version += 1) {
       // Reads run while the file is saved, and nothing waits for the reads that are kept a moment.
@@ -411,16 +411,18 @@ describe('a patch', () => {
       }
       expect(got).toEqual(fingerprints);
     }
-    expect((await call('GET', '/patch?base=main&head=topic&path=nope.ts')).status).toBe(400);
+    const missing = `/reviews/${onBranch.review.id}/patch?path=nope.ts`;
+    expect((await call('GET', missing)).status).toBe(400);
   });
 
   it('says so when only the line endings changed', async () => {
     const root = tempFolder();
     writeIn(root, 'a.sh', 'a\nb\n');
-    const { call } = await openApp(root);
+    const { call, start } = await openApp(root);
     await call('POST', '/snapshots', {});
     writeIn(root, 'a.sh', 'a\r\nb\r\n');
-    const { data } = await call<FilePatch>('GET', '/patch?base=snapshots&head=WORKTREE&path=a.sh');
+    const { id } = (await start('snapshots', WORKTREE)).data.review;
+    const { data } = await call<FilePatch>('GET', `/reviews/${id}/patch?path=a.sh`);
     expect(data.note).toBe('Only the line endings changed.');
     expect(existsSync(join(root, '.git'))).toBe(false);
   });

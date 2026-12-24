@@ -87,13 +87,31 @@ export function filterChoices(choices: RefChoice[], text: string): RefChoice[] {
   });
 }
 
+const MAIN = ['origin/main', 'main', 'origin/master', 'master'];
+
 /** What most people want: their branch against the main one, or their files when they are on it. */
 export function defaultRange(refs: RefList, filesOnDisk: string): { base: string; head: string } {
-  const base = refs.defaultBase || (refs.commits[0]?.sha ?? '');
   const current = refs.branches.find((branch) => branch.current)?.name;
-  const known = refs.branches.find((branch) => branch.name === base);
-  const main = known?.remote ? onRemote(known).branch : base;
-  return { base, head: current && current !== main ? current : filesOnDisk };
+  const plainName = (ref: string): string => {
+    const known = refs.branches.find((branch) => branch.name === ref);
+    return known?.remote ? onRemote(known).branch : ref;
+  };
+  const guess = refs.defaultBase || (refs.commits[0]?.sha ?? '');
+  // The branch the remote starts on can be the one the person works on. Then it is no base.
+  const other =
+    current !== undefined && plainName(guess) === current && !MAIN.includes(current)
+      ? MAIN.find((name) => refs.branches.some((branch) => branch.name === name))
+      : undefined;
+  const base = other ?? guess;
+  return { base, head: current && current !== plainName(base) ? current : filesOnDisk };
+}
+
+/** Says that the files on disk are the same as the base, or ''. isClean: as git told it last. */
+export function nothingOnDisk(base: string, { branches }: RefList, isClean: boolean): string {
+  const current = branches.find((branch) => branch.current);
+  const from = branches.find(({ name }) => name === base);
+  if (!isClean || !from || from.sha !== current?.sha) return '';
+  return `Your files on disk are the same as ${base}, so nothing changed. Pick another branch or commit to compare against.`;
 }
 
 /** Why these two cannot be compared, or ''. */

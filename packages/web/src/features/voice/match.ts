@@ -48,7 +48,7 @@ const withoutTrailing = (words: string): string => {
   return list.length > 1 && TRAILING.has(list.at(-1) ?? '') ? list.slice(0, -1).join(' ') : words;
 };
 
-export interface Match {
+interface Match {
   action: Action;
   /** What was said after a phrase that takes text. */
   said?: string;

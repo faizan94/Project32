@@ -247,6 +247,73 @@ describe('a signature on a version that is not on screen any more', () => {
   });
 });
 
+describe('what the person wanted', () => {
+  it('reopens every decision when it is rewritten, and both texts are in the log', async () => {
+    const { call, accept, close, state, id, at } = await reviewed([
+      point('p', ['b.ts', 'c.ts', 'pay/a.ts']),
+    ]);
+    const write = (intent: string) => call<Answer>('PATCH', at, { intent });
+    await write('Charge once.');
+    await accept('p');
+    expect((await write('Charge once. ')).data.standing.canSign).toBe(true);
+
+    const changed = await write('Charge twice.');
+    expect(changed.data.standing).toMatchObject({ stale: ['p'], canSign: false });
+    expect(changed.data.review.log.at(-1)).toMatchObject({
+      type: 'intent',
+      detail: '"Charge once." is now "Charge twice."',
+    });
+    expect((await close(id)).status).toBe(400);
+
+    await accept('p');
+    expect((await close(id)).status).toBe(200);
+    expect((await write('Charge never.')).status).toBe(409);
+    expect((await state(id)).data.review.intent).toBe('Charge twice.');
+  });
+});
+
+describe('a file the AI read only in part', () => {
+  it('must be opened before the point is accepted', async () => {
+    const { accept, look, patch } = await reviewed([
+      { ...point('p', ['b.ts', 'c.ts', 'pay/a.ts']), partlyRead: ['c.ts'] },
+    ]);
+    expect((await look('p')).data.needsCode).toEqual(['c.ts']);
+    expect((await accept('p')).data.error).toContain('c.ts');
+    await patch('c.ts');
+    expect((await accept('p')).status).toBe(200);
+  });
+});
+
+describe('a file that cannot be read', () => {
+  it('says so instead of who imports it', async () => {
+    const { look, commit } = await reviewed([point('p', ['b.ts', 'c.ts'])]);
+    commit('b.ts', 'export const = ;\n');
+    const { files } = (await look('p')).data;
+    expect(files[0]).toEqual({
+      path: 'b.ts',
+      status: 'modified',
+      unread: 'This file could not be parsed.',
+    });
+    expect(files[1]).toMatchObject({ path: 'c.ts', importedBy: [] });
+  });
+});
+
+describe('a review that came in through git', () => {
+  it('is marked, in the list and on its own page', async () => {
+    const { call, root, project, state, accept, close, id } = await reviewed([
+      point('p', ['b.ts', 'c.ts', 'pay/a.ts']),
+    ]);
+    await accept('p');
+    expect((await close(id)).data.warnings).toEqual([]);
+    git(root, 'add', '-f', `.p32/reviews/${id}.json`);
+    git(root, 'commit', '-q', '-m', 'a signed review');
+    project.refresh();
+    const list = (await call<ReviewSummary[]>('GET', '/reviews')).data;
+    expect(list[0]).toMatchObject({ id, state: 'approved', fromGit: true });
+    expect((await state(id)).data.warnings.join()).toContain('came in through git');
+  });
+});
+
 describe('the list of reviews', () => {
   it('says where each one stands, and one that cannot be read does not stop it', async () => {
     const { root, start, call, close, accept, id } = await reviewed([

@@ -6,12 +6,10 @@ import { createOutputReader } from './output.ts';
 import { runCli } from './process.ts';
 import { PRODUCT } from '@p32/core';
 
-export interface ClaudeWorkerOptions {
+interface ClaudeWorkerOptions {
   /** Program name, path, or a .js file to run with node. */
   command?: string;
   defaultModel?: string;
-  /** Folder the CLI runs in. Default: a new empty temp folder per run. */
-  cwd?: string;
   timeoutMs?: number;
 }
 
@@ -21,7 +19,7 @@ export interface ClaudeCheck {
   version?: string;
 }
 
-export type ClaudeWorker = Worker & { check(): Promise<ClaudeCheck> };
+type ClaudeWorker = Worker & { check(): Promise<ClaudeCheck> };
 
 const MODELS: ModelInfo[] = [
   { id: 'opus', name: 'Opus 5.6' },
@@ -76,7 +74,7 @@ export function createClaudeWorker(options: ClaudeWorkerOptions = {}): ClaudeWor
         command,
         args,
         input: request.prompt,
-        cwd: options.cwd ?? emptyDir,
+        cwd: emptyDir,
         timeoutMs,
         signal: request.signal,
         onLine: output.line,

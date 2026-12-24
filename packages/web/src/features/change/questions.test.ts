@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type * as Ask from '../../design/ask.tsx';
 import { stubWindow } from '../../test/window.ts';
-import { evidence, example, failed, point, standing, stateOf } from './fixtures.ts';
+import { decided, evidence, example, failed, point, standing, stateOf } from './fixtures.ts';
 import type * as Questions from './questions.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
@@ -39,7 +39,7 @@ describe('a decision', () => {
 
 it('sends the change back when a point was sent back, and never signs it', async () => {
   const close = vi.fn();
-  const decision = { verdict: 'sent back', note: 'Wrong', by: '', at: '', evidence: 'e1' } as const;
+  const decision = decided('sent back', 'Wrong');
   const state = stateOf([point('a', { decision })], { standing: standing({ sentBack: 1 }) });
   const asked = questions.askSign({ close } as unknown as ReviewActions, state);
   expect(dialog.openQuestion()?.text).toContain('Wrong');

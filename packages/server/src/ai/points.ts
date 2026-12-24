@@ -7,7 +7,7 @@ import {
 } from '@p32/core';
 import { z } from 'zod';
 import { pool, type Project } from '../project.ts';
-import { itemsOf, line, type Ask } from './answer.ts';
+import { itemsOf, ownWords, type Ask } from './answer.ts';
 import { changeText } from './context.ts';
 import { batches, findPath } from './files.ts';
 import { GROUPS_SCHEMA, POINTS_SCHEMA, SYSTEM } from './prompts.ts';
@@ -33,8 +33,11 @@ export async function draftPoints(
   ask: Ask,
 ): Promise<PointDraft[]> {
   const paths = files.map((file) => file.path);
+  const partly = new Set<string>();
 
   async function draft(some: FileChange[], known: Pick<ChangePoint, 'text'>[], left = false) {
+    const change = await changeText(project, review, some);
+    for (const path of change.partly) partly.add(path);
     const prompt = [
       `# What the person asked for\n${review.intent || '(They did not write it down. Go by what the change is plainly for.)'}`,
       ...(known.length > 0
@@ -47,14 +50,14 @@ export async function draftPoints(
         : known.length > 0
           ? ['Do not write the points above again.']
           : []),
-      `# The change\n${await changeText(project, review, some)}`,
+      `# The change\n${change.text}`,
     ].join('\n\n');
     return itemsOf(await ask(SYSTEM.points, prompt, POINTS_SCHEMA), 'points', DraftItem).flatMap(
       (item): PointDraft[] => {
         const found = item.files.flatMap((given) => findPath(paths, given) ?? []);
-        const text = line(item.text);
+        const text = ownWords(item.text);
         if (!text || found.length === 0) return [];
-        return [{ text, kind: item.kind, files: [...new Set(found)], worry: line(item.worry) }];
+        return [{ text, kind: item.kind, files: [...new Set(found)], worry: ownWords(item.worry) }];
       },
     );
   }
@@ -70,7 +73,10 @@ export async function draftPoints(
     drafts = joinSame([...drafts, ...(await draft(batches(left)[0] ?? [], drafts, true))]);
   }
   if (drafts.length > room) drafts = await group(drafts, room, ask);
-  return drafts.slice(0, room);
+  return drafts.slice(0, room).map((item) => {
+    const partlyRead = item.files.filter((path) => partly.has(path));
+    return partlyRead.length > 0 ? { ...item, partlyRead } : item;
+  });
 }
 
 /** Two drafts with the same words are one point about the files of both. */
@@ -104,7 +110,7 @@ async function group(drafts: PointDraft[], most: number, ask: Ask): Promise<Poin
     for (const n of numbers) left.delete(n);
     const [first, ...others] = members;
     if (!first) return [];
-    return others.length === 0 ? [first] : [join(members, line(text) || first.text)];
+    return others.length === 0 ? [first] : [join(members, ownWords(text) || first.text)];
   });
   return [...joined, ...left.values()];
 }

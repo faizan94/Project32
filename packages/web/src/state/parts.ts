@@ -19,7 +19,7 @@ export const BUSINESS_VIEW = 'business';
 export const shownParts = (map: MapDoc, overlay: Overlay): Part[] =>
   overlay.parts.length > 0 ? overlay.parts : foldersAsParts(map);
 
-export interface PartsLayer {
+interface PartsLayer {
   /** The map with a box for each part, so a part can be found and selected like any box. */
   map: MapDoc;
   index: MapIndex;

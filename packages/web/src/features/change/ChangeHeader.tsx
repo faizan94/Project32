@@ -1,9 +1,11 @@
 import type { ReviewState } from '@p32/core';
-import { Pencil } from 'lucide-react';
-import { IconButton } from '../../design/Button.tsx';
+import { Code, Pencil } from 'lucide-react';
+import { Button, IconButton } from '../../design/Button.tsx';
 import { plural } from '../../design/format.ts';
+import { usePlace } from '../../state/place.ts';
 import { askIntent, askTitle } from './questions.ts';
 import { reviewScope } from './refNames.ts';
+import { toggleCode, useChangeUi } from './ui.ts';
 import { useRefContext } from './useRefContext.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 import { filesLine } from './words.ts';
@@ -19,6 +21,8 @@ interface ChangeHeaderProps {
 export function ChangeHeader({ state, total, actions }: ChangeHeaderProps) {
   const { review, standing } = state;
   const closed = review.approval !== undefined;
+  const pointId = usePlace((place) => place.pointId);
+  const isOpen = useChangeUi((ui) => pointId !== null && ui.codeOf === pointId);
   const scope = reviewScope(review.base.ref, review.head.ref, useRefContext());
   return (
     <header className="shrink-0 space-y-1 border-b border-edge px-4 py-3">
@@ -50,6 +54,11 @@ export function ChangeHeader({ state, total, actions }: ChangeHeaderProps) {
       <p className="font-medium">
         {review.points ? filesLine(total, standing) : `${plural(total, 'file')} changed.`}
       </p>
+      {review.points && pointId !== null && (
+        <Button icon={Code} aria-expanded={isOpen} onClick={() => toggleCode(pointId)}>
+          {isOpen ? 'Hide code' : 'Show code'}
+        </Button>
+      )}
     </header>
   );
 }

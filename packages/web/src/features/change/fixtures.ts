@@ -1,4 +1,11 @@
-import type { ChangePoint, Example, Outcome, PointEvidence, ReviewState } from '@p32/core';
+import type {
+  ChangePoint,
+  Example,
+  Outcome,
+  PointEvidence,
+  PointVerdict,
+  ReviewState,
+} from '@p32/core';
 
 // The demo change in the shapes of core, for tests.
 
@@ -44,6 +51,19 @@ export const failed: Outcome = {
   base: { ...run('base'), problem: 'did not exist' },
   head: { ...run('head'), actual: 300 },
 };
+
+export const passed: Outcome = { result: 'passed', why: '' };
+
+export const decided = (
+  verdict: PointVerdict,
+  note = '',
+): NonNullable<ChangePoint['decision']> => ({
+  verdict,
+  note,
+  by: '',
+  at: '',
+  evidence: 'e1',
+});
 
 export const evidence = (of: ChangePoint, more: Partial<PointEvidence> = {}): PointEvidence => ({
   point: of,

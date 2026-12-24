@@ -105,7 +105,10 @@ export const BoxNodeView = memo(function BoxNodeView({ data, selected }: NodePro
           </p>
         )}
         {note && (
-          <p className="line-clamp-2 text-xs leading-normal text-faint" title={note}>
+          <p
+            className="line-clamp-4 text-xs leading-normal text-faint [overflow-wrap:anywhere]"
+            title={note}
+          >
             {note}
           </p>
         )}

@@ -36,7 +36,7 @@ export function DecisionBar({ current, state, busy }: DecisionBarProps) {
         {decision
           ? isDecided
             ? [`${decision.by}, ${dateTime(decision.at)}`, decision.note].filter(Boolean).join('. ')
-            : 'The code or a result changed after your decision.'
+            : 'The code, a result or what you wanted changed after your decision.'
           : closed
             ? 'No decision on this point.'
             : blocked('accepted')}

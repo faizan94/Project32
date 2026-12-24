@@ -8,8 +8,7 @@ import { DATA_DIR } from '@p32/core';
 
 /**
  * Everything the tool saves, as plain files in `<project>/.p32`.
- * The overlay, reviews and artifacts are meant to be committed with the code.
- * The cache is not.
+ * Git ignores them: they are the working files of one person. See NOT_IN_GIT.
  */
 export interface Store {
   /** Makes sure git never picks up the parts that are only for this machine. */
@@ -32,7 +31,7 @@ export interface Store {
 
 /**
  * The files of its own the tool keeps next to the code. Anything else someone puts in `.p32`
- * is part of a change like all other code. The cache and the snapshots are never in git.
+ * is part of a change like all other code. The snapshots are never in git.
  */
 const OWN_FILE =
   /^\.p32\/(\.gitignore|overlay\.json|reviews\/[^/]+\.(json|md)|artifacts\/[^/]+\.md)(\.[0-9a-f]{8}\.tmp)?$/;

@@ -12,10 +12,11 @@ import { MarkBadge } from './MarkBadge.tsx';
 import { guessMark, pointMarks } from './marks.ts';
 import { PointCode } from './PointCode.tsx';
 import { PointFiles } from './PointFiles.tsx';
-import { codeToSee, worstFirst } from './points.ts';
-import { askPointText } from './questions.ts';
+import { codeToSee, isFromBefore, worstFirst } from './points.ts';
+import { askPointText, checkChange } from './questions.ts';
 import { RunBar } from './RunBar.tsx';
 import type { ReviewActions } from './useReviewActions.ts';
+import { useWhoMarked } from './useWhoMarked.ts';
 
 interface EvidenceProps {
   shown: PointEvidence;
@@ -27,7 +28,9 @@ interface EvidenceProps {
 export function Evidence({ shown, state, actions }: EvidenceProps) {
   const { point, files, examples } = shown;
   const closed = state.review.approval !== undefined;
+  const { partlyRead = [] } = point;
   const isTool = point.by === 'tool';
+  const engineer = useWhoMarked(point, state);
   const left = closed ? 0 : codeToSee(shown, state).length;
   return (
     <article className="mx-auto max-w-4xl space-y-6 p-5">
@@ -45,18 +48,24 @@ export function Evidence({ shown, state, actions }: EvidenceProps) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {pointMarks(point, state).map((mark) => (
+          {pointMarks(point, state, engineer).map((mark) => (
             <MarkBadge key={mark.label} mark={mark} />
           ))}
           {point.by === 'ai' && <span className="ml-1 text-xs text-faint">Written by the AI.</span>}
         </div>
         {!isTool && !closed && <KindSwitch point={point} actions={actions} />}
-        {state.needsEngineer.includes(point.id) && (
+        {engineer && (
           <p className="text-soft">
-            This touches a part you marked &quot;Needs an engineer&quot;. The product does not know
-            who is one.
+            {engineer === 'person'
+              ? 'You marked this part "Needs an engineer".'
+              : 'AI guess: this part may need an engineer. You did not mark it.'}{' '}
+            The product does not know who is one.
           </p>
         )}
+        {partlyRead.length > 0 && (
+          <Notice tone="changed">The AI read only part of: {partlyRead.join(', ')}</Notice>
+        )}
+        {isFromBefore(point, state) && <FromBefore state={state} actions={actions} />}
       </header>
 
       <Section title="Examples">
@@ -90,8 +99,8 @@ export function Evidence({ shown, state, actions }: EvidenceProps) {
         <PointFiles files={files} gaps={state.gaps} />
         {left > 0 && (
           <Notice tone="changed">
-            No sentence tells what these files do. Open the code of {plural(left, 'more file')}{' '}
-            before you accept.
+            {isTool ? 'No sentence tells what these files do.' : 'The AI did not read all of this.'}{' '}
+            Open the code of {plural(left, 'more file')} before you accept.
           </Notice>
         )}
         <PointCode point={point} />
@@ -106,6 +115,29 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
     {children}
   </section>
 );
+
+/** Old words must not look as if they were about the change of now. */
+function FromBefore({ state, actions }: Pick<EvidenceProps, 'state' | 'actions'>) {
+  const { ready, model } = useAi();
+  const { running } = useStep('points', state.review.id);
+  return (
+    <Notice tone="changed">
+      <p>
+        The AI wrote this point for an earlier version of the code, or of what you wanted. It was
+        not written for this one.
+      </p>
+      {ready && !running && (
+        <Button
+          icon={Sparkles}
+          className="mt-2"
+          onClick={() => void checkChange(actions, state.review, model)}
+        >
+          Draft again
+        </Button>
+      )}
+    </Notice>
+  );
+}
 
 /** The AI writes the examples after the points. Says so, and offers it again when it did not work. */
 function DraftExamples({ state }: { state: ReviewState }) {

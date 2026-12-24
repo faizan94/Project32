@@ -11,7 +11,7 @@ export interface Section {
   shown: number;
   total: number;
 }
-export interface FilePlace {
+interface FilePlace {
   sectionId: string;
   /** Folder of the file, from the section on. '' when it is directly in it or in its title. */
   folder: string;

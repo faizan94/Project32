@@ -6,6 +6,7 @@ import {
   REPLACED,
   hasTwoAnswers,
   pointOrder,
+  pointText,
   type ChangePoint,
   type Example,
   type Outcome,
@@ -47,7 +48,7 @@ function decisionWords({ decision }: ChangePoint, stale: boolean): string {
   if (!decision) return 'none yet';
   const { verdict, by, at, note } = decision;
   const word = verdict === 'engineer' ? 'needs an engineer, said' : `${verdict} by`;
-  const old = stale ? ' The code or a result changed since, so it does not count.' : '';
+  const old = stale ? ' The code, a result or the intent changed since, so it does not count.' : '';
   return `${word} ${oneLine(by) || 'unknown'} on ${at}.${note ? ` Note: ${oneLine(note)}` : ''}${old}`;
 }
 
@@ -142,7 +143,7 @@ export function reviewRecord(
 
   if (points.length > 0) out.push('', '## Points');
   for (const [i, item] of points.entries()) {
-    out.push('', `### ${i + 1}. ${oneLine(item.text)}`, '');
+    out.push('', `### ${i + 1}. ${oneLine(pointText(item))}`, '');
     out.push(`- Decision: ${decisionWords(item, standing.stale.includes(item.id))}`);
     out.push(`- Asked for: ${askedWords(item)}`);
     if (needsEngineer.includes(item.id))
@@ -151,22 +152,30 @@ export function reviewRecord(
       );
     if (item.worry) out.push(`- AI guess of what may be wrong: ${oneLine(item.worry)}`);
     out.push(`- Files: ${list(item.files)}`);
+    if (item.partlyRead?.length) out.push(`- Read in part by the AI: ${list(item.partlyRead)}`);
     const own = examples.filter((example) => example.pointId === item.id);
     if (own.length > 0)
       out.push(
         '',
-        '| Example | Right | Before | Now | Result | Right value set by |',
+        '| Example, written by the AI | Right | Before | Now | Result | Right value set by |',
         '|---|---|---|---|---|---|',
         ...own.map((example) => exampleRow(example, tried(example))),
       );
   }
 
   out.push('', '## Not checked', '');
-  const known = new Map(points.map((item) => [item.id, oneLine(item.text)]));
+  // An old verdict was only possible with the code on screen.
+  const wasOpened = (path: string): boolean =>
+    [
+      ownValue(review.served?.files ?? {}, path),
+      ownValue(review.files, path)?.fingerprint,
+    ].includes(ownValue(fingerprints, path) ?? '');
+  const unopened = files.map(({ path }) => path).filter((path) => !wasOpened(path));
+  const known = new Map(points.map((item) => [item.id, oneLine(pointText(item))]));
   const skipped = [
     ...points
       .filter((item) => standing.unchecked.includes(item.id))
-      .map((item) => `No tried example: ${oneLine(item.text)}`),
+      .map((item) => `No tried example: ${oneLine(pointText(item))}`),
     ...examples
       .filter((example) => known.has(example.pointId) && tried(example).result === 'not tried')
       .map(
@@ -181,10 +190,14 @@ export function reviewRecord(
       : [
           `No points were made for ${counted(files.length, 'changed file')}: ${list(files.map((file) => file.path))}`,
         ]),
+    ...(unopened.length > 0 ? [`Code not opened: ${list(unopened)}`] : []),
+    ...state.warnings.map(oneLine),
     ...(gaps ? [`Missing on the map: ${oneLine(gaps)}`] : []),
   ];
   out.push(
-    ...(skipped.length > 0 ? skipped.map((line) => `- ${line}`) : ['Nothing was left out.']),
+    ...(skipped.length > 0
+      ? skipped.map((line) => `- ${line}`)
+      : ['The tool has nothing to list here. That does not mean all was checked.']),
   );
 
   const worries = [
@@ -192,7 +205,7 @@ export function reviewRecord(
       .filter((item) => item.worry)
       .map(
         (item) =>
-          `- AI guess: ${oneLine(item.worry)} Point: ${oneLine(item.text)} Decision: ${decisionWords(item, standing.stale.includes(item.id))}`,
+          `- AI guess: ${oneLine(item.worry)} Point: ${oneLine(pointText(item))} Decision: ${decisionWords(item, standing.stale.includes(item.id))}`,
       ),
     ...review.log
       .filter((event) => event.type === 'points' && event.detail?.startsWith(REPLACED))

@@ -109,7 +109,12 @@ describe('no value', () => {
       for (const word of [...process.argv, ...process.execArgv, ...Object.values(process.env)])
         console.log('\\n' + word + '{"actual":1}');
       process.exit(0);`;
-    expect(await problem(giving(fake))).toBe('it ended before it gave a value.');
+    const early = 'it tried to end the run early, which is not allowed here.';
+    expect(await problem(giving(fake))).toBe(early);
+    expect(await problem(giving('process.reallyExit(0)'))).toBe(early);
+    expect(await problem(giving('await new Promise(() => {})'))).toBe(
+      'it ended before it gave a value.',
+    );
   });
 });
 
@@ -144,15 +149,15 @@ describe('an attempt', () => {
 });
 
 describe('what the code may not do', () => {
-  // The script catches the error, as one that measures a refusal does.
+  // The script hides the error. What was refused must still show.
   const caught = (code: string) => giving(`try { ${code} } catch {} return 'refused';`);
   const dir = () => folder({ 'a.txt': 'x' });
 
   it.each([
     ['write a file', "(await import('node:fs')).writeFileSync('new.txt', 'x')"],
     ['write a file', "await (await import('node:fs/promises')).writeFile('new.txt', 'x')"],
-    ['start another program', "(await import('node:child_process')).execSync('echo hi')"],
-    ['start another thread', "new (await import('node:worker_threads')).Worker('./a.js')"],
+    ['use node:child_process', "(await import('node:child_process')).execSync('echo hi')"],
+    ['use node:worker_threads', "new (await import('node:worker_threads')).Worker('./a.js')"],
     [
       'read a file outside the project',
       `(await import('node:fs')).readFileSync(${JSON.stringify(import.meta.filename)})`,
@@ -174,11 +179,7 @@ describe('what the code may not do', () => {
     await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
-      for (const code of [
-        `await fetch('${url}')`,
-        `const http = await import('node:http'); await new Promise((ok, no) => http.get('${url}', ok).on('error', no))`,
-        "await (await import('node:dns/promises')).resolve4('example.test')",
-      ]) {
+      for (const code of [`await fetch('${url}')`]) {
         const answer = await run(dir(), caught(code));
         expect(answer.problem, code).toBe(
           'it tried to use the network, which is not allowed here.',
@@ -188,6 +189,62 @@ describe('what the code may not do', () => {
     } finally {
       server.close();
     }
+  });
+
+  it.each([
+    "(await import('node:sqlite'))",
+    "(await import('node:module')).createRequire(import.meta.url)('node:sqlite')",
+    "(await import('node:module')).default._load('node:sqlite')",
+    "process.getBuiltinModule('node:sqlite')",
+    "(await import('./old.cjs')).default",
+  ])('change a database outside the copy: %s', async (load) => {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const path = join(folder(), 'real.db');
+    const count = (sql: string) => {
+      const db = new DatabaseSync(path);
+      if (sql) db.exec(sql);
+      const rows = db.prepare('select n from t').all();
+      db.close();
+      return rows.length;
+    };
+    count('create table t (n); insert into t values (1);');
+    const place = folder({ 'old.cjs': "module.exports = require('node:sqlite');" });
+    const code = `const { DatabaseSync } = ${load}; new DatabaseSync(${JSON.stringify(path)}).exec('delete from t');`;
+    const answer = await run(place, caught(code));
+    expect(answer.problem).toMatch(/^it tried to use (node:sqlite|the inside of Node), which/);
+    expect(count('')).toBe(1);
+  });
+
+  it.each([
+    'http',
+    'http2',
+    'net',
+    'tls',
+    'dgram',
+    'dns',
+    'cluster',
+    'inspector',
+    'wasi',
+    'vm',
+    'v8',
+  ])('load node:%s', async (name) => {
+    const answer = await run(folder(), caught(`await import('node:${name}');`));
+    expect(answer.problem).toBe(`it tried to use node:${name}, which is not allowed here.`);
+  });
+
+  it('stop or steer a program, or add a way around the rules', async () => {
+    for (const code of [
+      'process.kill(process.pid, 0)',
+      'process._kill(process.pid, 0)',
+      'process._debugProcess(process.pid)',
+      'process.abort()',
+      "process.binding('fs')",
+      "(await import('node:module')).registerHooks({})",
+    ])
+      expect((await run(folder(), caught(code))).problem, code).toMatch(/^it tried to /);
+    expect((await run(folder(), giving('return `${process.ppid} ${process.report}`'))).actual).toBe(
+      'undefined undefined',
+    );
   });
 
   it('see the secrets of the person', async () => {

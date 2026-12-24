@@ -13,6 +13,9 @@ export const FileVerdictSchema = z.object({
 });
 export type FileVerdict = z.infer<typeof FileVerdictSchema>;
 
+/** The log has this once the person rewrote the intent. From then on it is part of the evidence. */
+export const INTENT_CHANGED = 'intent';
+
 /** One line in the record of what the person looked at and did. */
 export const ReviewEventSchema = z.object({
   at: z.string(),
@@ -33,6 +36,7 @@ export const ReviewEventSchema = z.object({
     'decision',
     'example',
     'runs',
+    INTENT_CHANGED,
   ]),
   /** Box id or file path the event is about. */
   target: z.string().optional(),
@@ -67,7 +71,7 @@ export const ReviewSchema = z.object({
   schema: z.literal(1),
   id: z.string(),
   title: z.string(),
-  /** What the change was meant to do, in the person's words. Used to spot drift. */
+  /** What the change was meant to do, in the person's words. The points are judged against it. */
   intent: z.string(),
   /** sha is the exact commit the change is compared with. Only the person moves it. */
   base: RefInfoSchema,

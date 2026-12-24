@@ -15,7 +15,7 @@ import {
 import { boxContext, contextMap, pointsContext } from '../ai/context.ts';
 import { createCallReader } from '../ai/callReply.ts';
 import type { Ask } from '../ai/answer.ts';
-import { draftExamples, mainPoint } from '../ai/examples.ts';
+import { draftExamples, mainPoint, mustStay } from '../ai/examples.ts';
 import { draftParts } from '../ai/parts.ts';
 import { MAX_POINTS, draftPoints } from '../ai/points.ts';
 import { SYSTEM } from '../ai/prompts.ts';
@@ -77,19 +77,18 @@ export function aiRoutes(project: Project): Hono {
     return id;
   }
 
-  /** Turns a worker failure into a message the person can act on. */
+  /** A worker failure as a message the person can act on. */
+  async function whyFailed(error: unknown): Promise<string> {
+    const { available, reason } = await project.workerCheck();
+    return available ? (error as Error).message : (reason ?? 'The AI worker is not available.');
+  }
+
   async function ask<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (error) {
       if (error instanceof HttpError) throw error;
-      const check = await project.workerCheck();
-      throw new HttpError(
-        503,
-        check.available
-          ? (error as Error).message
-          : (check.reason ?? 'The AI worker is not available.'),
-      );
+      throw new HttpError(503, await whyFailed(error));
     }
   }
 
@@ -135,13 +134,17 @@ export function aiRoutes(project: Project): Hono {
       throw new HttpError(503, 'The AI gave no points for this change. Try again.');
     const state = await save(target.id, version, async (latest) => {
       const { replaced, ...next } = takeDraft(latest, files, drafts, () => newId('p'));
-      // What a person said is right outlives the point it was on.
+      // It outlives the point it was on.
       const home = mainPoint(settlePoints(next.points, files))?.id ?? '';
       const own = (latest.examples ?? []).filter(
-        (example) => example.by === 'person' && !next.examples.some(({ id }) => id === example.id),
+        (example) =>
+          mustStay(example, latest.runs) && !next.examples.some(({ id }) => id === example.id),
       );
+      const lostIds = new Set(own.map(({ id }) => id));
+      const runs = (latest.runs ?? []).filter(({ exampleId }) => lostIds.has(exampleId));
       Object.assign(latest, next);
       latest.examples = [...next.examples, ...own.map((item) => ({ ...item, pointId: home }))];
+      latest.runs = [...next.runs, ...runs];
       for (const lost of replaced) await note(latest, { type: 'points', ...lost });
       return note(latest, {
         type: 'points',
@@ -158,13 +161,12 @@ export function aiRoutes(project: Project): Hono {
     if (!target.intent.trim()) throw bad('Write what you wanted first.');
     const points = found.points ?? [];
     if (points.length === 0) throw bad('Draft the points first.');
-    const isOwn = ({ by }: { by: string }): boolean => by === 'person';
     const { examples, dropped, unclear } = await draftExamples(
       project,
       target,
       found.files,
       points,
-      (target.examples ?? []).filter(isOwn),
+      (target.examples ?? []).filter((example) => mustStay(example, target.runs)),
       () => newId('e'),
       asker(c, chosen),
     );
@@ -176,9 +178,9 @@ export function aiRoutes(project: Project): Hono {
       const known = new Set(now.map(({ id }) => id));
       const home = mainPoint(now)?.id ?? '';
       latest.examples = [
-        ...(latest.examples ?? []).filter(isOwn),
-        ...examples.map((item) => (known.has(item.pointId) ? item : { ...item, pointId: home })),
-      ];
+        ...(latest.examples ?? []).filter((example) => mustStay(example, latest.runs)),
+        ...examples,
+      ].map((item) => (known.has(item.pointId) ? item : { ...item, pointId: home }));
       const ids = new Set(latest.examples.map(({ id }) => id));
       latest.runs = (latest.runs ?? []).filter((run) => ids.has(run.exampleId));
       const left = [
@@ -219,10 +221,10 @@ export function aiRoutes(project: Project): Hono {
     const chosen = model(body.model || CALL_MODEL);
     const about = body.reviewId ? await load(body.reviewId) : null;
     const context = [
-      await boxContext(project, body.boxId || ROOT_ID, undefined, about),
+      await boxContext(project, body.boxId || ROOT_ID, about),
       about ? await pointsContext(project, about, body.pointId) : '',
     ].join('\n\n');
-    const map = await contextMap(project, undefined, about);
+    const map = await contextMap(project, about);
     const talk = [...body.history.slice(-CALL_MEMORY), { role: 'user' as const, text: body.text }]
       .map((turn) => `${turn.role === 'user' ? 'Person' : 'You'}: ${turn.text}`)
       .join('\n');
@@ -256,13 +258,7 @@ export function aiRoutes(project: Project): Hono {
         await send({ type: 'done' });
       } catch (error) {
         if (stop.signal.aborted) return;
-        const check = await project.workerCheck();
-        await send({
-          type: 'error',
-          message: check.available
-            ? (error as Error).message
-            : (check.reason ?? 'The AI worker is not available.'),
-        });
+        await send({ type: 'error', message: await whyFailed(error) });
       }
     });
   });

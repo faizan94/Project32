@@ -1,4 +1,4 @@
-import type { ReviewSummary } from '@p32/core';
+import { gapWords, type ReviewSummary } from '@p32/core';
 import clsx from 'clsx';
 import {
   Check,
@@ -25,10 +25,12 @@ import { useHome, usePicked } from './store.ts';
 
 /** Finished changes shown before the person asks for all. */
 const DONE_SHOWN = 3;
+const NOT_FROM_HERE = 'Not signed on this computer, cannot be checked';
 
 /** What needs the person, next to the map of the product. */
 export function HomeList() {
-  const { index } = useWorkspace();
+  const { index, map } = useWorkspace();
+  const gaps = gapWords(map);
   const { lists, picked, error, refetch } = useHome();
   const isEmpty = index.byId.size <= 1;
   return (
@@ -44,6 +46,11 @@ export function HomeList() {
         <Loading label="Reading" />
       ) : (
         <Lists {...lists} pickedId={picked?.id} />
+      )}
+      {gaps && (
+        <p className="mt-auto border-t border-edge px-5 py-3 text-xs text-soft [overflow-wrap:anywhere]">
+          {gaps}
+        </p>
       )}
     </aside>
   );
@@ -128,7 +135,7 @@ interface RowProps {
 
 /** A click picks and lights up the boxes. Enter, a second click or "Open" opens it. */
 function Row({ review, isPicked, isTabStop }: RowProps) {
-  const { id, title, head, createdAt, state, standing, problem } = review;
+  const { id, title, head, createdAt, state, standing, problem, fromGit } = review;
   return (
     <li
       className={clsx(
@@ -155,8 +162,11 @@ function Row({ review, isPicked, isTabStop }: RowProps) {
           {head === 'WORKTREE' ? 'Files on this computer' : head}, {ago(createdAt)}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-          {state === 'approved' && <Word icon={Check} tone="added" text="Signed" />}
+          {state === 'approved' && !fromGit && <Word icon={Check} tone="added" text="Signed" />}
           {state === 'rejected' && <Word icon={CornerUpLeft} tone="changed" text="Sent back" />}
+          {state !== 'open' && fromGit && (
+            <Word icon={TriangleAlert} tone="changed" text={NOT_FROM_HERE} />
+          )}
           {state === 'open' && (
             <Word
               icon={problem ? TriangleAlert : CircleDashed}

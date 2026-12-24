@@ -1,10 +1,11 @@
-import { type Floor, gapWords, ROOT_ID, viewAt } from '@p32/core';
+import { type Floor, ROOT_ID, viewAt } from '@p32/core';
 import { useMemo } from 'react';
 import { holdsFolders } from '../../state/folders.ts';
 import { BUSINESS_VIEW } from '../../state/parts.ts';
 import { usePlace } from '../../state/place.ts';
 import { useWorkspace, useWorkspaceOrNull, type Workspace } from '../../state/workspace.ts';
 import { codeFloor, type FloorView } from './codeFloor.ts';
+import { gapNotes } from './gaps.ts';
 import { partNotes } from './partNotes.ts';
 
 interface OpenView {
@@ -13,9 +14,14 @@ interface OpenView {
   view: FloorView;
 }
 
-const partsFloor = ({ map, partsView }: Workspace): FloorView => ({
-  ...partsView,
-  notes: partNotes(partsView, gapWords(map)),
+const partsFloor = (workspace: Workspace): FloorView => ({
+  ...workspace.partsView,
+  notes: partNotes(workspace),
+});
+
+const withGaps = (workspace: Workspace, view: FloorView): FloorView => ({
+  ...view,
+  notes: gapNotes(workspace, view.boxes),
 });
 
 /** The parts of the product, whatever floor is open. */
@@ -32,11 +38,11 @@ function viewOf(workspace: Workspace, floor: Floor, wanted: string): OpenView {
   // Only folders belong on this floor. The map says so when there are none.
   if (floor === 'architecture' && !holdsFolders(index, id))
     return { id, view: { boxes: [], lines: [] } };
-  if (floor === 'architecture') return { id, view: viewAt(map, id) };
+  if (floor === 'architecture') return { id, view: withGaps(workspace, viewAt(map, id)) };
   return {
     // A folder with subfolders has a view on both floors, and boxes have their own place in each.
     id: holdsFolders(index, id) ? `code ${id}` : id,
-    view: codeFloor(map, index, id),
+    view: withGaps(workspace, codeFloor(map, index, id)),
   };
 }
 

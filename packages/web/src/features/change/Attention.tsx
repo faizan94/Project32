@@ -24,15 +24,16 @@ export function Attention({ state, actions }: { state: ReviewState; actions: Rev
           </p>
           <p>
             You still see the comparison with its old state. With the new one, files may join or
-            leave this change. You can sign after that.
+            leave this change. Pick one, then you can sign.
           </p>
-          <Button
-            className="mt-2"
-            disabled={actions.busy}
-            onClick={() => actions.moveBase(baseMoved.to)}
-          >
-            Compare with the new state
-          </Button>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button disabled={actions.busy} onClick={() => actions.moveBase(baseMoved.to)}>
+              Compare with the new state
+            </Button>
+            <Button disabled={actions.busy} onClick={() => actions.moveBase(baseMoved.from)}>
+              Stay with the old state
+            </Button>
+          </div>
         </Notice>
       )}
       {warnings.length > 0 && (

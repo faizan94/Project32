@@ -190,35 +190,45 @@ export async function pointsContext(
   return out.join('\n');
 }
 
-/** Keeps a long new file from pushing the rest of the diff out. */
-const clipNewFiles = (patch: string): string =>
-  patch
-    .split(/^(?=diff --git )/m)
-    .map((part) => (/^new file mode /m.test(part) ? clip(part, GROUP_FILE_LIMIT) : part))
-    .join('');
+/** Cuts a diff to size, and a long new file before it pushes the rest out. Names what was cut. */
+export function clipPatch(patch: string, files: FileChange[]): { text: string; partly: string[] } {
+  const partly = new Set<string>();
+  let room = PATCH_BUDGET;
+  let text = '';
+  for (const part of patch.split(/^(?=diff --git )/m)) {
+    const limit = /^new file mode /m.test(part) ? Math.min(room, GROUP_FILE_LIMIT) : room;
+    room -= Math.min(part.length, limit);
+    if (part.length <= limit) {
+      text += part;
+      continue;
+    }
+    text += `${clip(part, limit)}\n`;
+    const file = files.find(({ path, oldPath }) =>
+      part.startsWith(`diff --git a/${oldPath ?? path} b/${path}\n`),
+    );
+    // git writes some odd names in another way. Then it can be any of them.
+    for (const { path } of file ? [file] : files) partly.add(path);
+  }
+  return { text, partly: [...partly] };
+}
 
-/** The given changed files of a review as text: a list, then the diff. */
+/** The given changed files of a review as text: a list, then the diff. `partly`: files cut short. */
 export async function changeText(
   project: Project,
   review: Review,
   files: FileChange[],
-): Promise<string> {
-  if (files.length === 0) return 'Nothing here changed.';
+): Promise<{ text: string; partly: string[] }> {
+  if (files.length === 0) return { text: 'Nothing here changed.', partly: [] };
   const list = files.map((file) => {
     const from = file.oldPath ? ` (was ${file.oldPath})` : '';
     return `- ${file.status} ${file.path}${from} +${file.additions} -${file.deletions}${file.binary ? ' binary' : ''}`;
   });
   const { base, head } = await project.reviewDiff(review);
-  const patch = clipNewFiles(await project.git.patch(base.sha, head.sha, files));
-  return [
-    '### Changed files',
-    ...list,
-    '',
-    '### Diff',
-    '```diff',
-    clip(patch, PATCH_BUDGET),
-    '```',
-  ].join('\n');
+  const patch = clipPatch(await project.git.patch(base.sha, head.sha, files), files);
+  const text = ['### Changed files', ...list, '', '### Diff', '```diff', patch.text, '```'].join(
+    '\n',
+  );
+  return { text, partly: patch.partly };
 }
 
 /**
@@ -243,13 +253,9 @@ export async function codeAround(
     .join('\n\n');
 }
 
-/** The map a question is about, with what the person added: the reviewed change, or one point. */
-export async function contextMap(
-  project: Project,
-  ref: string | undefined,
-  review: Review | null,
-): Promise<MapDoc> {
-  const read = review ? (await project.reviewDiff(review)).map : await project.mapAt(ref);
+/** The map a question is about, with what the person added: of the reviewed change, or of the disk. */
+export async function contextMap(project: Project, review: Review | null): Promise<MapDoc> {
+  const read = review ? (await project.reviewDiff(review)).map : await project.mapAt();
   const map = applyOverlay(read, await project.store.readOverlay());
   const { boxes } = partsView(map, await project.homeParts());
   return { ...map, boxes: [...boxes, ...map.boxes] };
@@ -262,11 +268,10 @@ export async function contextMap(
 export async function boxContext(
   project: Project,
   boxId: string,
-  ref: string | undefined,
   review: Review | null,
 ): Promise<string> {
   const overlay = await project.store.readOverlay();
-  const map = await contextMap(project, ref, review);
+  const map = await contextMap(project, review);
   const index = indexMap(map);
   const box = index.byId.get(boxId);
   if (!box) throw missing('This box is not on the map.');
@@ -283,7 +288,7 @@ export async function boxContext(
   const near = neighbours(map, box);
   if (near) parts.push(near);
   // The exact point, so a closed review is answered from the code that was approved.
-  const codeRef = review ? (await project.reviewDiff(review)).head.sha : ref || WORKTREE;
+  const codeRef = review ? (await project.reviewDiff(review)).head.sha : WORKTREE;
   const inside = part
     ? map.boxes.filter((item) => item.kind === 'file' && part.inPart(item.path))
     : filesUnder(index, box.id);
@@ -309,7 +314,7 @@ export async function boxContext(
           [path, oldPath].some((at) => at !== undefined && part.inPart(at)),
         )
       : await changedUnder(project, review, box.id);
-    parts.push(await changeText(project, review, changed));
+    parts.push((await changeText(project, review, changed)).text);
   }
   return parts.join('\n\n');
 }

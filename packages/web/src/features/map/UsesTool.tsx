@@ -7,6 +7,7 @@ import { revealBox } from '../../state/navigate.ts';
 import { go } from '../../state/place.ts';
 import type { Workspace } from '../../state/workspace.ts';
 import { type Connection, connectionsOf } from './connections.ts';
+import { hasGaps, isUnread } from './gaps.ts';
 
 const SHOWN = 8;
 export const USES_TOOL = 'uses';
@@ -15,12 +16,21 @@ export const USES_TOOL = 'uses';
 export function UsesTool({ target, workspace }: ToolProps) {
   if (target.kind !== 'box') return null;
   const { uses, usedBy } = connectionsOf(workspace, target.box.id);
+  const none = (text: string): string => {
+    if (isUnread(workspace, target.box)) return 'Not known, because it was not read.';
+    return hasGaps(workspace.map) ? `${text}, as far as the map knows.` : `${text}.`;
+  };
   return (
     <div className="space-y-5 p-4">
-      <List title="Uses" none="It uses nothing else in this project." list={uses} {...workspace} />
+      <List
+        title="Uses"
+        none={none('It uses nothing else in this project')}
+        list={uses}
+        {...workspace}
+      />
       <List
         title="Used by"
-        none="Nothing else in this project uses it."
+        none={none('Nothing else in this project uses it')}
         list={usedBy}
         {...workspace}
       />
@@ -76,7 +86,7 @@ function List({ title, none, list, index }: ListProps) {
 export function UsesLine({ target, workspace }: ToolProps) {
   if (target.kind !== 'box') return null;
   const { uses, usedBy } = connectionsOf(workspace, target.box.id);
-  if (uses.length + usedBy.length === 0) return null;
+  if (uses.length + usedBy.length === 0 || isUnread(workspace, target.box)) return null;
   return (
     <button
       type="button"

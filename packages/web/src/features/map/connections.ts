@@ -15,7 +15,7 @@ export interface Connection {
   /** How many lines in the code or drawn by hand stand behind it. */
   count: number;
 }
-export interface Connections {
+interface Connections {
   uses: Connection[];
   usedBy: Connection[];
 }

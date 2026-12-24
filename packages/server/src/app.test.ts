@@ -15,13 +15,25 @@ import { batches, findPath } from './ai/files.ts';
 import { findBox } from './routes/ai.ts';
 import { withoutOwnFiles } from './project.ts';
 import { whyNot } from './routes/reviews.ts';
-import { commitAll, git, makeRepo, openApp, settle, tempFolder, writeIn } from './test-folder.ts';
+import {
+  commitAll,
+  git,
+  makeRepo,
+  openApp,
+  settle,
+  tempFolder,
+  writeIn,
+  type Answer,
+} from './test-folder.ts';
 
 let root = '';
 let app: Awaited<ReturnType<typeof openApp>>;
 
 const call = <T>(...args: Parameters<typeof app.call>) => app.call<T>(...args);
 const write = (path: string, text: string) => writeIn(root, path, text);
+/** The map of a new review. */
+const reviewed = async (base: string, head: string) =>
+  call<MapDiff>('GET', `/reviews/${(await app.start(base, head)).data.review.id}/diff`);
 
 beforeAll(async () => {
   root = tempFolder();
@@ -138,7 +150,7 @@ describe('map and diff', () => {
   });
 
   it('maps a branch to added, changed and removed boxes and lines', async () => {
-    const { data } = await call<MapDiff>('GET', '/diff?base=main&head=feature');
+    const { data } = await reviewed('main', 'feature');
     expect(data.files.map((f) => `${f.status} ${f.path}`)).toEqual([
       'removed src/old/gone.ts',
       'added src/pay/pay.ts',
@@ -151,9 +163,9 @@ describe('map and diff', () => {
   });
 
   it('gives a clear error for an unknown ref', async () => {
-    const result = await call<{ error: string }>('GET', '/diff?base=nope&head=feature');
+    const result = await app.start('nope', 'feature');
     expect(result.status).toBe(400);
-    expect(result.data.error).toContain('nope');
+    expect((result.data as Answer).error).toContain('nope');
   });
 });
 
@@ -202,7 +214,7 @@ describe('review', () => {
   it('follows the branch while open and freezes the record once approved', async () => {
     const { start, state, okAll, close } = app;
     // Another name for the same commit must not replace the name the review was started with.
-    await call('GET', `/diff?base=main&head=${git(root, 'rev-parse', 'feature')}`);
+    await app.start('main', git(root, 'rev-parse', 'feature'));
     const made = await start('main', 'feature');
     const id = made.data.review.id;
     expect(made.data.review.head.ref).toBe('feature');

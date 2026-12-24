@@ -48,14 +48,17 @@ export const dismiss = (text: string): void =>
 const close = (id: number): void =>
   useToasts.setState(({ toasts }) => ({ toasts: toasts.filter((item) => item.id !== id) }));
 
-/** right keeps the messages clear of a panel on that side. */
+/**
+ * Just above the decision bar and right of the list, so a message covers no heading, list or button.
+ * right keeps it clear of a panel on that side.
+ */
 export function ToastHost({ right }: { right: number }) {
   const toasts = useToasts((state) => state.toasts);
   return (
     <div
       aria-live="polite"
       style={{ right }}
-      className="pointer-events-none fixed top-15 left-0 z-50 flex flex-col items-center gap-2 px-3"
+      className="pointer-events-none absolute bottom-15 left-80 z-50 flex flex-col items-center gap-2 px-3 xl:left-90"
     >
       {toasts.map((item) => (
         <div key={item.id} className="appear max-w-lg rounded-control bg-surface shadow-float">

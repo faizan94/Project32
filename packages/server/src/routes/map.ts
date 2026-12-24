@@ -115,21 +115,6 @@ export function mapRoutes(project: Project): Hono {
     return c.json(body);
   });
 
-  app.get('/diff', async (c) => {
-    const base = c.req.query('base');
-    const head = c.req.query('head');
-    if (!base || !head) throw bad('Both base and head are needed.');
-    return c.json(await project.diff(base, head));
-  });
-
-  app.get('/patch', async (c) => {
-    const base = c.req.query('base');
-    const head = c.req.query('head');
-    if (!base || !head) throw bad('Both base and head are needed.');
-    const path = safePath(c.req.query('path'));
-    return c.json(filePatch(await project.changedFile(base, head, path)));
-  });
-
   app.get('/overlay', async (c) => c.json(await store.readOverlay()));
 
   app.put('/overlay', async (c) => {

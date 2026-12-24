@@ -51,14 +51,16 @@ A part has a title, a summary and the folders and files it covers. The AI can dr
 
 - **Same code, same map.** Grouping uses only the folder tree and fixed limits (about 6 to 12 boxes per level). Ids come from paths.
 - **Nothing missed.** Every file git reports is in the change, even files with no box. Every changed file is in a point or counted as "in no point". A moved file counts for both folders.
-- **No decision on unseen evidence.** A decision names the evidence it rests on: the files, the examples and their results. The server refuses it when that is no longer the current one or was never sent out in this review. For a point without AI text the changed lines of its files must have been sent too. The server knows what it sent, not what was read.
-- **No old decision counts.** When the files or results of a point change, its decision stops counting.
+- **No decision on unseen evidence.** A decision names the evidence it rests on: the files, the examples and their results, and what the person wanted once they rewrote it. The server refuses it when that is no longer the current one or was never sent out in this review. The changed lines of a file must have been sent too when no AI text describes it, or when the AI read only a part of it. The server knows what it sent, not what was read.
+- **No old decision counts.** When the files or results of a point change, its decision stops counting. Rewriting what was wanted reopens every decision, and the log keeps both texts.
 - **No signature on another version.** A signature and a send back name the version that was on screen. The server refuses them when the change has another version by then.
-- **Gaps are named.** Files and languages the reader cannot follow are listed. "No file imports it" always comes with what was not read.
+- **Gaps are named.** Files and languages the reader cannot follow are named, three at most and then how many more. A file that could not be read says so, instead of who imports it.
 - **The record is frozen.** A signed review keeps the commits, files and points it was signed with. If the code moves on, the UI says so.
 - **What is approved is what was seen.** A signature in a plain folder is refused when the snapshot differs from what was decided on. What cannot be read is listed with the reason and blocks the signature: a locked file, a folder without access, a submodule with uncommitted changes.
 - **The base stays put.** A review keeps comparing with the commit it was started with. When the base branch gives another one, the signature waits until the person picks one. The choice and the files that left go into the log. The record holds the full base and head commit.
 - **Nothing hidden in silence.** Edits git was told to ignore, renames in upper and lower case, long paths and names that are not UTF-8 are all listed. A repo inside a repo and a link to a folder give a warning. Text that may not show every change says so.
+- **The record admits what is missing.** It marks sentences of the AI, and lists files whose code was not opened, files the AI read only in part, and examples that were not tried. It never says that nothing was left out.
+- **A review from git is marked.** When the review file is in the last commit, nobody here can tell who signed it, and the tool says so.
 - **One server per folder.** A second start is refused with the address of the first.
 - **One change at a time.** Changes to one review are queued, so parallel clicks never lose a decision.
 
@@ -73,9 +75,9 @@ In `<project>/.p32`. Git ignores these files: they are one person's working file
 
 ## AI
 
-All AI calls go through the `Worker` contract. AI text is marked as AI.
+All AI calls go through the `Worker` contract. AI text is marked as AI, on screen and in the record.
 
-- Points: what the change does, from every changed file. Large changes are read in batches.
+- Points: what the change does, from the changed files. Large changes are read in batches. A file that is too long is read in part, and is then named.
 - Examples: cases from the person's own sentences, and the second opinion on what is right.
 - Parts: a draft of the parts of the product. It can only name folders and files that exist.
 - Talk: one spoken turn. The answer is a short sentence to say, and at most one screen command and one box to open. It can never sign, send back, reopen or delete.

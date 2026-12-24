@@ -39,6 +39,8 @@ export const ChangePointSchema = z.object({
   files: z.array(z.string()),
   /** What the AI thinks may be wrong. A guess. Empty when there is none. */
   worry: z.string(),
+  /** Files the AI got only a part of. Their code must be opened before an accept. */
+  partlyRead: z.array(z.string()).optional(),
   by: z.enum(['ai', 'tool', 'person']),
   /** The person's own word for the kind. It wins over `kind`. A new draft never changes it. */
   label: z.object({ kind: z.enum(['asked', 'extra']), by: z.string(), at: z.string() }).optional(),
@@ -124,7 +126,7 @@ export interface Standing {
   canSign: boolean;
 }
 
-export type PointDraft = Pick<ChangePoint, 'text' | 'files' | 'worry'> & {
+export type PointDraft = Pick<ChangePoint, 'text' | 'files' | 'worry' | 'partlyRead'> & {
   kind: 'asked' | 'extra';
 };
 
@@ -179,6 +181,10 @@ export function outcomeOf(example: Example, runs: Run[], version: string): Outco
   );
 }
 
+/** The sentence of a point. A sentence of the AI says so, wherever it is written down. */
+export const pointText = ({ by, text }: ChangePoint): string =>
+  by === 'ai' ? `AI guess: ${text}` : text;
+
 /** The kind that counts: the person's label, else the AI's. */
 export const kindOf = (point: ChangePoint): PointKind => point.label?.kind ?? point.kind;
 
@@ -201,12 +207,13 @@ export function mergeDraft(
   const spoken = kept.filter((point) => point.by !== 'tool');
   const fresh = drafts
     .filter((draft) => !spoken.some((point) => sameFiles(point.files, draft.files)))
-    .map(({ text, files, worry, kind }): ChangePoint => ({
+    .map(({ text, files, worry, kind, partlyRead }): ChangePoint => ({
       id: newId(),
       text,
       kind,
       files,
       worry,
+      ...(partlyRead?.length && { partlyRead }),
       by: 'ai',
     }));
   return [...kept, ...fresh];
@@ -288,12 +295,14 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * Stable text of all that a decision rests on. The server hashes it.
  * The words of a point are not in it: new code or a new result reopens a point, a new word does not.
+ * `intent` is what the person wanted, once they rewrote it.
  */
 export function evidenceOf(
   point: ChangePoint,
   fingerprints: Record<string, string>,
   examples: Example[],
   outcomes: Record<string, Outcome>,
+  intent?: string,
 ): string {
   const files = [...new Set(point.files)]
     .sort(byText)
@@ -305,7 +314,7 @@ export function evidenceOf(
       const { expected, result, head } = ownValue(outcomes, id) ?? {};
       return { id, expected, result, actual: head?.actual };
     });
-  return JSON.stringify({ files, results });
+  return JSON.stringify({ files, results, intent });
 }
 
 /** Where a change stands. Only decisions on the current evidence count. */

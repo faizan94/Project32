@@ -4,8 +4,6 @@ export interface TreeEntry {
   /** blob for files, link for symlinks, commit for submodules, tree for folders. */
   type: string;
   sha: string;
-  /** Git file mode, such as 100644, or 100755 for a program. */
-  mode: string;
   path: string;
 }
 
@@ -15,6 +13,6 @@ export async function lsTree(root: string, args: string[]): Promise<TreeEntry[]>
     const tab = record.indexOf('\t');
     const [mode = '', type = '', sha = ''] = record.slice(0, tab).split(' ');
     // A symlink is stored as a blob holding its target path. It is not a file to read.
-    return { type: mode === '120000' ? 'link' : type, sha, mode, path: record.slice(tab + 1) };
+    return { type: mode === '120000' ? 'link' : type, sha, path: record.slice(tab + 1) };
   });
 }

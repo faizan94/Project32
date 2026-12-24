@@ -2,7 +2,7 @@ import { WORKTREE, mergeParts, type MapDoc, type Part } from '@p32/core';
 import { z } from 'zod';
 import { bad } from '../errors.ts';
 import type { Project } from '../project.ts';
-import { itemsOf, line, type Ask } from './answer.ts';
+import { itemsOf, ownWords, type Ask } from './answer.ts';
 import { clip } from './context.ts';
 import { PARTS_SCHEMA, SYSTEM } from './prompts.ts';
 
@@ -50,10 +50,12 @@ export async function draftParts(project: Project, ask: Ask): Promise<Part[]> {
         taken.add(path);
         covers.push(path);
       }
-      const title = line(item.title, 60);
+      const title = ownWords(item.title, 60);
       if (!title || covers.length === 0) return [];
       const id = `part:${item.key.toLowerCase()}`;
-      return [{ id, title, summary: line(item.summary, 200), covers, risky: item.risky, by: 'ai' }];
+      return [
+        { id, title, summary: ownWords(item.summary, 200), covers, risky: item.risky, by: 'ai' },
+      ];
     });
   if (drafts.length === 0) throw bad('The AI named no box for these folders. Try again.');
   return mergeParts(map, old, drafts);

@@ -23,3 +23,11 @@ export function itemsOf<T>(answer: unknown, name: string, item: z.ZodType<T>): T
 /** Text of the AI as one short line. */
 export const line = (text: string, limit = 400): string =>
   text.replace(/\s+/g, ' ').trim().slice(0, limit);
+
+// The prompts forbid these words too. Only a run or a person can say such a thing.
+const CLAIMS =
+  /\b(proven|proved|verified|safe(ly)?|low[- ]risk|no (\w+ )?effects?|not connected)\b/gi;
+
+/** The AI's own words as one short line, without a claim that nobody checked. */
+export const ownWords = (text: string, limit = 400): string =>
+  line(text.replace(CLAIMS, '(claim left out)'), limit);

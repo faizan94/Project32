@@ -5,6 +5,7 @@ import { keys, queryClient } from '../../api/queries.ts';
 import {
   defaultRange,
   filterChoices,
+  nothingOnDisk,
   refChoices,
   sameSides,
   updateBranches,
@@ -62,6 +63,20 @@ it('starts with the current branch against the main one', () => {
   expect(defaultRange(on('work', 'origin/main'), 'DISK').head).toBe('work');
   // No branch is checked out.
   expect(defaultRange(on('', 'main'), 'DISK').head).toBe('DISK');
+});
+
+it('never compares a feature branch with its own copy on the remote', () => {
+  const own = {
+    ...on('work', 'origin/work'),
+    branches: [...on('work', '').branches, branch('origin/work', 'b')],
+  };
+  expect(defaultRange(own, 'DISK')).toEqual({ base: 'origin/main', head: 'work' });
+});
+
+it('says when the files on disk have no changes', () => {
+  expect(nothingOnDisk('origin/main', on('main', 'main'), true)).toContain('nothing changed');
+  expect(nothingOnDisk('origin/main', on('main', 'main'), false)).toBe('');
+  expect(nothingOnDisk('main', refs, true)).toBe('');
 });
 
 it('does not compare a commit with itself', () => {

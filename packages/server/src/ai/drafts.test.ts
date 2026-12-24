@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Part, PartsDraft, ReviewState, WorkRequest } from '@p32/core';
 import { commitAll, git, makeRepo, openApp, tempFolder, writeIn } from '../test-folder.ts';
+import { ownWords } from './answer.ts';
+import { clipPatch } from './context.ts';
 import { draftPoints } from './points.ts';
 
 // Each step reads the whole change with git, which is slow on a busy computer.
@@ -213,16 +215,53 @@ describe('points from the AI', () => {
   });
 });
 
+describe('what the AI got only a part of', () => {
+  it('is named on the point, and its code must be opened', async () => {
+    const { root, answers, draft, aiPoints } = await open();
+    const long = `${'const x = 1;\n'.repeat(1_200)}export const refundEverybody = true;\n`;
+    writeIn(root, 'src/löng file.ts', long);
+    commitAll(root);
+    const files = ['src/a.ts', 'src/b ü.ts', 'src/c.ts'];
+    const asked = answers({ points: [point('Long', ['src/löng file.ts']), point('Rest', files)] });
+    const points = aiPoints((await draft('points')).data);
+    expect(asked[0]?.prompt).not.toContain('refundEverybody');
+    expect(points.find(({ text }) => text === 'Long')?.partlyRead).toEqual(['src/löng file.ts']);
+    expect(points.find(({ text }) => text === 'Rest')).not.toHaveProperty('partlyRead');
+  });
+
+  it('counts every file after the limit of the whole diff', () => {
+    const files = ['a.ts', 'b.ts', 'c.ts'].map((path) => ({
+      ...{ path, status: 'modified' as const, binary: false },
+      ...{ additions: 1, deletions: 0 },
+    }));
+    const part = (path: string, size: number) =>
+      `diff --git a/${path} b/${path}\n${'+x\n'.repeat(size)}`;
+    const patch = part('a.ts', 10) + part('b.ts', 40_000) + part('c.ts', 1);
+    expect(clipPatch(patch, files).partly).toEqual(['b.ts', 'c.ts']);
+    // A name that git writes in another way: nobody can tell which file it is.
+    const odd = `diff --git "a/\\t" "b/\\t"\nnew file mode 100644\n${'+x\n'.repeat(9_000)}`;
+    expect(clipPatch(odd, files).partly).toEqual(['a.ts', 'b.ts', 'c.ts']);
+  });
+});
+
+it('leaves out what the AI may not claim', () => {
+  expect(ownWords('Proven  safe, low-risk and has no side effect.')).toBe(
+    '(claim left out) (claim left out), (claim left out) and has (claim left out).',
+  );
+  expect(ownWords('Unsafe refunds have an effect.')).toBe('Unsafe refunds have an effect.');
+});
+
 describe('examples from the AI', () => {
   const ready = async (intent?: string) => {
     const app = await open(undefined, intent);
     app.answers({
       points: [
-        point('Extra', ['src/a.ts'], { kind: 'extra', worry: 'Secret worry' }),
+        point('Extra', ['src/a.ts'], { kind: 'extra', worry: 'Secret worry, not safe' }),
         point('Asked', ['src/b ü.ts', 'src/c.ts']),
       ],
     });
     const points = app.aiPoints((await app.draft('points')).data);
+    expect(points[0]?.worry).toBe('Secret worry, not (claim left out)');
     return { ...app, points };
   };
 
@@ -253,9 +292,9 @@ describe('examples from the AI', () => {
       },
       {
         answers: [
-          { id: 'c1', expected: '300', why: '' },
-          { id: 'c2', expected: 0, why: '' },
-          { id: 'c4', expected: 'refused', why: '' },
+          { id: 'c1', expected: '300' },
+          { id: 'c2', expected: 0 },
+          { id: 'c4', expected: 'refused' },
         ],
       },
     );
@@ -324,6 +363,28 @@ describe('examples from the AI', () => {
     expect(after.review.examples).toMatchObject([
       { id: first?.id, expected: 0, by: 'person', pointId: after.review.points?.[0]?.id },
     ]);
+  });
+
+  it('keep one that failed, with its result, through new examples and new points', async () => {
+    const { answers, draft, call, reviewId, project } = await ready();
+    answers({ examples: [example('Fails'), example('Not run')] });
+    const { review, version } = (await draft('examples')).data;
+    const [fails] = review.examples ?? [];
+    const run = { exampleId: fails!.id, side: 'head' as const, version, sha: '', at: '', ms: 1 };
+    await project.saveReview({ ...review, runs: [{ ...run, actual: 1, output: '' }] });
+
+    answers({ examples: [example('Fresh')] });
+    const again = (await draft('examples')).data;
+    expect(again.review.examples?.map(({ given }) => given)).toEqual(['Fails', 'Fresh']);
+    expect(again.standing).toMatchObject({ failed: 1, notTried: 1 });
+
+    answers({ points: [point('New words', ['src/a.ts', 'src/b ü.ts', 'src/c.ts'])] });
+    const after = (await draft('points')).data;
+    expect(after.review.examples?.map(({ given }) => given)).toEqual(['Fails']);
+    expect(after.standing).toMatchObject({ failed: 1 });
+    const { markdown } = (await call<{ markdown: string }>('GET', `/reviews/${reviewId}/record`))
+      .data;
+    expect(markdown).toContain('1 failed');
   });
 
   it('are not saved when the second AI fails', async () => {

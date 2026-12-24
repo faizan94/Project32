@@ -110,7 +110,7 @@ export function useWorkspace(): Workspace {
 /** What the person selected, looked up in the map. */
 export type Target = { kind: 'box'; box: Box } | { kind: 'line'; id: string; from: Box; to: Box };
 
-export function findTarget(workspace: Workspace, selection: Selection | null): Target | null {
+function findTarget(workspace: Workspace, selection: Selection | null): Target | null {
   if (!selection) return null;
   if (selection.kind === 'line') {
     const ends = parseLineId(selection.id);

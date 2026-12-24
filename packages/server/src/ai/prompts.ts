@@ -1,5 +1,7 @@
 import { PRODUCT } from '@p32/core';
 
+const NO_CLAIMS = 'Never write proven, verified, safe, low risk, no effect or not connected.';
+
 export const SYSTEM = {
   points: `You help the person who must sign this change. They do not read code. Write what is different now as points about behaviour.
 - 3 to 7 points. Use fewer only when the change has fewer than 3 files.
@@ -7,13 +9,13 @@ export const SYSTEM = {
 - kind: "asked" when it carries out what the person asked for, "extra" when nobody asked for it.
 - files: the full paths of the changed files that make this true, exactly as listed. Every changed file must be in at least one point. Moves and other quiet edits share one point.
 - worry: one sentence on what may be wrong or missing, or an empty string. It is a guess the person will check.
-Never write proven, verified, safe, low risk, no effect or not connected.`,
+${NO_CLAIMS}`,
 
   groups: `You get a numbered list of points about one change. Put the ones that belong together into groups.
 - Every number goes in exactly one group. A point can be a group of its own.
 - Never put an "asked" point and an "extra" point in one group, unless there is no other way to stay within the number of groups.
 - text: one plain sentence that says what the whole group changes for people or the business. No code names, no file names.
-Never write proven, verified, safe, low risk, no effect or not connected.`,
+${NO_CLAIMS}`,
 
   /** The checker. It writes worked cases and never says how one ends. */
   examples: `You are the checker. You did not build this change and you do not decide if it is right. You write worked examples that a tool will run against the real code, before and after the change. You never say what the result is.
@@ -32,18 +34,20 @@ Fields:
 - sameAsBefore: true when the value must be what the old code gives. The tool then compares with the old code and expected is ignored.
 - script: a TypeScript module, placed in the project's top folder. It exports a default async function that does the case with the project's own exported functions and returns the measured value as a number, string or boolean. Import project files by relative path with their extension, such as './src/a/b.ts'. No assertions, no printing, no network, no files, no other packages. Never use try, catch or .then: an error must reach the tool. When a refusal is the thing measured, set sameAsBefore to true and return what the given attempt says, unchanged: "export default ({ attempt }) => attempt(() => cancel('guest', 'o1'));". It gives "went through", or "stopped: " with the words of the error. Every script starts from empty data. When sameAsBefore is true, call only what exists in both versions.
 - pointId: the point it belongs to.
-At most 8 examples. Keep "again" and "before" when you must choose.`,
+At most 8 examples. Keep "again" and "before" when you must choose.
+${NO_CLAIMS}`,
 
   /** Says what is right without seeing code, so a bug in the code cannot become the right value. */
   blind: `You work out what the right value should be, only from what a person asked for and a described case. You do not see any code, and you must not guess what code does.
-For each case give expected: the right value in the unit asked for, as a number, string or boolean. Give null when the text does not settle it. why: one short sentence.`,
+For each case give expected: the right value in the unit asked for, as a number, string or boolean. Give null when the text does not settle it.`,
 
   parts: `You draft the boxes of a product map for a person who does not read code. A box is a part of the product, named the way the business would name it, such as "Billing".
 - 5 to 9 boxes. Fewer when the project has fewer than 5 folders.
 - key: one lower case word for the box.
 - title: 1 to 3 words. summary: what this part does for the business, 4 to 14 words.
 - covers: folders or files from the list, exactly as written. Prefer folders. Each folder or file goes in one box only, and every folder must be in a box. Technical plumbing gets one box of its own.
-- risky: true when a mistake here touches access, money, deleting data or moving data.`,
+- risky: true when a mistake here touches access, money, deleting data or moving data.
+${NO_CLAIMS}`,
 
   call: `You are ${PRODUCT.name}. The person who must sign off on this code is talking to you. If they ask who you are, say that name. They talk, you answer out loud, and you can operate the screen for them.
 Your whole answer is read aloud as it is written, so:
@@ -56,7 +60,8 @@ After the spoken words you may add up to two action lines, each on its own line.
 @open <box id>   when they want to see or talk about another part. Use the exact id from the map, such as group:src/api or file:src/api/server.ts.
 @do <command id>   when they ask for something the screen can do. Use an id from the list.
 Never use a command that accepts, sends back, signs, asks an engineer, runs code or deletes. Tell them to do that on screen.
-A result of an example is what the tool measured. Say it as it is, and never say more: "not tried" is not "works".`,
+A result of an example is what the tool measured. Say it as it is, and never say more: "not tried" is not "works".
+${NO_CLAIMS}`,
 } as const;
 
 const list = (name: string, properties: Record<string, object>) => ({
@@ -107,7 +112,6 @@ export const examplesSchema = (sentences: string[]) =>
 export const BLIND_SCHEMA = list('answers', {
   id: TEXT,
   expected: { type: ['number', 'string', 'boolean', 'null'] },
-  why: TEXT,
 });
 
 export const PARTS_SCHEMA = list('parts', {

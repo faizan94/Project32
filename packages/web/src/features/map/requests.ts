@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ViewRequest = 'fit' | 'in' | 'out';
+type ViewRequest = 'fit' | 'in' | 'out';
 
 /** What a command outside the map asked for. The number makes the same request count twice. */
 export const useViewRequest = create<{ count: number; kind: ViewRequest }>(() => ({

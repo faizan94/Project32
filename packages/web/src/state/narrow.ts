@@ -14,7 +14,7 @@ function subscribe(onChange: () => void): () => void {
 export const useIsNarrow = (): boolean => useSyncExternalStore(subscribe, () => query.matches);
 
 export const INSPECTOR_MIN = 340;
-/** Kept free next to the inspector in a narrow window: the review panel and a piece of map. */
+/** Kept free next to the inspector in a narrow window: the list of changes and a piece of map. */
 const KEEP_FREE = 560;
 
 export function useInspectorWidth(): number {

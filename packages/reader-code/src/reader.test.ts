@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { fileId, groupId, lineId, MapDocSchema, ROOT_ID } from '@p32/core';
 import type { MapDoc } from '@p32/core';
 import { expect, test } from 'vitest';
-import { createCodeReader, createDiskSource, isMapped } from './index.ts';
+import { isMapped } from './filter.ts';
+import { createCodeReader, createDiskSource } from './index.ts';
 import { memorySource } from './memory-source.ts';
 
 const readFiles = (files: Record<string, string>) => createCodeReader().read(memorySource(files));

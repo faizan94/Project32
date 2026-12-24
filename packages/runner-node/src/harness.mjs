@@ -1,50 +1,76 @@
 // Runs inside the child process, before any code of the project. It switches off what an example
-// may not do, runs the script, and prints a mark with the value. A seat belt, not a sandbox.
-import childProcess from 'node:child_process';
-import dgram from 'node:dgram';
-import dns from 'node:dns';
+// may not do, runs the script, and prints a mark with the value. A seat belt, not a sandbox: this
+// file and the code share one process. Code written to attack it can still change built-in
+// functions the harness or Node uses, and forge its own value or look for a way out that way.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import Module, { registerHooks, syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
+import os from 'node:os';
 import { pathToFileURL } from 'node:url';
-import workers from 'node:worker_threads';
 
 const [node, , file, mark] = process.argv;
 // The code under test must not see the mark, or it could print a value of its own.
 process.argv = [node, file];
 const print = process.stdout.write.bind(process.stdout);
-const exit = process.exit.bind(process);
+const end = process.reallyExit.bind(process);
+const { stringify } = JSON;
 
 /** The first thing that was refused. A script may catch the error, but its value is then no result. */
 let refused;
 const DENIED = {
   FileSystemWrite: 'write a file',
   FileSystemRead: 'read a file outside the project',
-  ChildProcess: 'start another program',
-  WorkerThreads: 'start another thread',
 };
 const note = (error) => {
   if (error?.code === 'ERR_ACCESS_DENIED') refused ??= DENIED[error.permission] ?? 'leave the copy';
 };
-const off = (what) =>
-  function () {
-    refused ??= what;
-    throw Object.assign(new Error(`Not allowed while examples run: ${what}.`), {
-      code: 'ERR_ACCESS_DENIED',
-    });
-  };
+const refuse = (what) => {
+  refused ??= what;
+  throw Object.assign(new Error(`Not allowed while examples run: ${what}.`), {
+    code: 'ERR_ACCESS_DENIED',
+  });
+};
+const off = (what) => () => refuse(what);
 
-const NETWORK = 'use the network';
-net.Socket.prototype.connect = off(NETWORK);
-net.Server.prototype.listen = off(NETWORK);
-dgram.createSocket = off(NETWORK);
-for (const api of [dns, dns.promises, dns.Resolver.prototype, dns.promises.Resolver.prototype])
-  for (const name of Object.getOwnPropertyNames(api))
-    if (/^(lookup|resolve|reverse)/.test(name)) api[name] = off(NETWORK);
-workers.Worker = off(DENIED.WorkerThreads);
+// Only these parts of Node can be loaded. The others reach files (node:sqlite), programs or the
+// network in ways that the permissions of Node do not cover.
+const ALLOWED = new Set(
+  (
+    'assert assert/strict async_hooks buffer console constants crypto diagnostics_channel events ' +
+    'fs fs/promises module os path path/posix path/win32 perf_hooks punycode querystring readline ' +
+    'stream stream/consumers stream/promises stream/web string_decoder timers timers/promises tty ' +
+    'url util util/types zlib'
+  )
+    .split(' ')
+    .map((name) => `node:${name}`),
+);
+registerHooks({
+  resolve(specifier, context, next) {
+    const found = next(specifier, context);
+    if (found.url.startsWith('node:') && !ALLOWED.has(found.url)) refuse(`use ${found.url}`);
+    return found;
+  },
+});
+// Hooks added later would run before this one.
+Module.registerHooks = Module.register = off('change how files are loaded');
+
+const PROGRAMS = 'control a program';
+for (const name of ['kill', '_kill', '_debugProcess', 'execve', 'abort', 'dlopen'])
+  Object.defineProperty(process, name, { value: off(PROGRAMS) });
+for (const name of ['binding', '_linkedBinding', 'getBuiltinModule'])
+  Object.defineProperty(process, name, { value: off('use the inside of Node') });
+for (const name of ['exit', 'reallyExit'])
+  Object.defineProperty(process, name, { value: off('end the run early') });
+// The report shows the mark.
+for (const name of ['ppid', 'report']) Object.defineProperty(process, name, { value: undefined });
+os.setPriority = off(PROGRAMS);
+crypto.setEngine = off(PROGRAMS);
+// fetch does not load a module, but it does connect.
+net.Socket.prototype.connect = off('use the network');
 
 // Node refuses these itself. This only remembers that it did.
-for (const api of [fs, fs.promises, childProcess])
+for (const api of [fs, fs.promises])
   for (const [name, original] of Object.entries(api)) {
     if (typeof original !== 'function' || /^[A-Z_]/.test(name)) continue;
     const watched = function (...args) {
@@ -110,4 +136,4 @@ try {
   note(error);
   answer = { error: String(error?.message ?? error), code: error?.code };
 }
-print(`\n${mark}${JSON.stringify({ ...answer, refused })}\n`, () => exit(0));
+print(`\n${mark}${stringify({ ...answer, refused })}\n`, () => end(0));

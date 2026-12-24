@@ -4,13 +4,15 @@ import {
   PointVerdictSchema,
   ValueSchema,
   hasTwoAnswers,
+  named,
   ownValue,
+  pointText,
   type ChangePoint,
   type Review,
 } from '@p32/core';
 import { HttpError, bad, missing } from '../errors.ts';
 import { needsCode, type Project, type ReviewChange } from '../project.ts';
-import { createReviewing, mustBeOpen, named, now, parse } from '../reviewing.ts';
+import { createReviewing, mustBeOpen, now, parse } from '../reviewing.ts';
 
 const EditBody = z.object({
   text: z
@@ -128,7 +130,9 @@ export function pointRoutes(project: Project): Hono {
       const served = ownValue(review.served?.points ?? {}, id);
       if (!served) throw conflict('Look at this point first, then decide.');
       if (!body.evidence || body.evidence !== served || body.evidence !== current)
-        throw conflict('The code or a result changed since you looked. Look again, then decide.');
+        throw conflict(
+          'The code, a result or what you wanted changed since you looked. Look again, then decide.',
+        );
       if (body.verdict === 'accepted') checkAccept(review, found, point, body.note);
 
       const decision = {
@@ -143,7 +147,7 @@ export function pointRoutes(project: Project): Hono {
       return note(review, {
         type: 'decision',
         target: id,
-        detail: `${body.verdict}: ${point.text}${body.note ? ` Note: ${body.note}` : ''}`,
+        detail: `${body.verdict}: ${pointText(point)}${body.note ? ` Note: ${body.note}` : ''}`,
       });
     }),
   );

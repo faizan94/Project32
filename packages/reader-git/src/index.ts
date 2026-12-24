@@ -11,7 +11,7 @@ import { currentBranch, defaultBase, findCommit, listRefs } from './refs.ts';
 import { LOOSE_PATHS, alsoReadObjects, git, gitMaybe, keepNoHistory, historyOf } from './run.ts';
 import { commitSource, type GitFileSource } from './source.ts';
 
-export type { Comparison, DiskEntry, FileText, GitFileSource, SnapshotCheck };
+export type { Comparison, DiskEntry, FileText };
 export { insidePath } from './files.ts';
 
 export interface Git {

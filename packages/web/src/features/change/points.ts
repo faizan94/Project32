@@ -1,8 +1,10 @@
 import {
   type ChangePoint,
-  type Example,
+  type FileChange,
   hasTwoAnswers,
   ownValue,
+  type Part,
+  partOf,
   type PointEvidence,
   pointOrder,
   type ReviewState,
@@ -45,7 +47,7 @@ export function whyNoDecision(
   if (state.review.approval) return 'This change is closed.';
   if (!shown) return 'The evidence is not on screen yet.';
   if (shown.evidence !== ownValue(state.evidence, shown.point.id))
-    return 'The code or a result changed. Look at this point again.';
+    return 'Something changed: the code, a result or what you wanted. Look at this point again.';
   const left = verdict === 'accepted' ? codeToSee(shown, state).length : 0;
   return left > 0 ? `Open the code of ${plural(left, 'more file')} first.` : '';
 }
@@ -65,17 +67,42 @@ export const sentBackNote = (points: ChangePoint[]): string =>
     .map(({ text, decision }) => `- ${text}${decision?.note ? `\n  ${decision.note}` : ''}`)
     .join('\n');
 
-export const examplesOf = (state: ReviewState, pointId: string): Example[] =>
-  (state.review.examples ?? []).filter((example) => example.pointId === pointId);
-
 const WORST_FIRST = { failed: 0, 'not tried': 1, passed: 2 };
 
 /** A failed example must not stand below the ones that passed. */
 export const worstFirst = ({ examples }: PointEvidence): PointEvidence['examples'] =>
   examples.toSorted((a, b) => WORST_FIRST[a.outcome.result] - WORST_FIRST[b.outcome.result]);
 
-/** Evidence is kept by its hash, and a decision or a label does not change the hash. */
-export const withDecision = (
-  shown: PointEvidence,
-  { decision, label }: ChangePoint,
-): PointEvidence => ({ ...shown, point: { ...shown.point, decision, label } });
+/** Evidence is kept by its hash, and new words, a decision or a label do not change the hash. */
+export const withPoint = (shown: PointEvidence, point: ChangePoint): PointEvidence => ({
+  ...shown,
+  point,
+});
+
+/**
+ * True when the AI wrote this for earlier code or an earlier wish. Known from an example that ran
+ * on other code, or from a decision that no longer counts while no result could have changed.
+ */
+export function isFromBefore({ id, by }: ChangePoint, state: ReviewState): boolean {
+  if (by !== 'ai' || state.review.approval) return false;
+  const { examples = [], runs = [] } = state.review;
+  const own = new Set(examples.filter(({ pointId }) => pointId === id).map((item) => item.id));
+  if (runs.some((run) => own.has(run.exampleId) && run.version !== state.version)) return true;
+  return own.size === 0 && state.standing.stale.includes(id);
+}
+
+/** Who marked the risky parts a point touches. A part the person changed is the person's. */
+export function whoMarked(
+  point: ChangePoint,
+  state: ReviewState,
+  files: FileChange[],
+  parts: Part[],
+): 'person' | 'ai' | null {
+  if (!state.needsEngineer.includes(point.id)) return null;
+  const isTheirs = files
+    .filter(({ path }) => point.files.includes(path))
+    .flatMap(({ path, oldPath }) => (oldPath === undefined ? [path] : [path, oldPath]))
+    .map((path) => partOf(parts, path))
+    .some((part) => part?.risky && part.by === 'person');
+  return isTheirs ? 'person' : 'ai';
+}

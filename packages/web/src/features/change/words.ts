@@ -39,11 +39,13 @@ export function rightText(example: Example, expected: Value | undefined): string
   return example.sameAsBefore ? 'the same as before' : valueText(example.expected);
 }
 
-/** Every changed file is in a point, or it is said how many are not. */
+/** Which files are in a point. It is known per file only, so it never says the points tell all. */
 export function filesLine(total: number, { notCovered }: Pick<Standing, 'notCovered'>): string {
-  const files = `${plural(total, 'file')} changed.`;
-  if (notCovered.length === 0) return `${files} ${total === 1 ? 'It is' : 'All'} in a point.`;
-  return `${files} ${notCovered.length} in no point.`;
+  const missing =
+    notCovered.length === 0
+      ? 'Every changed file is in a point.'
+      : `${notCovered.length} in no point.`;
+  return `${plural(total, 'file')} changed. ${missing} A point may not mention everything in its files.`;
 }
 
 /** What was tried, for the line above the sign button. */

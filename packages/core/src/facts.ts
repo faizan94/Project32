@@ -1,5 +1,5 @@
 import { fileId, type Gap, type MapDoc } from './map.ts';
-import { counted } from './words.ts';
+import { counted, named } from './words.ts';
 
 /** Files that import this one. null when the reader cannot know: not a file it can parse. */
 export function importersOf(map: MapDoc, path: string): string[] | null {
@@ -11,11 +11,20 @@ export function importersOf(map: MapDoc, path: string): string[] | null {
   return [...new Set(from)].sort();
 }
 
-/** "12 Go files and 1 Vue file were not read. 1 file could not be parsed." '' when all was read. */
+/** "This file could not be parsed." '' when the reader read it. */
+export function unreadWords(map: MapDoc, path: string): string {
+  const gap = map.gaps?.find((item) => item.path === path && item.reason !== 'unresolved');
+  if (!gap) return '';
+  if (gap.reason === 'language') return `This file was not read: ${gap.detail ?? 'other'}.`;
+  return `This file could not be ${gap.reason === 'parse' ? 'parsed' : 'opened'}.`;
+}
+
+/** "2 Go files were not read: a.go, b.go. 1 file could not be parsed: c.ts." '' when all was read. */
 export function gapWords(map: MapDoc): string {
   const gaps = map.gaps ?? [];
-  const files = (reason: Gap['reason']): number =>
-    new Set(gaps.filter((gap) => gap.reason === reason).map((gap) => gap.path)).size;
+  const paths = (reason: Gap['reason']): string[] => [
+    ...new Set(gaps.filter((gap) => gap.reason === reason).map((gap) => gap.path)),
+  ];
 
   const languages = new Map<string, number>();
   for (const { reason, detail = 'other' } of gaps)
@@ -28,11 +37,18 @@ export function gapWords(map: MapDoc): string {
   if (unread.length > 0) {
     const last = unread.pop();
     const list = unread.length > 0 ? `${unread.join(', ')} and ${last}` : last;
-    out.push(`${list} ${list?.startsWith('1 ') && unread.length === 0 ? 'was' : 'were'} not read.`);
+    const were = list?.startsWith('1 ') && unread.length === 0 ? 'was' : 'were';
+    out.push(`${list} ${were} not read: ${named(paths('language'))}.`);
   }
-  if (files('unreadable')) out.push(`${counted(files('unreadable'), 'file')} could not be opened.`);
-  if (files('parse')) out.push(`${counted(files('parse'), 'file')} could not be parsed.`);
+  const [closed, broken] = [paths('unreadable'), paths('parse')];
+  if (closed.length > 0)
+    out.push(`${counted(closed.length, 'file')} could not be opened: ${named(closed)}.`);
+  if (broken.length > 0)
+    out.push(`${counted(broken.length, 'file')} could not be parsed: ${named(broken)}.`);
   const imports = gaps.filter((gap) => gap.reason === 'unresolved').length;
-  if (imports) out.push(`${counted(imports, 'import')} could not be followed.`);
+  if (imports > 0)
+    out.push(
+      `${counted(imports, 'import')} could not be followed, in ${named(paths('unresolved'))}.`,
+    );
   return out.join(' ');
 }

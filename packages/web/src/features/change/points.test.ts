@@ -1,14 +1,27 @@
+import type { FileChange, Part } from '@p32/core';
 import { describe, expect, it } from 'vitest';
-import { evidence, example, failed, point, stateOf } from './fixtures.ts';
+import {
+  decided,
+  evidence,
+  example,
+  failed,
+  passed,
+  point,
+  standing,
+  stateOf,
+} from './fixtures.ts';
+import { importWords } from './PointFiles.tsx';
 import {
   codeToSee,
+  isFromBefore,
   nextOpen,
   orderedPoints,
   pickPoint,
   sentBackNote,
   whyNoDecision,
   whyNote,
-  withDecision,
+  whoMarked,
+  withPoint,
   worstFirst,
 } from './points.ts';
 
@@ -67,7 +80,6 @@ describe('a decision', () => {
 });
 
 it('asks for a note when an example failed, or when the AI has two answers', () => {
-  const passed = { result: 'passed', why: '' } as const;
   expect(whyNote({ examples: [{ example: example('x', 'a'), outcome: failed }] })).toContain(
     'failed',
   );
@@ -77,20 +89,13 @@ it('asks for a note when an example failed, or when the AI has two answers', () 
 });
 
 it('starts the last note with what was sent back', () => {
-  const decision = {
-    verdict: 'sent back',
-    note: 'Month two is billed.',
-    by: '',
-    at: '',
-    evidence: '',
-  } as const;
+  const decision = decided('sent back', 'Month two is billed.');
   expect(sentBackNote([point('a', { decision }), point('b')])).toBe(
     '- Point a\n  Month two is billed.',
   );
 });
 
 it('shows the failed example of a point first, and keeps the order of the others', () => {
-  const passed = { result: 'passed', why: '' } as const;
   const examples = [
     { example: example('x', 'a'), outcome: passed },
     { example: example('y', 'a'), outcome: passed },
@@ -103,10 +108,45 @@ it('shows the failed example of a point first, and keeps the order of the others
   ]);
 });
 
-it('shows the decision of now on evidence that was read before it', () => {
-  const decision = { verdict: 'accepted', note: '', by: '', at: '', evidence: 'e1' } as const;
-  const before = evidence(point('a'));
-  expect(withDecision(before, point('a', { decision })).point.decision).toEqual(decision);
-  const decided = evidence(point('a', { decision }));
-  expect(withDecision(decided, point('a')).point.decision).toBeUndefined();
+it('shows the words and the decision of now on evidence that was read before them', () => {
+  const edited = point('a', { text: 'My words', by: 'person', decision: decided('accepted') });
+  expect(withPoint(evidence(point('a')), edited).point).toEqual(edited);
+});
+
+it('knows a point the AI wrote for an earlier version', () => {
+  const a = point('a');
+  const ran = (version: string) => ({
+    examples: [example('x', 'a')],
+    runs: [{ exampleId: 'x', version }],
+  });
+  expect(isFromBefore(a, stateOf([a], { review: ran('v0') }))).toBe(true);
+  expect(isFromBefore(a, stateOf([a], { review: ran('v1') }))).toBe(false);
+  const stale = { standing: standing({ stale: ['a'] }) };
+  expect(isFromBefore(a, stateOf([a], stale))).toBe(true);
+  // Here only a result may have changed.
+  expect(isFromBefore(a, stateOf([a], { ...stale, review: ran('v1') }))).toBe(false);
+  expect(isFromBefore(point('a', { by: 'person' }), stateOf([a], stale))).toBe(false);
+});
+
+it('tells a part the person marked from one the AI marked', () => {
+  const a = point('a');
+  const files = [{ path: 'a.ts', oldPath: 'old/a.ts' }] as FileChange[];
+  const part = (by: Part['by'], cover: string): Part => ({
+    id: cover,
+    title: '',
+    summary: '',
+    covers: [cover],
+    risky: true,
+    by,
+  });
+  const state = stateOf([a], { needsEngineer: ['a'] });
+  expect(whoMarked(a, state, files, [part('ai', 'a.ts')])).toBe('ai');
+  expect(whoMarked(a, state, files, [part('ai', 'a.ts'), part('person', 'old')])).toBe('person');
+  expect(whoMarked(a, stateOf([a]), files, [part('person', 'a.ts')])).toBeNull();
+});
+
+it('says why a file was not read instead of who imports it', () => {
+  const file = { path: 'a.go', status: 'modified', importedBy: [] } as const;
+  expect(importWords({ ...file, importedBy: [] })).toBe('No file imports it');
+  expect(importWords({ ...file, importedBy: [], unread: 'Not read.' })).toBe('Not read.');
 });

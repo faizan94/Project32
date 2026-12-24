@@ -40,15 +40,15 @@ export function Shell() {
             {target && <Inspector target={target} workspace={state.workspace} />}
           </>
         )}
+        <ToastHost right={covered} />
       </div>
       <Slot name="talk" props={{}} />
       <Slot name="overlay" props={{}} />
-      <ToastHost right={covered} />
     </div>
   );
 }
 
-/** What is on screen can be old, and a verdict on old code is worth nothing. So say it. */
+/** What is on screen can be old, and a decision on old code is worth nothing. So say it. */
 function Stale({ error, retry }: { error: string; retry: () => void }) {
   return (
     <div

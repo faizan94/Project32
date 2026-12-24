@@ -1,6 +1,6 @@
 import type { ReviewSummary } from '@p32/core';
 
-export interface HomeLists {
+interface HomeLists {
   /** Open changes: with a failed example first, then with open points, then the rest. */
   needsYou: ReviewSummary[];
   done: ReviewSummary[];

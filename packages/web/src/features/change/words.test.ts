@@ -41,8 +41,10 @@ describe('the sign button', () => {
 });
 
 it('says that no file is left out, or how many are', () => {
-  expect(filesLine(8, { notCovered: [] })).toBe('8 files changed. All in a point.');
-  expect(filesLine(8, { notCovered: ['a', 'b'] })).toBe('8 files changed. 2 in no point.');
+  expect(filesLine(8, { notCovered: [] })).toBe(
+    '8 files changed. Every changed file is in a point. A point may not mention everything in its files.',
+  );
+  expect(filesLine(8, { notCovered: ['a', 'b'] })).toContain('2 in no point.');
 });
 
 it('counts the examples and the points without a result', () => {

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { storageKey } from './storageKey.ts';
 
-export type Theme = 'dark' | 'light';
+type Theme = 'dark' | 'light';
 export type VoiceSpeed = 'slow' | 'normal' | 'fast';
 
 interface Settings {

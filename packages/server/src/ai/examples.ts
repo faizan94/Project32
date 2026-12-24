@@ -1,15 +1,17 @@
 import {
   ValueSchema,
   kindOf,
+  outcomeOf,
   type ChangePoint,
   type Example,
   type FileChange,
   type Review,
+  type Run,
   type Value,
 } from '@p32/core';
 import { z } from 'zod';
 import type { Project } from '../project.ts';
-import { itemsOf, line, type Ask } from './answer.ts';
+import { itemsOf, line, ownWords, type Ask } from './answer.ts';
 import { changeText, codeAround } from './context.ts';
 import { BLIND_SCHEMA, SYSTEM, examplesSchema } from './prompts.ts';
 
@@ -32,6 +34,14 @@ const BlindItem = z.object({ id: z.string(), expected: ValueSchema });
 /** What the examples are filed under. An asked point first, so nothing is lost. */
 export const mainPoint = (points: ChangePoint[]): ChangePoint | undefined =>
   points.find((point) => kindOf(point) === 'asked') ?? points[0];
+
+/** What a new draft may not take away: what the person set, and what ever failed. */
+export const mustStay = (example: Example, runs: Run[] = []): boolean =>
+  example.by === 'person' ||
+  runs.some(
+    ({ exampleId, version }) =>
+      exampleId === example.id && outcomeOf(example, runs, version).result === 'failed',
+  );
 
 /**
  * Worked cases for a change, each with a script that gives one value. Nothing is run here.
@@ -57,7 +67,7 @@ export async function draftExamples(
           `# Examples that are there already, do not write them again\n${kept.map(({ given }) => `- ${given}`).join('\n')}`,
         ]
       : []),
-    `# The change\n${await changeText(project, review, files)}`,
+    `# The change\n${(await changeText(project, review, files)).text}`,
     await codeAround(project, review, files),
     // Last, and marked: placed first, the AI took these for the wish and checked them instead.
     `# Points, only for pointId\nThese say what the code does now. They are not what the person asked for, and they can be wrong.\n${[...ids].map(([id, { text }]) => `- ${id}: ${text}`).join('\n')}`,
@@ -77,8 +87,8 @@ export async function draftExamples(
       id: newId(),
       pointId: (ids.get(item.pointId) ?? mainPoint(points))?.id ?? '',
       sentence: line(item.sentence),
-      given: line(item.given),
-      measure: line(item.measure),
+      given: ownWords(item.given),
+      measure: ownWords(item.measure),
       ...(blind !== undefined && { blind }),
       by: 'ai',
       at,

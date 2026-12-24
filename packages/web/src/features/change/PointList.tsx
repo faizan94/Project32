@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { go } from '../../state/place.ts';
 import { MarkBadge } from './MarkBadge.tsx';
 import { pointMarks } from './marks.ts';
+import { useWhoMarked } from './useWhoMarked.ts';
 
 interface PointListProps {
   points: ChangePoint[];
@@ -27,6 +28,7 @@ interface PointRowProps {
 }
 
 function PointRow({ point, current, state }: PointRowProps) {
+  const engineer = useWhoMarked(point, state);
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!current) return;
@@ -52,7 +54,7 @@ function PointRow({ point, current, state }: PointRowProps) {
           {point.text}
         </span>
         <span className="flex flex-wrap gap-1">
-          {pointMarks(point, state).map((mark) => (
+          {pointMarks(point, state, engineer).map((mark) => (
             <MarkBadge key={mark.label} mark={mark} />
           ))}
         </span>

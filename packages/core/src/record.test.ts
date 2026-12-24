@@ -164,26 +164,48 @@ describe('reviewRecord', () => {
       '- Code written by: Ann, Bob',
       '- Points: 3. Accepted 1, sent back 0, waiting for an engineer 0, open 2. Examples: 0 passed, 1 failed, 2 not tried. Files no point speaks about: 1.',
       '- Decision: accepted by Me on now. Note: Known.',
-      '- Decision: accepted by Me on now. The code or a result changed since, so it does not count.',
+      '- Decision: accepted by Me on now. The code, a result or the intent changed since, so it does not count.',
       '- Asked for: AI guess: yes',
       '- AI guess of what may be wrong: It may charge twice.',
       '- Files: b.ts (renamed, from pay/b.ts, +1 -0)',
       '| Given fails: cents | 0 | - | 300 | failed | AI guess |',
       '| Given crashes: cents | 0 | - | stopped: needs the package x | not tried | AI guess |',
       '| Given two: cents | 0 or 300 | - | 0 | not tried | AI guess |',
-      '- No tried example: Text q',
+      '- No tried example: AI guess: Text q',
       '- Not tried: Given crashes: cents. It stopped: needs the package x',
       '- Files no point speaks about: c.ts',
       '- Missing on the map: 1 Go file was not read.',
-      '- AI guess: It may charge twice. Point: Text p Decision: accepted by Me on now. Note: Known.',
+      '- AI guess: It may charge twice. Point: AI guess: Text p Decision: accepted by Me on now. Note: Known.',
       '- AI guess: Tax is gone. A new draft replaced this point on then.',
     ])
       expect(text.split('\n')).toContain(line);
     expect(text).toContain('- Needs engineer: touches Billing. No engineer was checked');
     // What failed comes first.
-    expect(text).toContain('### 1. Text p');
+    expect(text).toContain('### 1. AI guess: Text p');
     expect(text).not.toContain('Earlier verdicts');
     expect(reviewRecord(state, files, [pay], ['Ann', 'Bob'])).toBe(text);
+  });
+
+  it('names code that was not opened or read in full, and never claims to be complete', () => {
+    const files = [change('a.ts'), change('b.ts')];
+    const record = (served: string, more: Partial<ChangePoint> = {}, warnings: string[] = []) => {
+      const points = [point('p', { files: ['a.ts', 'b.ts'], ...more })];
+      const review = reviewOf({
+        points,
+        examples: [example('e')],
+        runs: [run('e', { actual: 0 })],
+        served: { files: { 'a.ts': 'f', 'b.ts': served }, points: {} },
+      });
+      return reviewRecord(stateOf(review, files, { warnings }), files, []);
+    };
+    const partly = record('old', { partlyRead: ['b.ts'] }, ['Left out: lib.']);
+    expect(partly).toContain('- Code not opened: b.ts (modified, +1 -0)\n');
+    expect(partly).toContain('- Read in part by the AI: b.ts (modified, +1 -0)\n');
+    expect(partly).toContain('- Left out: lib.\n');
+    const full = record('f', { by: 'person' });
+    expect(full).not.toContain('Code not opened');
+    expect(full).toContain('### 1. Text p');
+    expect(full).toContain('That does not mean all was checked.');
   });
 
   it('says that files on disk have no author', () => {

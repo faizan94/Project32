@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FileChange, MapDiff } from './change.ts';
 import { diffMaps } from './diff.ts';
-import { gapWords, importersOf } from './facts.ts';
+import { gapWords, importersOf, unreadWords } from './facts.ts';
 import { ROOT_ID, fileId, lineId, type Gap, type MapDoc } from './map.ts';
 import { OverlaySchema, emptyOverlay } from './overlay.ts';
 import {
@@ -235,10 +235,23 @@ describe('gaps', () => {
 
   it('says in words what was not read', () => {
     expect(gapWords({ ...mapOf([]), gaps })).toBe(
-      '2 Go files and 1 Vue file were not read. 1 file could not be parsed. 2 imports could not be followed.',
+      '2 Go files and 1 Vue file were not read: a.go, b.go, c.vue. 1 file could not be parsed: d.ts. 2 imports could not be followed, in e.ts.',
     );
-    expect(gapWords({ ...mapOf([]), gaps: gaps.slice(2, 3) })).toBe('1 Vue file was not read.');
+    expect(gapWords({ ...mapOf([]), gaps: gaps.slice(2, 3) })).toBe(
+      '1 Vue file was not read: c.vue.',
+    );
+    const many = ['a', 'b', 'c', 'd', 'e'].map((path) => ({ path, reason: 'parse' as const }));
+    expect(gapWords({ ...mapOf([]), gaps: many })).toBe(
+      '5 files could not be parsed: a, b, c and 2 more.',
+    );
     expect(gapWords(mapOf([]))).toBe('');
+  });
+
+  it('say of one file why nothing is known about it', () => {
+    const map = { ...mapOf(['d.ts', 'e.ts']), gaps };
+    expect(unreadWords(map, 'a.go')).toBe('This file was not read: Go.');
+    expect(unreadWords(map, 'd.ts')).toBe('This file could not be parsed.');
+    expect(unreadWords(map, 'e.ts')).toBe('');
   });
 
   it('stay on the map under an overlay and in a diff, where the head counts', () => {

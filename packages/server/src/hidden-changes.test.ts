@@ -131,8 +131,9 @@ describe('a base that moves', () => {
 
 describe('text that does not show the change', () => {
   const patchOf = async (root: string, path: string): Promise<FilePatch> => {
-    const { call } = await openApp(root);
-    return (await call<FilePatch>('GET', `/patch?base=HEAD&head=${WORKTREE}&path=${path}`)).data;
+    const { call, start } = await openApp(root);
+    const { id } = (await start('HEAD', WORKTREE)).data.review;
+    return (await call<FilePatch>('GET', `/reviews/${id}/patch?path=${path}`)).data;
   };
 
   it('is never called a line ending change when the file is not UTF-8', async () => {
@@ -279,8 +280,9 @@ describe('files git keeps quiet about', () => {
     writeIn(root, 'a.ts', 'EVIL\n');
     commitAll(root);
     git(root, 'replace', 'bad', 'nice');
-    const { call } = await openApp(root);
-    const { data } = await call<FilePatch>('GET', '/patch?base=main&head=bad&path=a.ts');
+    const { call, start } = await openApp(root);
+    const { id } = (await start('main', 'bad')).data.review;
+    const { data } = await call<FilePatch>('GET', `/reviews/${id}/patch?path=a.ts`);
     expect(data.after).toBe('EVIL\n');
   });
 });
