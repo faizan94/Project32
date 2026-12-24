@@ -4,3 +4,4 @@ dist
 .p32/
 .env
 plans/
+DECISIONS.md
