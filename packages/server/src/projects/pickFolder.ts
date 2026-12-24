@@ -32,7 +32,9 @@ let open = false;
  * Shows the system's own folder dialog and gives the chosen path, or null when it was closed.
  * The system dialog is used so the server never has to list the person's folders for a web page.
  */
-export async function pickFolder(command = dialogCommand(process.platform)): Promise<string | null> {
+export async function pickFolder(
+  command = dialogCommand(process.platform),
+): Promise<string | null> {
   if (!command) throw new Error('This system has no folder dialog. Type the path instead.');
   if (open) throw new Error('The folder dialog is already open. Look for it behind this window.');
   open = true;

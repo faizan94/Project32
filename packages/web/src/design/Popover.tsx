@@ -6,10 +6,21 @@ interface PopoverProps {
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: 'left' | 'right';
+  /** Give both to open it from somewhere else too. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function Popover({ trigger, children, align = 'left' }: PopoverProps) {
-  const [open, setOpen] = useState(false);
+export function Popover({
+  trigger,
+  children,
+  align = 'left',
+  open: given,
+  onOpenChange,
+}: PopoverProps) {
+  const [own, setOwn] = useState(false);
+  const open = given ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -31,7 +42,7 @@ export function Popover({ trigger, children, align = 'left' }: PopoverProps) {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
   return (
     <div ref={ref} className="relative">
       {trigger({ open, toggle: () => setOpen(!open) })}

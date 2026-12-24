@@ -19,7 +19,9 @@ import type {
   ModelList,
   NewReview,
   Overlay,
+  OpenProjectRequest,
   ProjectInfo,
+  ProjectList,
   PullRequestRefs,
   RefList,
   ReviewEdit,
@@ -29,6 +31,7 @@ import type {
   StreamEvent,
   VerdictRequest,
 } from '@p32/core';
+import { PROJECT_HEADER } from '@p32/core';
 import { readEvents } from './sse.ts';
 
 /** An answer of the server that says no. The status tells what kind of no. */
@@ -52,11 +55,17 @@ function url(path: string, params: Params = {}): string {
 const isApiError = (body: unknown): body is ApiError =>
   typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string';
 
+let folder: string | null = null;
+
 /** Sends a request. A failed one throws with the text the server gave. */
 async function send(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(path, init);
+    const headers = new Headers(init.headers);
+    if (folder) headers.set(PROJECT_HEADER, folder);
+    response = await fetch(path, { ...init, headers });
+    // The folder this page was loaded for. It never changes while the page lives.
+    folder ??= response.headers.get(PROJECT_HEADER);
   } catch (error) {
     if (init.signal?.aborted) throw error;
     throw new Error('The local server does not answer. Is it running?', { cause: error });
@@ -111,6 +120,11 @@ const review = (id: string): string => `/reviews/${encodeURIComponent(id)}`;
 /** One function for every route in core/api.ts. */
 export const api = {
   project: () => get<ProjectInfo>('/project'),
+  projects: () => get<ProjectList>('/projects'),
+  /** Answers when the person closes the system's folder window. null when nothing was chosen. */
+  pickFolder: (signal: AbortSignal) =>
+    write<{ path: string | null }>('POST', '/projects/pick', {}, signal),
+  openProject: (body: OpenProjectRequest) => write<ProjectList>('POST', '/projects/open', body),
   refs: () => get<RefList>('/refs'),
   saveSnapshot: (note: string) => write<RefList>('POST', '/snapshots', { note }),
   map: (ref?: string) => get<MapDoc>('/map', { ref }),

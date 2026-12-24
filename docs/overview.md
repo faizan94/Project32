@@ -68,6 +68,7 @@ All AI calls go through the `Worker` contract. Each request gets the whole map i
 - "Describe these boxes" lets the AI write one line per box, marked as AI text. It never runs on its own and never replaces a line a person wrote.
 - The Uses tab lists what a box uses and what uses it, in the whole project. A box shows how many of those files are not on the map.
 - In a review, boxes that are neither changed nor next to a change fade. The legend explains lines and colors and turns the fading off.
+- The project name opens any other folder on this computer: through the system's folder window, by its path, or from the recent ones. The command palette does the same. The same server moves to that folder and the page starts fresh. Edits are saved first, so none can land in the other project. Other tabs follow when they get the focus.
 - A row with the first steps shows until the person closes it.
 - Click a box to open it on the right: changes, code, explain, challenge, chat, notes and decisions, make.
 - Drag between boxes to draw a line with a reason. Drag boxes to place them. Both are saved.

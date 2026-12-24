@@ -14,6 +14,7 @@ export const useHint = create<{ closed: boolean }>()(
 const DELAY = 400;
 
 const steps = [
+  { what: 'The project name', does: 'opens any folder on this computer' },
   { what: 'Click a box', does: 'opens it' },
   { what: 'The arrow', does: 'looks inside' },
   { what: 'Ctrl+K', does: 'reaches everything' },

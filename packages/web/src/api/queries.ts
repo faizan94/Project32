@@ -11,6 +11,7 @@ export const queryClient = new QueryClient({
 });
 
 export const keys = {
+  project: ['project'],
   overlay: ['overlay'],
   refs: ['refs'],
   reviews: ['reviews'],
@@ -25,7 +26,7 @@ export const keys = {
   ],
 };
 
-export const useProject = () => useQuery({ queryKey: ['project'], queryFn: api.project });
+export const useProject = () => useQuery({ queryKey: keys.project, queryFn: api.project });
 export const useRefs = () => useQuery({ queryKey: keys.refs, queryFn: api.refs });
 /** Reads the refs again on every use. Wait for isFetchedAfterMount before picking a default. */
 export const useFreshRefs = () =>

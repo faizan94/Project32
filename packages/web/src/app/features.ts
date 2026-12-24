@@ -9,6 +9,7 @@ import { make } from '../features/make/index.ts';
 import { map } from '../features/map/index.ts';
 import { model } from '../features/model/index.ts';
 import { notes } from '../features/notes/index.ts';
+import { projects } from '../features/projects/index.ts';
 import { review } from '../features/review/index.ts';
 import { snapshots } from '../features/snapshots/index.ts';
 import { theme } from '../features/theme/index.ts';
@@ -17,6 +18,7 @@ import type { Feature } from '../plugins/types.ts';
 
 /** Every feature in the app. Remove a line and its folder to remove the feature. */
 export const features: Feature[] = [
+  projects,
   map,
   review,
   snapshots,

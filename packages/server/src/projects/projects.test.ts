@@ -48,7 +48,8 @@ describe('moving between folders', () => {
     const one = join(dir, 'one');
     const two = join(dir, 'two');
     const host = await createHost(one, 4399, { recent, pick: async () => two });
-    const get = (path: string) => host.fetch(new Request(`http://localhost:4399${path}`, { headers: local }));
+    const get = (path: string) =>
+      host.fetch(new Request(`http://localhost:4399${path}`, { headers: local }));
     const post = (path: string, body: unknown) =>
       host.fetch(
         new Request(`http://localhost:4399${path}`, {

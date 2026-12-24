@@ -45,6 +45,12 @@ export interface ApiError {
   error: string;
 }
 
+/**
+ * Every answer names the open folder in this header, URI encoded. The page sends it back,
+ * and is refused with 409 when the server has moved to another folder since.
+ */
+export const PROJECT_HEADER = 'x-p32-project';
+
 /** A folder that was opened before on this computer. */
 export interface RecentProject {
   root: string;

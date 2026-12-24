@@ -1,7 +1,7 @@
 import { emptyOverlay, type Overlay } from '@p32/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from './client.ts';
-import { editOverlay } from './overlay.ts';
+import { editOverlay, holdSaving } from './overlay.ts';
 import { keys, queryClient } from './queries.ts';
 
 beforeEach(() => void vi.useFakeTimers());
@@ -46,4 +46,30 @@ it('saves an edit made while another one was being saved', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(save).toHaveBeenCalledTimes(2);
   expect(save.mock.lastCall?.[0].titles).toEqual({ first: 'first', second: 'second' });
+});
+
+it('saves a waiting edit before a move, and nothing after it', async () => {
+  queryClient.setQueryData(keys.overlay, emptyOverlay());
+  const save = vi.spyOn(api, 'saveOverlay').mockImplementation((o) => Promise.resolve(o));
+  editOverlay((overlay) => ({ ...overlay, titles: { a: 'dragged' } }), 500);
+  const resume = await holdSaving();
+  expect(save).toHaveBeenCalledOnce();
+  rename('late');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(save).toHaveBeenCalledOnce();
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(save.mock.lastCall?.[0].titles).toEqual({ a: 'dragged', late: 'late' });
+});
+
+it('refuses to hold while an edit cannot be saved, and keeps trying', async () => {
+  queryClient.setQueryData(keys.overlay, emptyOverlay());
+  const save = vi
+    .spyOn(api, 'saveOverlay')
+    .mockRejectedValueOnce(new Error('disk full'))
+    .mockImplementation((overlay) => Promise.resolve(overlay));
+  editOverlay((overlay) => ({ ...overlay, titles: { a: 'kept' } }), 500);
+  await expect(holdSaving()).rejects.toThrow('could not be saved');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(save).toHaveBeenCalledTimes(2);
 });

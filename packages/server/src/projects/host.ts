@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
-import type { OpenProjectRequest, ProjectList } from '@p32/core';
+import { PROJECT_HEADER, type OpenProjectRequest, type ProjectList } from '@p32/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createApp, localOnly } from '../app.ts';
@@ -98,6 +98,17 @@ export async function createHost(folder: string, port: number, options: HostOpti
 
   const host = new Hono();
   host.route('/api/projects', api);
+  // A tab that was open before a move still thinks it is in the old folder.
+  // It says which folder it means, and is refused when that is no longer the open one.
+  host.use('/api/*', async (c, next) => {
+    const meant = c.req.header(PROJECT_HEADER);
+    const open = encodeURIComponent(current.project.root);
+    if (meant && meant !== open) {
+      return c.json({ error: 'Another folder is open now. Reload this page.' }, 409);
+    }
+    await next();
+    c.header(PROJECT_HEADER, open);
+  });
   host.all('*', (c) => current.app.fetch(c.req.raw));
 
   return {

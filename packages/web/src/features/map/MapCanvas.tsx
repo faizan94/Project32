@@ -106,6 +106,8 @@ export function MapCanvas() {
             {floor === 'code'
               ? 'There are no files in this folder or its subfolders.'
               : 'This part of the project has no files the reader understands.'}
+            {index.byId.size <= 1 &&
+              ' Click the project name at the top to open another folder on this computer.'}
           </Empty>
         </div>
       )}

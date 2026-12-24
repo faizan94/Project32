@@ -8,3 +8,4 @@ export * from './view.ts';
 export * from './diff.ts';
 export * from './progress.ts';
 export * from './order.ts';
+export * from './product.ts';
