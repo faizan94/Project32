@@ -1,5 +1,4 @@
 import type { Feature } from '../../plugins/types.ts';
-import { ChangeButton } from './ChangeButton.tsx';
 import { ChangeScreen } from './ChangeScreen.tsx';
 import { useChangeCommands } from './commands.ts';
 import { ReviewDialogs } from './ReviewDialogs.tsx';
@@ -8,7 +7,6 @@ import { ReviewDialogs } from './ReviewDialogs.tsx';
 export const change: Feature = {
   id: 'change',
   parts: [
-    { id: 'change-button', slot: 'top-left', Component: ChangeButton },
     { id: 'change-screen', slot: 'change', Component: ChangeScreen },
     { id: 'change-dialogs', slot: 'overlay', Component: ReviewDialogs },
   ],

@@ -20,9 +20,13 @@ const RunsBody = z.object({
 const TIME_LIMIT_MS = 10_000;
 const AT_ONCE = 4;
 const HIDES_ERRORS =
-  'its script catches errors, so its value could be a guess. Draft the examples again.';
+  'its script catches errors, so its value could be a guess. Let the AI write the examples again.';
 // What is kept of all that the code printed.
 const MAX_OUTPUT = 4_000;
+const kept = (output: string): string =>
+  output.length > MAX_OUTPUT
+    ? `${output.slice(0, MAX_OUTPUT)}\n(cut here, there was more)`
+    : output;
 
 /** Runs the examples of a review. The only place where code of the project is started. */
 export function runRoutes(project: Project, runner: Runner = createNodeRunner()): Hono {
@@ -68,7 +72,7 @@ export function runRoutes(project: Project, runner: Runner = createNodeRunner())
           .map((example) => outcomeOf(example, fresh, version).result);
         const count = (wanted: string): number => results.filter((is) => is === wanted).length;
         // In the log too, so a failure stays known when a later run or draft replaces it.
-        const detail = `agreed to run examples: ${examples.length}. Passed ${count('passed')}, failed ${count('failed')}, not tried ${count('not tried')}.`;
+        const detail = `agreed to run examples: ${examples.length}. Passed ${count('passed')}, failed ${count('failed')}, did not run ${count('not tried')}.`;
         return note(latest, { type: 'runs', detail });
       });
       return c.json(state);
@@ -133,7 +137,7 @@ async function runBoth(
         sha,
         at: now(),
         ...answer,
-        output: answer.output.slice(0, MAX_OUTPUT),
+        output: kept(answer.output),
       };
     });
   } finally {

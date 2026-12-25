@@ -4,7 +4,7 @@ import { go, openReview } from '../../state/place.ts';
 import { toggleCode } from './ui.ts';
 import type { CurrentPoint } from './useCurrentPoint.ts';
 
-const VERDICTS: Record<string, PointVerdict> = { a: 'accepted', b: 'sent back', e: 'engineer' };
+const VERDICTS: Record<string, PointVerdict> = { a: 'accepted', n: 'sent back', e: 'engineer' };
 
 /** Where the keys are for writing or for a dialog, not for the page. */
 const BUSY = 'input, textarea, select, dialog, [contenteditable]';
@@ -25,7 +25,7 @@ interface Pressed {
   inside: 'points' | 'evidence' | null;
 }
 
-/** What a key does on this page. There is none for signing. */
+/** What a key does on this page. There is none for the end of a review. */
 export function keyStep(pressed: Pressed): KeyStep | null {
   const { key, repeat, withModifier, isTyping, inside } = pressed;
   if (isTyping || withModifier) return null;
@@ -46,6 +46,8 @@ const focusOn = (selector: string): void => document.querySelector<HTMLElement>(
 /** The keyboard path through a change. */
 export function useChangeKeys(current: CurrentPoint | null): void {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
+    // Another part of the page took this key already, such as the ask bar closing itself.
+    if (event.defaultPrevented) return;
     const at = event.target instanceof Element ? event.target : null;
     const step = keyStep({
       key: event.key,

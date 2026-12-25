@@ -124,6 +124,24 @@ describe('moving between floors', () => {
       selection: { kind: 'box', id: groupId('a') },
     });
   });
+  it('opens the map at a box from Home, and Home closes it again', async () => {
+    const pushState = vi.fn();
+    vi.stubGlobal('window', { location: { pathname: '/' }, history: { pushState } });
+    const { openMap, openReview, usePlace } = await import('./place.ts');
+    expect(usePlace.getState().floor).toBeNull();
+    nav.revealBox(index, fileId('a/x.ts'));
+    expect(usePlace.getState()).toMatchObject({ floor: 'code', viewId: groupId('a') });
+    openReview(null);
+    expect(usePlace.getState()).toMatchObject({ floor: null, viewId: ROOT_ID, selection: null });
+    openMap();
+    expect(usePlace.getState().floor).toBe('business');
+    // Each step is in the browser history, so Back leads from the map to Home.
+    expect(pushState.mock.calls.map(([, , url]) => url as string)).toEqual([
+      expect.stringContaining('floor=code'),
+      '/',
+      '?floor=business',
+    ]);
+  });
   it('goes up until groups show', () => {
     expect(nav.architectureView(index, groupId('a'))).toBe(ROOT_ID);
   });

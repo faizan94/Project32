@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { FileChange } from './change.ts';
 import type { Part } from './parts.ts';
 import {
+  checkChange,
   engineerPoints,
   evidenceOf,
+  isOutOfDate,
   kindOf,
   mergeDraft,
   outcomeOf,
   pointOrder,
   settlePoints,
   standingOf,
+  takeDraft,
   type ChangePoint,
   type Example,
   type Outcome,
@@ -120,7 +123,7 @@ describe('outcomeOf', () => {
     const unsure = outcomeOf(example({ blind: 0 }), runs, 'v1');
     expect(unsure).toMatchObject({
       result: 'not tried',
-      why: 'The AI gave two answers for what is right: 300 and 0. Pick one.',
+      why: 'The AI gave two answers for what it should be: 300 and 0. Pick one.',
     });
     expect(unsure).not.toHaveProperty('expected');
     expect(outcomeOf(example({ blind: 0, by: 'person' }), runs, 'v1').result).toBe('passed');
@@ -145,6 +148,9 @@ describe('outcomeOf', () => {
   });
 });
 
+/** Stands for the server's hash of the files as they are now. */
+const stamp = (files: string[]): string => files.join(',');
+
 describe('mergeDraft', () => {
   const newIds = () => {
     let n = 0;
@@ -160,17 +166,84 @@ describe('mergeDraft', () => {
     const id = newIds();
     let points = [...kept, point('old', ['d.ts'])];
     for (const text of ['one', 'two', 'three'])
-      points = mergeDraft(points, [draft('again', ['a.ts']), draft(text, ['a.ts', 'd.ts'])], id);
+      ({ points } = mergeDraft(
+        points,
+        [draft('again', ['a.ts']), draft(text, ['a.ts', 'd.ts'])],
+        id,
+        stamp,
+      ));
     expect(points.slice(0, 3)).toEqual(kept);
     expect(points.slice(3)).toMatchObject([
-      { id: 'new-3', text: 'three', by: 'ai', kind: 'extra' },
+      { id: 'new-3', text: 'three', by: 'ai', kind: 'extra', writtenFor: 'a.ts,d.ts' },
     ]);
   });
 
   it('does not lose a draft on the same files as leftovers a person decided on', () => {
     const rest = point('rest', ['a.ts'], { kind: 'rest', by: 'tool', decision: decision('x') });
-    const merged = mergeDraft([rest], [draft('It charges twice.', ['a.ts'])], newIds());
-    expect(merged.map(({ id }) => id)).toEqual(['rest', 'new-1']);
+    const merged = mergeDraft([rest], [draft('It charges twice.', ['a.ts'])], newIds(), stamp);
+    expect(merged.points.map(({ id }) => id)).toEqual(['rest', 'new-1']);
+  });
+
+  it('replaces a decided sentence about other code, and keeps what the person said then', () => {
+    const then = decision('x', 'sent back');
+    const label = { kind: 'asked' as const, by: 'Me', at: '' };
+    const old = point('old', ['a.ts', 'b.ts'], {
+      text: 'Until 4 hours before.',
+      writtenFor: 'older code',
+      decision: then,
+      label,
+    });
+    const now = point('now', ['c.ts'], { writtenFor: 'c.ts', decision: decision('y') });
+    const drafts = [draft('Until 1 hour before.', ['a.ts']), draft('A new thing.', ['z.ts'])];
+    const { points, heirs } = mergeDraft([old, now], drafts, newIds(), stamp);
+    expect(points).toMatchObject([
+      { id: 'now' },
+      { id: 'new-1', text: 'Until 1 hour before.', was: { text: old.text, decision: then }, label },
+      { id: 'new-2', text: 'A new thing.' },
+    ]);
+    expect(points[2]).not.toHaveProperty('was');
+    expect([...heirs]).toEqual([['old', 'new-1']]);
+    expect(isOutOfDate(old, stamp)).toBe(true);
+    expect(isOutOfDate(now, stamp)).toBe(false);
+    // A point from before this rule has no stamp. Nobody can say it is out of date.
+    expect(isOutOfDate(point('p', ['a.ts']), stamp)).toBe(false);
+  });
+});
+
+describe('takeDraft', () => {
+  const ids = () => {
+    let n = 0;
+    return () => `new-${(n += 1)}`;
+  };
+
+  it('moves an example that must stay to the point in its place, and lists what is gone', () => {
+    const then = decision('x', 'sent back');
+    const old = [
+      point('fees', ['fees.ts'], { writtenFor: 'older', decision: then, worry: 'Too high?' }),
+      point('mail', ['mail.ts'], { text: 'Sends a mail.', writtenFor: 'older', decision: then }),
+      point('asked', ['a.ts'], { by: 'person' }),
+    ];
+    const examples = [
+      example({ id: 'mine', pointId: 'fees', by: 'person' }),
+      example({ id: 'plain', pointId: 'fees' }),
+      example({ id: 'lost', pointId: 'mail', by: 'person' }),
+    ];
+    const files = [file('fees.ts'), file('a.ts')];
+    const next = takeDraft(
+      { points: old, examples },
+      files,
+      [draft('Fees.', ['fees.ts'])],
+      ids(),
+      stamp,
+    );
+    expect(next.points.map(({ id }) => id)).toEqual(['asked', 'new-1']);
+    expect(next.examples.map(({ id, pointId }) => [id, pointId])).toEqual([
+      ['mine', 'new-1'],
+      // Its point left the change, so it goes to the first point that was asked for.
+      ['lost', 'asked'],
+    ]);
+    expect(next.gone).toEqual([{ text: 'Sends a mail.', decision: then }]);
+    expect(next.replaced).toEqual([{ target: 'fees', detail: 'AI guess, replaced: Too high?' }]);
   });
 });
 
@@ -186,7 +259,7 @@ describe('settlePoints', () => {
         kind: 'rest',
         by: 'tool',
         files: ['__proto__', 'b.ts', 'constructor'],
-        text: '3 changed files that no point speaks about.',
+        text: '3 changed files are in no point.',
       },
     ]);
     expect(settlePoints(settled, files)).toEqual(settled);
@@ -205,13 +278,25 @@ describe('settlePoints', () => {
       {
         id: 'check',
         files: ['src/a.test.ts', 'src/b.spec.tsx', 'src/old.ts'],
-        text: '3 existing checks were changed or deleted.',
+        text: 'Existing checks: 1 file deleted, 2 files changed.',
+        serious: true,
       },
       { id: 'rest', files: ['tests/new.ts'] },
     ]);
-    expect(settlePoints([], [file('spec/a.rb')])[0]?.text).toBe(
-      '1 existing check was changed or deleted.',
-    );
+  });
+
+  it('says so when checks only moved, and does not call that serious', () => {
+    const moved = { ...file('tests/b/x.test.ts', 'renamed', 'tests/a/x.test.ts'), additions: 0 };
+    const [only] = settlePoints([], [moved]);
+    expect(only?.text).toBe('Existing checks: 1 file only moved.');
+    expect(only).not.toHaveProperty('serious');
+    expect(checkChange(moved)).toBe('moved');
+    // With one line different it is not the same check any more.
+    expect(checkChange({ ...moved, additions: 1 })).toBe('changed');
+    expect(settlePoints([], [moved, file('spec/a.rb', 'removed')])[0]).toMatchObject({
+      text: 'Existing checks: 1 file deleted, 1 file only moved.',
+      serious: true,
+    });
   });
 
   it('keeps the decisions on its own points', () => {
@@ -308,6 +393,9 @@ describe('the order of points', () => {
       point('untried', ['c.ts']),
       point('extra', ['d.ts'], { label: { kind: 'extra', by: 'Me', at: '' } }),
       point('risky', ['e.ts']),
+      point('serious', ['g.ts'], { serious: true, breaks: 'Nothing else should change.' }),
+      point('check', ['a.test.ts'], { kind: 'check', by: 'tool', serious: true }),
+      point('moved', ['b.test.ts'], { kind: 'check', by: 'tool' }),
       point('failed', ['f.ts']),
     ];
     const of = (id: string, pointId: string) => example({ id, pointId });
@@ -315,7 +403,17 @@ describe('the order of points', () => {
     const outcomes = { 1: result('passed'), 2: result('passed'), 4: result('failed') };
     const ids = (list: ChangePoint[]) =>
       pointOrder(list, examples, outcomes, ['risky', 'failed']).map(({ id }) => id);
-    const wanted = ['failed', 'risky', 'extra', 'half', 'untried', 'passed'];
+    const wanted = [
+      'check',
+      'failed',
+      'serious',
+      'risky',
+      'extra',
+      'moved',
+      'half',
+      'untried',
+      'passed',
+    ];
     expect(ids(points)).toEqual(wanted);
     expect(ids(points.toReversed())).toEqual(wanted);
   });
@@ -341,6 +439,8 @@ describe('the order of points', () => {
     ];
     const points = [point('a', ['billing/a.ts']), point('b', ['ui/b.ts']), point('c', ['ui/c.ts'])];
     expect(engineerPoints(points, files, [billing])).toEqual(['a', 'b']);
+    // The AI's own mark is a guess about a whole part. It asks for nobody.
+    expect(engineerPoints(points, files, [{ ...billing, by: 'ai' }])).toEqual([]);
   });
 });
 

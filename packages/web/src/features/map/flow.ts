@@ -18,8 +18,6 @@ interface BoxData extends Record<string, unknown> {
   dim: boolean;
   /** Pointed out now. */
   lit: boolean;
-  /** Pointed out for a failed example. */
-  failed: boolean;
   /** The AI wrote the summary. */
   isAiText: boolean;
   /** Where a file is inside its frame. */
@@ -141,7 +139,6 @@ export function toNodes({
   outside: outsides,
 }: FlowInput): BoxNode[] {
   const lit = litBoxes(marks);
-  const failed = new Set(marks.flatMap((entry) => entry.failed ?? []));
   const places = placeBoxes({ view, automatic, saved });
   return view.boxes.flatMap((box): BoxNode[] => {
     const position = places[box.id];
@@ -164,7 +161,6 @@ export function toNodes({
           marks: marks.flatMap((entry) => entry.signs[box.id] ?? []),
           dim: lit !== null && !lit.has(box.id),
           lit: lit?.has(box.id) ?? false,
-          failed: failed.has(box.id),
           isAiText: aiTexts?.has(box.id) ?? false,
           folder: view.frames?.files[box.id]?.folder ?? '',
           ...(change ? { change } : {}),

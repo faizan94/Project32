@@ -35,7 +35,7 @@ describe('a folder without git', () => {
     const approved = await close(id);
     expect(approved.status).toBe(200);
     expect(approved.data.movedOn).toBe(false);
-    expect(readFileSync(join(root, made.data.recordPath), 'utf8')).toContain('State: approved');
+    expect(readFileSync(join(root, made.data.recordPath), 'utf8')).toContain('State: signed off');
 
     // Approving saved a snapshot, and the record points at it.
     const refs = await call<RefList>('GET', '/refs');

@@ -1,27 +1,30 @@
 import type { ReviewState } from '@p32/core';
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
-import { Empty, Failed, Loading, Notice, Working } from '../../design/States.tsx';
+import { Empty, Failed, Loading } from '../../design/States.tsx';
 import { correctPlace, usePlace } from '../../state/place.ts';
 import { type CurrentReview, useWorkspace } from '../../state/workspace.ts';
 import { Attention } from './Attention.tsx';
 import { ChangeHeader } from './ChangeHeader.tsx';
 import { DecisionBar } from './DecisionBar.tsx';
-import { cancelStep, useStep } from './draft.ts';
+import { EndBar } from './EndBar.tsx';
 import { Evidence } from './Evidence.tsx';
-import { MapStrip } from './MapStrip.tsx';
-import { NotChecked } from './NotChecked.tsx';
+import { NewVersion } from './NewVersion.tsx';
 import { PointList } from './PointList.tsx';
 import { RecordView } from './RecordDialog.tsx';
-import { SignBar } from './SignBar.tsx';
+import { setLast } from './ui.ts';
+import { Unread } from './Unread.tsx';
 import { useChangeKeys } from './useChangeKeys.ts';
 import { useCurrentPoint } from './useCurrentPoint.ts';
 import { type ReviewActions, useReviewActions } from './useReviewActions.ts';
 
-/** The page of one change: its points on the left, what one rests on in the middle. */
+/** The page of one change: its points on the left, the open one in the middle. */
 export function ChangeScreen() {
   const { review } = useWorkspace();
-  const actions = useReviewActions(review?.state.review.id ?? '');
+  const id = review?.state.review.id ?? '';
+  const actions = useReviewActions(id);
+  // The line that takes the last decision back belongs to the change it was made in.
+  useEffect(() => () => setLast(null), [id]);
   if (!review) return null;
   const { state, diff } = review;
   if (state.review.points && diff.files.length > 0)
@@ -51,7 +54,7 @@ function Points({ current: { state, diff }, actions }: PageProps) {
       actions={actions}
       side={
         <>
-          <Redraft state={state} />
+          <NewVersion state={state} actions={actions} />
           <PointList points={points} currentId={point?.id} state={state} />
         </>
       }
@@ -66,13 +69,12 @@ function Points({ current: { state, diff }, actions }: PageProps) {
         {!shown && error && <Failed error={error} onRetry={retry} />}
         {!shown && !error && <Loading label="Reading this point" />}
       </div>
-      <MapStrip shown={shown} />
       <DecisionBar current={current} state={state} busy={actions.busy} />
     </Page>
   );
 }
 
-/** An empty change, one that was never checked, or an old closed one that only has its record. */
+/** An empty change, one nobody read yet, or an old closed one that only has its record. */
 function WithoutPoints({ current: { state, diff }, actions }: PageProps) {
   useChangeKeys(null);
   const { files } = diff;
@@ -86,7 +88,7 @@ function WithoutPoints({ current: { state, diff }, actions }: PageProps) {
         ) : files.length === 0 ? (
           <Empty title="Nothing changed." />
         ) : (
-          <NotChecked state={state} files={files} actions={actions} />
+          <Unread state={state} files={files} actions={actions} />
         )}
       </div>
     </Page>
@@ -111,29 +113,9 @@ function Page({ state, total, actions, side, children }: FrameProps) {
         <ChangeHeader state={state} total={total} actions={actions} />
         <div className="min-h-0 flex-1 overflow-auto">{side}</div>
         <Attention state={state} actions={actions} />
-        <SignBar state={state} actions={actions} />
+        <EndBar state={state} actions={actions} />
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">{children}</main>
     </>
-  );
-}
-
-/** The AI reads a change again that already has points. */
-function Redraft({ state }: { state: ReviewState }) {
-  const { id } = state.review;
-  const { running, error } = useStep('points', id);
-  if (running)
-    return (
-      <div className="p-2 pb-0">
-        <Working label="The AI reads it again" onCancel={() => cancelStep('points', id)} />
-      </div>
-    );
-  if (!error) return null;
-  return (
-    <div className="p-2 pb-0">
-      <Notice tone="removed">
-        The AI did not answer. These are the points from before. {error}
-      </Notice>
-    </div>
   );
 }

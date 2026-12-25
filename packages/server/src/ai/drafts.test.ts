@@ -87,6 +87,7 @@ describe('points from the AI', () => {
         files: ['src/a.ts', 'src/b ü.ts'],
         worry: 'Twice?',
         by: 'ai',
+        writtenFor: expect.stringMatching(/^[0-9a-f]{32}$/),
       },
       {
         id: expect.stringMatching(/^p-/),
@@ -95,6 +96,7 @@ describe('points from the AI', () => {
         files: ['src/c.ts'],
         worry: '',
         by: 'ai',
+        writtenFor: expect.stringMatching(/^[0-9a-f]{32}$/),
       },
     ]);
     expect(data.standing).toMatchObject({ accepted: 0, notCovered: [] });
@@ -146,30 +148,36 @@ describe('points from the AI', () => {
     expect(data.review.log.some((e) => e.detail?.includes('Lost worry'))).toBe(true);
   });
 
-  it('are at most seven, and only grouped by number, so no file moves', async () => {
-    const files = Array.from({ length: 9 }, (_, i) => `src/f${i}.ts`);
+  it('are as many as the change has, and none is cut', async () => {
+    const files = Array.from({ length: 12 }, (_, i) => `src/f${i}.ts`);
     const { answers, draft, aiPoints } = await open(files);
-    const nine = files.map((file, i) =>
-      point(`P${i}`, [file], i === 1 ? { kind: 'extra', worry: 'W1' } : {}),
-    );
-    const groups = [
-      { text: 'Together', numbers: [1, 2, 3], files: ['src/evil.ts'] },
-      ...[4, 5, 6, 7, 8].map((n) => ({ text: 'x', numbers: [n] })),
-      { text: 'Again', numbers: [1, 99] },
-    ];
-    const asked = answers({ points: nine }, { groups });
+    const asked = answers({ points: files.map((file, i) => point(`P${i}`, [file])) });
     const { data } = await draft('points');
-    expect(asked[1]?.prompt).not.toContain('src/');
-    const points = aiPoints(data);
-    expect(points).toHaveLength(7);
-    expect(points[0]).toMatchObject({
-      text: 'Together',
-      kind: 'extra',
-      worry: 'W1',
-      files: ['src/f0.ts', 'src/f1.ts', 'src/f2.ts'],
-    });
-    expect(points.map((p) => p.text).slice(1)).toEqual(['P3', 'P4', 'P5', 'P6', 'P7', 'P8']);
+    expect(asked).toHaveLength(1);
+    expect(aiPoints(data).map((p) => p.text)).toEqual(files.map((_, i) => `P${i}`));
     expect(data.standing.notCovered).toEqual([]);
+  });
+
+  it('call a worry serious only when the AI said so, and name only a sentence the person wrote', async () => {
+    const { answers, draft, aiPoints } = await open();
+    answers({
+      points: [
+        point('One', ['src/a.ts'], {
+          worry: 'Others pay more.',
+          serious: true,
+          breaks: 'nothing else should change',
+        }),
+        point('Two', ['src/b ü.ts'], { worry: 'Odd.', serious: true, breaks: 'Be nice.' }),
+        point('Three', ['src/c.ts'], { serious: true, breaks: 'Nothing else should change.' }),
+      ],
+    });
+    const [one, two, three] = aiPoints((await draft('points')).data);
+    expect(one).toMatchObject({ serious: true, breaks: 'nothing else should change' });
+    expect(two).toMatchObject({ serious: true });
+    expect(two).not.toHaveProperty('breaks');
+    // Without a worry there is nothing that could be serious.
+    expect(three).not.toHaveProperty('serious');
+    expect(three).not.toHaveProperty('breaks');
   });
 
   it('are read in parts when the change is big', async () => {
@@ -178,7 +186,7 @@ describe('points from the AI', () => {
     const { files } = await project.reviewChange(review);
     const big = files.map((file) => ({ ...file, additions: 1000 }));
     const prompts: string[] = [];
-    const drafts = await draftPoints(project, review, big, [], 7, async (_, prompt) => {
+    const drafts = await draftPoints(project, review, big, [], async (_, prompt) => {
       prompts.push(prompt);
       return {
         points: [
@@ -216,7 +224,7 @@ describe('points from the AI', () => {
 });
 
 describe('what the AI got only a part of', () => {
-  it('is named on the point, and its code must be opened', async () => {
+  it('is named on the point', async () => {
     const { root, answers, draft, aiPoints } = await open();
     const long = `${'const x = 1;\n'.repeat(1_200)}export const refundEverybody = true;\n`;
     writeIn(root, 'src/löng file.ts', long);
@@ -267,9 +275,9 @@ describe('examples from the AI', () => {
 
   it('need to know what was wanted, and points to stand under', async () => {
     const without = await open(undefined, '');
-    expect((await without.draft('examples')).data.error).toBe('Write what you wanted first.');
+    expect((await without.draft('examples')).data.error).toBe('Write what you asked for first.');
     const { draft } = await open();
-    expect((await draft('examples')).data.error).toBe('Draft the points first.');
+    expect((await draft('examples')).data.error).toBe('Let the AI read the change first.');
   });
 
   it('come with a second answer from an AI that saw no code and no first answer', async () => {
@@ -290,6 +298,8 @@ describe('examples from the AI', () => {
           example('Bad case', { case: 'maybe' }),
         ],
       },
+      // The one who tries the doubts. It may only write that kind, and never the same case again.
+      { examples: [example('Twice in a month', { case: 'once' }), example('Used 100')] },
       {
         answers: [
           { id: 'c1', expected: '300' },
@@ -300,20 +310,22 @@ describe('examples from the AI', () => {
     );
     const { status, data } = await draft('examples');
     expect(status).toBe(200);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
     // The checker must look for itself, and the blind one must not see what the code does.
     expect(asked[0]?.prompt).not.toContain('Secret worry');
     expect(asked[0]?.prompt).toContain('export const NEAR = 1;');
+    expect(asked[1]?.prompt).toContain('Doubt: Secret worry');
     // It can only be about what the person wrote.
     expect(JSON.stringify(asked[0]?.schema)).toContain(
       '"enum":["Charge for use, not per seat.","Nothing else should change."]',
     );
-    expect(asked[1]?.prompt).toContain('c2: Month two');
+    expect(asked[2]?.prompt).toContain('c2: Month two');
     for (const word of ['300', 'src/', 'export', 'Refund'])
-      expect(asked[1]?.prompt).not.toContain(word);
+      expect(asked[2]?.prompt).not.toContain(word);
 
-    const [used, two, refund, text, ...none] = data.review.examples ?? [];
+    const [used, two, refund, text, doubt, ...none] = data.review.examples ?? [];
     expect(none).toEqual([]);
+    expect(doubt).toMatchObject({ given: 'Twice in a month', case: 'doubt' });
     expect(used).toMatchObject({
       id: expect.stringMatching(/^e-/),
       pointId: points[0]?.id,
@@ -325,37 +337,78 @@ describe('examples from the AI', () => {
     expect(refund).not.toHaveProperty('blind');
     expect(text?.blind).toBe('Refused');
     expect(data.outcomes[two!.id]).toMatchObject({ result: 'not tried' });
-    expect(data.standing).toMatchObject({ passed: 0, failed: 0, notTried: 4 });
-    expect(data.review.log.at(-1)?.detail).toContain('1 left out');
+    expect(data.standing).toMatchObject({ passed: 0, failed: 0, notTried: 5 });
+    const leftOut = ['1 example was left out: not about a sentence you wrote.'];
+    expect(data.review.leftOut).toEqual(leftOut);
+    expect(data.review.log.at(-1)?.detail).toContain(leftOut[0]);
   });
 
   it('are left out when an error could pass for a value', async () => {
     const { answers, draft } = await ready();
     const refusal = 'export default ({ attempt }) => attempt(() => pay());';
-    answers({
-      examples: [
-        example('Good'),
-        example('Refusal', { script: refusal, sameAsBefore: true }),
-        example('No old value', { script: refusal }),
-        example('Catch', { script: 'export default () => { try { pay(); } catch {} return 0; };' }),
-        example('Then', { script: 'export default () => pay().then(() => 1, () => 0);' }),
-      ],
-    });
+    answers(
+      {
+        examples: [
+          example('Good'),
+          example('Refusal', { script: refusal, sameAsBefore: true }),
+          example('No old value', { script: refusal }),
+          example('Catch', {
+            script: 'export default () => { try { pay(); } catch {} return 0; };',
+          }),
+          example('Then', { script: 'export default () => pay().then(() => 1, () => 0);' }),
+          example('Endless', { script: `export default () => 1; // ${'x'.repeat(20_000)}` }),
+        ],
+      },
+      { examples: [] },
+      { answers: [] },
+    );
     const { data } = await draft('examples');
     expect(data.review.examples?.map(({ given }) => given)).toEqual(['Good', 'Refusal']);
-    expect(data.review.log.at(-1)?.detail).toContain('3 left out: could take an error for a value');
+    expect(data.review.leftOut).toEqual([
+      '3 examples were left out: the script could take an error for a result.',
+      '1 example was left out: the script was too long to run.',
+    ]);
+  });
+
+  it('are written for the points that have none, and for one point where nothing gave a result', async () => {
+    const { answers, draft, call, reviewId, project, points } = await ready();
+    const none = [{ examples: [] }, { answers: [] }];
+    answers({ examples: [example('Fails'), example('Not run')] }, ...none);
+    const { review, version } = (await draft('examples')).data;
+    const [fails] = review.examples ?? [];
+    const run = { exampleId: fails!.id, side: 'head' as const, version, sha: '', at: '', ms: 1 };
+    await project.saveReview({ ...review, runs: [{ ...run, actual: 1, output: '' }] });
+
+    // The whole change again: only the point without examples is asked about.
+    const asked = answers({ examples: [example('Other')] }, ...none);
+    const all = (await draft('examples')).data;
+    expect(asked[0]?.prompt).toContain('- p1: Asked');
+    expect(asked[0]?.prompt).not.toContain(': Extra');
+    expect(all.review.examples?.map((e) => [e.given, e.pointId])).toEqual([
+      ['Fails', points[0]?.id],
+      ['Not run', points[0]?.id],
+      ['Other', points[1]?.id],
+    ]);
+    expect((await draft('examples')).data.error).toBe('Every point has examples already.');
+
+    answers({ examples: [example('Fresh')] }, ...none);
+    const body = { reviewId, pointId: points[0]?.id };
+    const one = (await call<ReviewState>('POST', '/ai/examples', body)).data;
+    expect(one.review.examples?.map(({ given }) => given)).toEqual(['Fails', 'Other', 'Fresh']);
+    expect((await call('POST', '/ai/examples', { reviewId, pointId: 'gone' })).status).toBe(400);
   });
 
   it('do not replace one the person corrected, not even with new points', async () => {
     const { answers, draft, call, reviewId } = await ready();
-    answers({ examples: [example('First'), example('Second')] });
+    answers({ examples: [example('First'), example('Second')] }, { examples: [] }, { answers: [] });
     const [first] = (await draft('examples')).data.review.examples ?? [];
     await call('PATCH', `/reviews/${reviewId}/examples/${first?.id}`, { expected: 0 });
-    const asked = answers({ examples: [example('Third')] });
+    const asked = answers({ examples: [example('Third')] }, { answers: [] });
     const { data } = await draft('examples');
     expect(asked[0]?.prompt).toContain('- First');
     expect(data.review.examples?.map((e) => [e.given, e.expected])).toEqual([
       ['First', 0],
+      ['Second', 300],
       ['Third', 300],
     ]);
     answers({ points: [point('Fresh', ['src/a.ts', 'src/b ü.ts', 'src/c.ts'])] });
@@ -367,16 +420,20 @@ describe('examples from the AI', () => {
 
   it('keep one that failed, with its result, through new examples and new points', async () => {
     const { answers, draft, call, reviewId, project } = await ready();
-    answers({ examples: [example('Fails'), example('Not run')] });
+    answers(
+      { examples: [example('Fails'), example('Not run')] },
+      { examples: [] },
+      { answers: [] },
+    );
     const { review, version } = (await draft('examples')).data;
     const [fails] = review.examples ?? [];
     const run = { exampleId: fails!.id, side: 'head' as const, version, sha: '', at: '', ms: 1 };
     await project.saveReview({ ...review, runs: [{ ...run, actual: 1, output: '' }] });
 
-    answers({ examples: [example('Fresh')] });
+    answers({ examples: [example('Fresh')] }, { answers: [] });
     const again = (await draft('examples')).data;
-    expect(again.review.examples?.map(({ given }) => given)).toEqual(['Fails', 'Fresh']);
-    expect(again.standing).toMatchObject({ failed: 1, notTried: 1 });
+    expect(again.review.examples?.map(({ given }) => given)).toEqual(['Fails', 'Not run', 'Fresh']);
+    expect(again.standing).toMatchObject({ failed: 1, notTried: 2 });
 
     answers({ points: [point('New words', ['src/a.ts', 'src/b ü.ts', 'src/c.ts'])] });
     const after = (await draft('points')).data;
@@ -389,7 +446,9 @@ describe('examples from the AI', () => {
 
   it('are not saved when the second AI fails', async () => {
     const { answers, draft, state, reviewId } = await ready();
-    answers({ examples: [example('First')] }, () => Promise.reject(new Error('Limit reached')));
+    answers({ examples: [example('First')] }, { examples: [] }, () =>
+      Promise.reject(new Error('Limit reached')),
+    );
     expect((await draft('examples')).status).toBe(503);
     expect((await state(reviewId)).data.review.examples ?? []).toEqual([]);
   });

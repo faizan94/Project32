@@ -41,6 +41,8 @@ function stateOf(review: Review, files: FileChange[], extra: Partial<ReviewState
     evidence,
     outcomes,
     needsEngineer: [],
+    outOfDate: [],
+    reopened: {},
     standing: standingOf(points, examples, outcomes, evidence),
     gaps: '',
     fingerprints,
@@ -133,6 +135,13 @@ describe('reviewRecord', () => {
         }),
         point('q', {
           files: ['b.ts'],
+          worry: 'Anyone may read it.',
+          serious: true,
+          breaks: 'Nothing else should change.',
+          was: {
+            text: 'Old text.',
+            decision: { verdict: 'sent back', note: 'No.', by: 'Me', at: 'once', evidence: 'x' },
+          },
           decision: { verdict: 'accepted', note: '', by: 'Me', at: 'now', evidence: 'old' },
         }),
         point('rest', { kind: 'rest', by: 'tool', files: ['c.ts'] }),
@@ -146,10 +155,17 @@ describe('reviewRecord', () => {
       log: [
         { at: 'then', by: 'Me', type: 'points', target: 'old', detail: `${REPLACED}Tax is gone.` },
       ],
+      gone: [
+        {
+          text: 'It sends a mail.',
+          decision: { verdict: 'engineer', note: '', by: 'Me', at: 'once', evidence: 'x' },
+        },
+      ],
+      leftOut: ['1 example: its script was too long.'],
       approval: {
         verdict: 'rejected',
         by: 'Me',
-        at: 'later',
+        at: '2026-12-25T00:38:59.000Z',
         headSha: 'b'.repeat(40),
         baseSha: 'a'.repeat(40),
         note: 'Fix it.',
@@ -159,29 +175,36 @@ describe('reviewRecord', () => {
     const state = stateOf(review, files, { needsEngineer: ['q'], gaps: '1 Go file was not read.' });
     const text = reviewRecord(state, files, [pay], ['Ann', 'Bob']);
     for (const line of [
-      '- Sent back by Me on later',
+      '- State: needs changes',
+      '- Finished as needs changes by Me on 25 Dec 2026, 00:38 UTC',
       `- Head commit: ${'b'.repeat(40)}`,
       '- Code written by: Ann, Bob',
-      '- Points: 3. Accepted 1, sent back 0, waiting for an engineer 0, open 2. Examples: 0 passed, 1 failed, 2 not tried. Files no point speaks about: 1.',
-      '- Decision: accepted by Me on now. Note: Known.',
-      '- Decision: accepted by Me on now. The code, a result or the intent changed since, so it does not count.',
+      '- Points: 3. Accepted 1, needs changes 0, needs an engineer 0, open 2. Examples: 0 passed, 1 failed, 2 did not run. Changed files in no point: 1.',
+      '- Decision: accepted, by Me on now. Note: Known.',
+      '- Decision: accepted, by Me on now. The code, a result or the intent changed since, so it does not count.',
       '- Asked for: AI guess: yes',
-      '- AI guess of what may be wrong: It may charge twice.',
+      '- Doubt (AI guess): It may charge twice.',
+      '- Possible problem (AI guess): Anyone may read it.',
+      '- May break what was asked: Nothing else should change.',
+      '- Before the AI read the change again: Old text. Decision then: needs changes, by Me on once. Note: No.',
       '- Files: b.ts (renamed, from pay/b.ts, +1 -0)',
       '| Given fails: cents | 0 | - | 300 | failed | AI guess |',
-      '| Given crashes: cents | 0 | - | stopped: needs the package x | not tried | AI guess |',
-      '| Given two: cents | 0 or 300 | - | 0 | not tried | AI guess |',
-      '- No tried example: AI guess: Text q',
-      '- Not tried: Given crashes: cents. It stopped: needs the package x',
-      '- Files no point speaks about: c.ts',
+      '| Given crashes: cents | 0 | - | stopped: needs the package x | did not run | AI guess |',
+      '| Given two: cents | 0 or 300 | - | 0 | did not run | AI guess |',
+      '- No example gave a result: Text q (written by AI)',
+      '- Did not run: Given crashes: cents. It stopped: needs the package x',
+      '- Changed files in no point: c.ts',
+      '- Left out by the AI: 1 example: its script was too long.',
+      '- The code was not opened.',
       '- Missing on the map: 1 Go file was not read.',
-      '- AI guess: It may charge twice. Point: AI guess: Text p Decision: accepted by Me on now. Note: Known.',
-      '- AI guess: Tax is gone. A new draft replaced this point on then.',
+      '- Doubt: It may charge twice. Point: Text p (written by AI) Decision: accepted, by Me on now. Note: Known.',
+      '- Doubt: Tax is gone. The AI read the change again and replaced this point on then.',
+      '- It sends a mail. Decision then: needs an engineer, by Me on once.',
     ])
       expect(text.split('\n')).toContain(line);
-    expect(text).toContain('- Needs engineer: touches Billing. No engineer was checked');
+    expect(text).toContain('- Needs an engineer: touches Billing. No engineer was checked');
     // What failed comes first.
-    expect(text).toContain('### 1. AI guess: Text p');
+    expect(text).toContain('### 1. Text p (written by AI)');
     expect(text).not.toContain('Earlier verdicts');
     expect(reviewRecord(state, files, [pay], ['Ann', 'Bob'])).toBe(text);
   });
@@ -199,11 +222,11 @@ describe('reviewRecord', () => {
       return reviewRecord(stateOf(review, files, { warnings }), files, []);
     };
     const partly = record('old', { partlyRead: ['b.ts'] }, ['Left out: lib.']);
-    expect(partly).toContain('- Code not opened: b.ts (modified, +1 -0)\n');
+    expect(partly).toContain('- The code of 1 of 2 changed files was opened.\n');
     expect(partly).toContain('- Read in part by the AI: b.ts (modified, +1 -0)\n');
     expect(partly).toContain('- Left out: lib.\n');
     const full = record('f', { by: 'person' });
-    expect(full).not.toContain('Code not opened');
+    expect(full).not.toContain('was opened');
     expect(full).toContain('### 1. Text p');
     expect(full).toContain('That does not mean all was checked.');
   });

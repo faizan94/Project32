@@ -5,6 +5,7 @@ import { editOverlay } from '../../api/overlay.ts';
 import { keys, queryClient } from '../../api/queries.ts';
 import {
   openFolder,
+  openName,
   otherFolders,
   pickFolder,
   setMenu,
@@ -72,22 +73,12 @@ it('opens nothing after the person stopped waiting, and shows no error', async (
   expect(useProjects.getState()).toMatchObject({ step: 'idle', error: '' });
 });
 
-it('lists up to eight other folders', () => {
-  const recent = Array.from({ length: 12 }, (_, i) => ({
-    root: `/${i}`,
-    name: `${i}`,
-    openedAt: '',
-  }));
-  expect(otherFolders({ current: '/1', recent }).map(({ name }) => name)).toEqual([
-    '0',
-    '2',
-    '3',
-    '4',
-    '5',
-    '6',
-    '7',
-    '8',
-  ]);
+it('tells the open folder from the others', () => {
+  const recent = ['one', 'two', 'three'].map((name) => ({ root: `/${name}`, name, openedAt: '' }));
+  const all = { current: '/two', recent };
+  expect(otherFolders(all).map(({ name }) => name)).toEqual(['one', 'three']);
+  expect(openName(all)).toBe('two');
+  expect(openName({ current: '/new', recent })).toBe('/new');
 });
 
 it('saves the last edit, moves, and starts the page fresh', async () => {

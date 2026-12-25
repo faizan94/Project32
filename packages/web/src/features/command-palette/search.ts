@@ -25,15 +25,14 @@ function score(action: Action, query: string[]): number {
 }
 
 /** The actions that fit the text, best first. Ties keep their order. */
-export function searchActions(actions: Action[], text: string, limit = 60): Action[] {
+export function searchActions(actions: Action[], text: string): Action[] {
   const all = words(text);
-  if (all.length === 0) return actions.slice(0, limit);
+  if (all.length === 0) return actions;
   const main = all.filter((word) => !FILLER.has(word));
   const query = main.length > 0 ? main : all;
   return actions
     .map((action) => ({ action, value: score(action, query) }))
     .filter(({ value }) => value > 0)
     .toSorted((a, b) => b.value - a.value)
-    .slice(0, limit)
     .map(({ action }) => action);
 }

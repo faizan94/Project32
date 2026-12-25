@@ -81,7 +81,7 @@ it('says when the files on disk have no changes', () => {
 
 it('does not compare a commit with itself', () => {
   expect(sameSides('main', 'main', refs)).toContain('Both sides are main');
-  expect(sameSides('main', 'same', refs)).toContain('the same commit');
+  expect(sameSides('main', 'same', refs)).toContain('hold the same code');
   expect(sameSides('main', 'work', refs)).toBe('');
   expect(sameSides('main', 'WORKTREE', refs)).toBe('');
 });

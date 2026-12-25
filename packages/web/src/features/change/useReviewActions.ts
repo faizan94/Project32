@@ -18,8 +18,10 @@ export interface ReviewActions {
     onTaken?: (next: ReviewState) => void,
   ) => void;
   editPoint: (pointId: string, edit: PointEdit) => void;
-  /** Says what is right in an example. */
-  setRight: (exampleId: string, expected: Value) => void;
+  /** Says what an example should give. */
+  setShouldBe: (exampleId: string, expected: Value) => void;
+  /** Goes back to the first answer for it. */
+  resetShouldBe: (exampleId: string) => void;
   /** Gives whether the server took it, so the next step can build on it. */
   edit: (edit: ReviewEdit) => Promise<boolean>;
   /** version: the one on screen when the person was asked. */
@@ -48,7 +50,8 @@ export function useReviewActions(id: string): ReviewActions {
       mutate({ id, kind: 'decision', send: step });
     },
     editPoint: (pointId, edit) => run(() => api.editPoint(id, pointId, edit)),
-    setRight: (exampleId, expected) => run(() => api.editExample(id, exampleId, { expected })),
+    setShouldBe: (exampleId, expected) => run(() => api.editExample(id, exampleId, { expected })),
+    resetShouldBe: (exampleId) => run(() => api.resetExample(id, exampleId)),
     edit: (edit) =>
       mutateAsync({ id, send: () => api.editReview(id, edit) }).then(
         () => true,

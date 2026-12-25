@@ -75,8 +75,8 @@ describe('a call', () => {
     const commands = [
       ...harmless.map((id) => ({ id, title: id })),
       ...[
-        ...['accept-point', 'send-back-point', 'engineer-point', 'send-back-change'],
-        ...['sign', 'run-examples', 'reopen', 'delete-r-1'],
+        ...['accept-point', 'needs-changes-point', 'engineer-point', 'finish-change'],
+        ...['sign-off', 'run-examples', 'reopen', 'delete-r-1'],
       ].map((id) => ({ id, title: id })),
       { id: 'finish', title: 'Finish', danger: true },
     ];

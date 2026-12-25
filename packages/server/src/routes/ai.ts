@@ -4,8 +4,13 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import {
   ROOT_ID,
+  mainPoint,
+  mustStay,
+  outcomeOf,
   settlePoints,
   takeDraft,
+  type ChangePoint,
+  type Example,
   type MapDoc,
   type ModelList,
   type PartsDraft,
@@ -15,12 +20,12 @@ import {
 import { boxContext, contextMap, pointsContext } from '../ai/context.ts';
 import { createCallReader } from '../ai/callReply.ts';
 import type { Ask } from '../ai/answer.ts';
-import { draftExamples, mainPoint, mustStay } from '../ai/examples.ts';
+import { draftExamples } from '../ai/examples.ts';
 import { draftParts } from '../ai/parts.ts';
-import { MAX_POINTS, draftPoints } from '../ai/points.ts';
+import { draftPoints } from '../ai/points.ts';
 import { SYSTEM } from '../ai/prompts.ts';
 import { HttpError, bad } from '../errors.ts';
-import type { Project } from '../project.ts';
+import { stampOf, type Project } from '../project.ts';
 import { createReviewing, mustBeOpen, parse } from '../reviewing.ts';
 
 const DEFAULT_MODEL = 'sonnet';
@@ -39,6 +44,7 @@ const CallBody = z.object({
 });
 
 const DraftBody = z.object({ reviewId: z.string(), model: z.string().optional() });
+const ExamplesBody = DraftBody.extend({ pointId: z.string().optional() });
 const PartsBody = z.object({ model: z.string().optional() });
 
 // Measured on 2026-12-24: sonnet says its first word after about 1.5 s, haiku after about 3 s.
@@ -48,7 +54,7 @@ const CALL_MEMORY = 8;
 
 // Steps only the person may take, by their exact ids, in case the mark was forgotten.
 const DANGER =
-  /^(accept-point|send-back-point|engineer-point|send-back-change|sign|run-examples|reopen|delete-.+)$/;
+  /^(accept-point|needs-changes-point|engineer-point|finish-change|sign-off|run-examples|reopen|delete-.+)$/;
 
 /** Ids are never used again, so a decision can never land on another point. */
 const newId = (start: string): string => `${start}-${randomBytes(6).toString('hex')}`;
@@ -126,25 +132,18 @@ export function aiRoutes(project: Project): Hono {
     const chosen = model(body.model);
     const { target, found } = await open(body.reviewId);
     const { files, version } = found;
-    const kept = takeDraft(target, files, [], () => '').points.filter(({ by }) => by !== 'tool');
-    const room = MAX_POINTS - kept.length;
-    if (room < 1) throw bad(`You keep ${kept.length} points already. There is no room for more.`);
-    const drafts = await draftPoints(project, target, files, kept, room, asker(c, chosen));
+    // The save below is refused when the code is another by then, so this fits what the AI read.
+    const stamp = stampOf(found.fingerprints);
+    const kept = takeDraft(target, files, [], () => '', stamp).points.filter(
+      ({ by }) => by !== 'tool',
+    );
+    const drafts = await draftPoints(project, target, files, kept, asker(c, chosen));
     if (drafts.length === 0 && kept.length === 0)
       throw new HttpError(503, 'The AI gave no points for this change. Try again.');
     const state = await save(target.id, version, async (latest) => {
-      const { replaced, ...next } = takeDraft(latest, files, drafts, () => newId('p'));
-      // It outlives the point it was on.
-      const home = mainPoint(settlePoints(next.points, files))?.id ?? '';
-      const own = (latest.examples ?? []).filter(
-        (example) =>
-          mustStay(example, latest.runs) && !next.examples.some(({ id }) => id === example.id),
-      );
-      const lostIds = new Set(own.map(({ id }) => id));
-      const runs = (latest.runs ?? []).filter(({ exampleId }) => lostIds.has(exampleId));
+      const { replaced, gone, ...next } = takeDraft(latest, files, drafts, () => newId('p'), stamp);
       Object.assign(latest, next);
-      latest.examples = [...next.examples, ...own.map((item) => ({ ...item, pointId: home }))];
-      latest.runs = [...next.runs, ...runs];
+      if (gone.length > 0) latest.gone = [...(latest.gone ?? []), ...gone];
       for (const lost of replaced) await note(latest, { type: 'points', ...lost });
       return note(latest, {
         type: 'points',
@@ -155,41 +154,52 @@ export function aiRoutes(project: Project): Hono {
   });
 
   app.post('/ai/examples', async (c) => {
-    const body = parse(DraftBody, await c.req.json());
+    const body = parse(ExamplesBody, await c.req.json());
     const chosen = model(body.model);
     const { target, found } = await open(body.reviewId);
-    if (!target.intent.trim()) throw bad('Write what you wanted first.');
+    if (!target.intent.trim()) throw bad('Write what you asked for first.');
     const points = found.points ?? [];
-    if (points.length === 0) throw bad('Draft the points first.');
-    const { examples, dropped, unclear } = await draftExamples(
+    if (points.length === 0) throw bad('Let the AI read the change first.');
+    const only = points.find((point) => point.id === body.pointId);
+    if (body.pointId && !only) throw bad('This point is not part of the change any more.');
+    // For the whole change: the points that have no example yet. What is there stays.
+    const has = (point: ChangePoint): boolean =>
+      (target.examples ?? []).some((example) => example.pointId === point.id);
+    const about = only ? [only] : points.filter((point) => point.by !== 'tool' && !has(point));
+    if (about.length === 0) throw bad('Every point has examples already.');
+    // Of one point, what gave no result is written again. A new draft never takes the rest.
+    const stays = (example: Example, runs: Review['runs'] = []): boolean =>
+      example.pointId !== only?.id ||
+      mustStay(example, runs) ||
+      outcomeOf(example, runs, found.version).result !== 'not tried';
+    const { examples, leftOut } = await draftExamples(
       project,
       target,
       found.files,
-      points,
-      (target.examples ?? []).filter((example) => mustStay(example, target.runs)),
+      about,
+      (target.examples ?? []).filter((example) => stays(example, target.runs)),
       () => newId('e'),
       asker(c, chosen),
     );
     if (examples.length === 0)
-      throw new HttpError(503, 'The AI gave no examples for what you wanted. Try again.');
+      throw only
+        ? bad('The AI found no example that a run could settle for this point.')
+        : new HttpError(503, 'The AI gave no examples for what you asked for. Try again.');
     const state = await save(target.id, found.version, async (latest) => {
       // Points may have been drafted again in the meantime.
       const now = settlePoints(latest.points ?? [], found.files);
       const known = new Set(now.map(({ id }) => id));
       const home = mainPoint(now)?.id ?? '';
       latest.examples = [
-        ...(latest.examples ?? []).filter((example) => mustStay(example, latest.runs)),
+        ...(latest.examples ?? []).filter((example) => stays(example, latest.runs)),
         ...examples,
       ].map((item) => (known.has(item.pointId) ? item : { ...item, pointId: home }));
       const ids = new Set(latest.examples.map(({ id }) => id));
       latest.runs = (latest.runs ?? []).filter((run) => ids.has(run.exampleId));
-      const left = [
-        ...(dropped > 0 ? [`, ${dropped} left out: not about what was asked`] : []),
-        ...(unclear > 0 ? [`, ${unclear} left out: could take an error for a value`] : []),
-      ].join('');
+      latest.leftOut = only ? [...new Set([...(latest.leftOut ?? []), ...leftOut])] : leftOut;
       return note(latest, {
         type: 'example',
-        detail: `drafted by AI (${chosen}): ${examples.length}${left}`,
+        detail: [`drafted by AI (${chosen}): ${examples.length}`, ...leftOut].join('. '),
       });
     });
     return c.json(state);

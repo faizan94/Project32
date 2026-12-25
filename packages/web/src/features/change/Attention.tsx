@@ -24,7 +24,7 @@ export function Attention({ state, actions }: { state: ReviewState; actions: Rev
           </p>
           <p>
             You still see the comparison with its old state. With the new one, files may join or
-            leave this change. Pick one, then you can sign.
+            leave this change. Pick one, then you can sign off.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button disabled={actions.busy} onClick={() => actions.moveBase(baseMoved.to)}>

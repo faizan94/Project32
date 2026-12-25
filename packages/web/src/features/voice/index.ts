@@ -6,16 +6,25 @@ import './call.css';
 import { TalkBar } from './CallBar.tsx';
 import { CallSession } from './CallSession.tsx';
 import { nameAsOneWord } from './match.ts';
-import { browserEars, canDictate } from './recognition.ts';
+import { canDictate } from './recognition.ts';
 import { browserVoice } from './speech.ts';
-import { hangUp, setChoosingVoice, setOpenMic, startCall, talkTo, useCall } from './store.ts';
+import {
+  hangUp,
+  setChoosingVoice,
+  setOpenMic,
+  startVoice,
+  talkTo,
+  useCall,
+  useVoiceOn,
+} from './store.ts';
+import { VoiceDialog } from './VoiceDialog.tsx';
 
 const group = 'App';
 
 function useCallActions(): Action[] {
   const on = useCall((store) => store.on);
+  const voiceOn = useVoiceOn();
   const openMic = useSettings((settings) => settings.openMic);
-  // The list is in the bar of a talk, because a talk can also play the voice.
   const chooseVoice: Action = {
     id: 'choose-voice',
     title: 'Choose voice',
@@ -23,22 +32,20 @@ function useCallActions(): Action[] {
     keywords: 'sound speed slower faster robotic natural speak talk',
     icon: Volume2,
     phrases: ['change the voice', 'change your voice'],
-    run: () => {
-      if (!on) startCall();
-      setChoosingVoice(true);
-    },
+    run: () => setChoosingVoice(true),
   };
-  const voiceActions = browserEars && browserVoice ? [chooseVoice] : [];
-  if (!on) {
-    const keywords = `hey hello start talking voice speak ai call ${nameAsOneWord}`;
-    return [
-      { id: 'call', title: talkTo, group, keywords, icon: AudioLines, run: () => startCall() },
-      ...voiceActions,
-    ];
-  }
-  const actions: Action[] = [
-    ...voiceActions,
-    {
+  const actions: Action[] = canDictate && browserVoice ? [chooseVoice] : [];
+  if (canDictate && !voiceOn)
+    actions.push({
+      id: 'call',
+      title: talkTo,
+      group,
+      keywords: `hey hello start talking voice speak microphone ai call ${nameAsOneWord}`,
+      icon: AudioLines,
+      run: startVoice,
+    });
+  if (on)
+    actions.push({
       id: 'hang-up',
       title: 'End the talk',
       group,
@@ -58,9 +65,8 @@ function useCallActions(): Action[] {
         'stop the call',
       ],
       run: hangUp,
-    },
-  ];
-  if (canDictate)
+    });
+  if (voiceOn)
     actions.push({
       id: 'open-mic',
       title: openMic ? 'Hold to talk' : 'Keep the microphone open',
@@ -78,6 +84,7 @@ export const voice: Feature = {
   parts: [
     { id: 'talk-bar', slot: 'talk', Component: TalkBar },
     { id: 'call-session', slot: 'overlay', Component: CallSession },
+    { id: 'choose-voice', slot: 'overlay', Component: VoiceDialog },
   ],
   useActions: useCallActions,
 };

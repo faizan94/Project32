@@ -16,12 +16,16 @@ describe('place in the URL', () => {
         reviewId: 'r1',
         pointId: 'p2',
       },
-      { ...startPlace, selection: { kind: 'box', id: 'group:img/a&b' } },
+      { ...startPlace, floor: 'business' },
+      { ...startPlace, floor: 'business', selection: { kind: 'box', id: 'group:img/a&b' } },
+      { ...startPlace, reviewId: 'r1', pointId: 'p2' },
     ];
     for (const place of places) expect(fromQuery(toQuery(place))).toEqual(place);
   });
-  it('ignores an unknown floor', () => {
-    expect(fromQuery('?floor=attic').floor).toBe('business');
+  it('opens the map for a link that names anything on it, and nothing else does', () => {
+    for (const link of ['?floor=business', '?floor=attic', '?box=file:a.ts', '?line=a->b'])
+      expect(fromQuery(link).floor).toBe('business');
+    for (const link of ['', '?review=r1', '?tab=notes']) expect(fromQuery(link).floor).toBeNull();
   });
   it('opens an old link to a folder, which names no floor, on the architecture floor', () => {
     const place = fromQuery('?view=group:src');

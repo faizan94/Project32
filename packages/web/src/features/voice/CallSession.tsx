@@ -12,7 +12,6 @@ import {
 import { useTopDialog } from '../../design/Dialog.tsx';
 import { onToast } from '../../design/toast.tsx';
 import { useAllActions } from '../../plugins/registry.tsx';
-import { useSettings } from '../../state/settings.ts';
 import { usePlace } from '../../state/place.ts';
 import { type CallDeps, createCall, type Questions } from './call.ts';
 import { DialogTalk } from './CallBar.tsx';
@@ -61,8 +60,7 @@ function Session() {
   useEffect(() => {
     const deps: CallDeps = {
       ears: browserEars,
-      // Who types gets text back.
-      voice: browserEars && browserVoice,
+      voice: browserVoice,
       watchTalk,
       questions,
       actions: () => latest.current,
@@ -78,7 +76,7 @@ function Session() {
       settled: renders.next,
       onChange: (state) => useCall.setState({ state }),
     };
-    const call = createCall(deps, useSettings.getState().openMic);
+    const call = createCall(deps);
     useCall.setState({ call });
     // Later, because React runs an effect twice while developing.
     queueMicrotask(runFirst);

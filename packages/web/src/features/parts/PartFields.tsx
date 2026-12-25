@@ -88,8 +88,8 @@ function PathPicker({ boxes, taken, onPick }: PathPickerProps) {
         .filter((box) => box.path && !isMadeUp(box) && !taken.includes(box.path))
         .filter((box) => box.path.toLowerCase().includes(wanted))
         .toSorted((a, b) => a.path.length - b.path.length)
-        .slice(0, SHOWN)
     : [];
+  const shown = found.slice(0, SHOWN);
   return (
     <div className="space-y-1">
       <Input
@@ -106,7 +106,7 @@ function PathPicker({ boxes, taken, onPick }: PathPickerProps) {
           setText('');
         }}
       />
-      {found.map(({ id, kind, path }) => {
+      {shown.map(({ id, kind, path }) => {
         const Icon = kind === 'file' ? FileCode2 : Folder;
         return (
           <button
@@ -123,6 +123,7 @@ function PathPicker({ boxes, taken, onPick }: PathPickerProps) {
           </button>
         );
       })}
+      {found.length > SHOWN && <p className="px-2 text-faint">and {found.length - SHOWN} more</p>}
       {wanted && found.length === 0 && <p className="px-2 text-faint">Nothing fits that text.</p>}
     </div>
   );

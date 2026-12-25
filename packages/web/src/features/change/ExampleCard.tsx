@@ -1,14 +1,19 @@
-import { type Example, hasTwoAnswers, type Outcome, type Value } from '@p32/core';
+import {
+  type Example,
+  hasTwoAnswers,
+  type Outcome,
+  RESULT_WORDS,
+  type Value,
+  valueText,
+} from '@p32/core';
 import clsx from 'clsx';
+import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import { AiMark } from '../../design/AiMark.tsx';
 import { Button } from '../../design/Button.tsx';
 import { Notice } from '../../design/States.tsx';
-import { MarkBadge } from './MarkBadge.tsx';
-import { guessMark, resultMarks } from './marks.ts';
-import { askRight } from './questions.ts';
+import { askShouldBe } from './questions.ts';
 import type { ReviewActions } from './useReviewActions.ts';
-import { rightText, gaveText, valueText } from './words.ts';
+import { gaveText, shouldBeText } from './words.ts';
 
 interface ExampleCardProps {
   example: Example;
@@ -17,68 +22,99 @@ interface ExampleCardProps {
   closed: boolean;
 }
 
-/** One worked case: what is right, what it was before, what it is now. */
+/** One worked case: what it should be, what it was before, what it is now. */
 export function ExampleCard({ example, outcome, actions, closed }: ExampleCardProps) {
-  const { given, measure, sentence, sameAsBefore, by, script, blind } = example;
+  const { given, measure, sentence, sameAsBefore, by, was } = example;
   const { result, why, base, head, expected } = outcome;
-  const [open, setOpen] = useState<'output' | 'script' | null>(null);
-  const toggle = (part: 'output' | 'script') => setOpen(open === part ? null : part);
+  // One that passed needs no reading. It is one line until the person wants more.
+  const [open, setOpen] = useState(result !== 'passed');
+  const [isTried, setTried] = useState(false);
   const unsure = hasTwoAnswers(example);
+  // It ran and gave a value, but nobody knows yet what it should be.
+  const word =
+    result === 'not tried' && head?.actual !== undefined ? 'not decided' : RESULT_WORDS[result];
   return (
-    <li className="space-y-2.5 rounded-control border border-edge bg-surface p-3">
-      <div className="flex items-start gap-3">
-        <p className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{given}</p>
-        <MarkBadge mark={resultMarks[result]} />
-      </div>
-      <dl className="grid grid-cols-3 gap-2">
-        <ValueCell
-          name="Right"
-          text={rightText(example, expected)}
-          guess={by === 'ai' && !sameAsBefore}
+    <li className="rounded-control border border-edge bg-surface">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-start gap-2 rounded-control px-3 py-2 text-left hover:bg-hover"
+      >
+        <ChevronRight
+          size={14}
+          aria-hidden
+          className={clsx('mt-1 shrink-0 text-faint transition-transform', open && 'rotate-90')}
         />
-        <ValueCell name="Before" {...gaveText(base)} />
-        <ValueCell name="Now" {...gaveText(head)} failed={result === 'failed'} />
-      </dl>
-      <p className="text-xs text-faint [overflow-wrap:anywhere]">
-        Measured: {measure}. {sameAsBefore && 'Right is what the old code gave. '}
-        {by === 'person' && 'You set the right value. '}
-        From what you wanted: &quot;{sentence}&quot;
-      </p>
-      {unsure && !closed && blind !== undefined && (
-        <TwoAnswers
-          answers={[example.expected, blind]}
-          busy={actions.busy}
-          onPick={(value) => actions.setRight(example.id, value)}
-        />
-      )}
-      {result === 'not tried' &&
-        !unsure &&
-        (head?.problem === undefined ? (
-          <p className="text-xs text-soft">{why}</p>
-        ) : (
-          <Notice tone="changed">{why}</Notice>
-        ))}
-      <div className="flex flex-wrap gap-1">
-        {(base || head) && (
-          <Toggle open={open === 'output'} onClick={() => toggle('output')} what="output" />
-        )}
-        <Toggle open={open === 'script'} onClick={() => toggle('script')} what="script" />
-        {!closed && !unsure && (
-          <Button
-            variant="ghost"
-            disabled={actions.busy}
-            onClick={() => void askRight(actions, example, expected)}
-          >
-            {expected === undefined ? 'Say what is right' : 'Right value is wrong'}
-          </Button>
-        )}
-      </div>
+        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{given}</span>
+        <span
+          className={clsx(
+            'shrink-0 first-letter:uppercase',
+            result === 'failed' ? 'font-semibold text-removed' : 'text-soft',
+          )}
+        >
+          {word}
+        </span>
+      </button>
       {open && (
-        <pre className="max-h-64 overflow-auto rounded-control border border-edge bg-canvas p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {open === 'script'
-            ? script
-            : `Before:\n${base?.output || 'Nothing was printed.'}\n\nNow:\n${head?.output || 'Nothing was printed.'}`}
-        </pre>
+        <div className="space-y-2.5 px-3 pb-3">
+          <dl className="grid grid-cols-3 gap-2">
+            <ValueCell
+              name="Should be"
+              text={shouldBeText(example, expected)}
+              guess={by === 'ai' && !sameAsBefore}
+            />
+            <ValueCell name="Before" {...gaveText(base)} />
+            <ValueCell name="Now" {...gaveText(head)} failed={result === 'failed'} />
+          </dl>
+          <p className="text-xs text-faint [overflow-wrap:anywhere]">
+            Measured: {measure}. {sameAsBefore && 'It should be what the old code gave. '}
+            From what you asked: &quot;{sentence}&quot;
+          </p>
+          {by === 'person' && (
+            <p className="flex flex-wrap items-center gap-x-2 text-xs text-soft">
+              You set what it should be.
+              {was && !closed && (
+                <Button
+                  variant="ghost"
+                  disabled={actions.busy}
+                  onClick={() => actions.resetShouldBe(example.id)}
+                >
+                  Undo
+                </Button>
+              )}
+            </p>
+          )}
+          {unsure && !closed && example.blind !== undefined && (
+            <TwoAnswers
+              answers={[example.expected, example.blind]}
+              busy={actions.busy}
+              onPick={(value) => actions.setShouldBe(example.id, value)}
+            />
+          )}
+          {result === 'not tried' &&
+            !unsure &&
+            (head?.problem === undefined ? (
+              <p className="text-xs text-soft">{why}</p>
+            ) : (
+              <Notice tone="changed">{why}</Notice>
+            ))}
+          <div className="flex flex-wrap gap-1">
+            <Button variant="ghost" aria-expanded={isTried} onClick={() => setTried(!isTried)}>
+              How it was tried
+            </Button>
+            {!closed && !unsure && (
+              <Button
+                variant="ghost"
+                disabled={actions.busy}
+                onClick={() => void askShouldBe(actions, example, expected)}
+              >
+                Change what it should be
+              </Button>
+            )}
+          </div>
+          {isTried && <Tried script={example.script} before={base?.output} now={head?.output} />}
+        </div>
       )}
     </li>
   );
@@ -104,8 +140,8 @@ function ValueCell({ name, text, why, guess = false, failed = false }: ValueCell
       )}
     >
       <dt className="text-xs text-faint">
-        {name} {guess && <AiMark />}
-        {guess && 'AI guess'}
+        {name}
+        {guess && ' (AI guess)'}
       </dt>
       <dd
         className={clsx(
@@ -128,14 +164,11 @@ interface TwoAnswersProps {
   onPick: (value: Value) => void;
 }
 
-/** The AI said two things are right. Only the person can settle that. */
+/** The AI said two things. Only the person can settle that. */
 function TwoAnswers({ answers, busy, onPick }: TwoAnswersProps) {
   return (
     <div className="space-y-2 rounded-control border border-dashed border-edge-strong p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <MarkBadge mark={guessMark} />
-        <p>The AI gave two answers for what is right. Which one is it?</p>
-      </div>
+      <p>The AI gave two answers for what it should be. Which one is it?</p>
       <div className="flex flex-wrap gap-2">
         {answers.map((answer) => (
           <Button key={JSON.stringify(answer)} disabled={busy} onClick={() => onPick(answer)}>
@@ -147,8 +180,32 @@ function TwoAnswers({ answers, busy, onPick }: TwoAnswersProps) {
   );
 }
 
-const Toggle = ({ open, onClick, what }: { open: boolean; onClick: () => void; what: string }) => (
-  <Button variant="ghost" aria-expanded={open} onClick={onClick}>
-    {open ? 'Hide' : 'Show'} {what}
-  </Button>
-);
+interface TriedProps {
+  script: string;
+  before: string | undefined;
+  now: string | undefined;
+}
+
+/** The script the AI wrote and what the code printed. For who wants to check the check. */
+function Tried({ script, before, now }: TriedProps) {
+  const parts = [
+    ['The script, written by the AI', script],
+    [
+      'What the code before printed',
+      before === undefined ? 'It was not run.' : before || 'Nothing.',
+    ],
+    ['What the code now printed', now === undefined ? 'It was not run.' : now || 'Nothing.'],
+  ] as const;
+  return (
+    <div className="space-y-2">
+      {parts.map(([title, text]) => (
+        <div key={title}>
+          <p className="pb-1 text-xs text-faint">{title}</p>
+          <pre className="max-h-64 overflow-auto rounded-control border border-edge bg-canvas p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {text}
+          </pre>
+        </div>
+      ))}
+    </div>
+  );
+}

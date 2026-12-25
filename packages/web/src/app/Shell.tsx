@@ -8,13 +8,17 @@ import { usePlace } from '../state/place.ts';
 import { useTarget, WorkspaceContext } from '../state/workspace.ts';
 import { Inspector } from './Inspector.tsx';
 import { TopBar } from './TopBar.tsx';
+import { useGoneReview } from './useGoneReview.ts';
 
 /** Page layout. It knows the places, not the features that fill them. */
 export function Shell() {
   const state = useContext(WorkspaceContext);
   const target = useTarget();
   const covered = useCoveredWidth();
-  const inReview = usePlace((place) => place.reviewId !== null);
+  const page = usePlace(({ reviewId, floor }) =>
+    reviewId !== null ? 'change' : floor === null ? 'home' : 'map',
+  );
+  useGoneReview(state.status === 'error');
   return (
     <div className="flex h-full flex-col">
       <TopBar />
@@ -30,10 +34,14 @@ export function Shell() {
             <Failed error={state.error} onRetry={state.retry} />
           </div>
         )}
-        {state.status === 'ready' && inReview && <Slot name="change" props={{}} />}
-        {state.status === 'ready' && !inReview && (
-          <>
+        {state.status === 'ready' && page === 'change' && <Slot name="change" props={{}} />}
+        {state.status === 'ready' && page === 'home' && (
+          <main className="min-w-0 flex-1 overflow-auto">
             <Slot name="home" props={{}} />
+          </main>
+        )}
+        {state.status === 'ready' && page === 'map' && (
+          <>
             <main className="relative isolate min-w-0 flex-1 basis-0 xl:min-w-90">
               <Slot name="main" props={{}} />
             </main>

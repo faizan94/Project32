@@ -16,7 +16,7 @@ export function GroupFiles({ box, index }: { box: Box; index: MapIndex }) {
     () => filesUnder(index, box.id).toSorted((a, b) => (a.path < b.path ? -1 : 1)),
     [index, box.id],
   );
-  if (files.length === 0) return <Empty title="No files in this box" />;
+  if (files.length === 0) return <Empty title="No files in this part" />;
   const wanted = filter.toLowerCase();
   const found = files.filter(
     (file) =>
@@ -66,11 +66,11 @@ function FileRow({ file, onOpen }: { file: Box; onOpen: () => void }) {
             {file.title}
           </span>
           {names.length > 0 && (
-            <span
-              className="block truncate font-mono text-tiny text-faint"
-              title={names.join(', ')}
-            >
-              {names.slice(0, SYMBOLS_SHOWN).join(', ')}
+            <span className="flex gap-1.5 text-tiny text-faint" title={names.join(', ')}>
+              <span className="truncate font-mono">{names.slice(0, SYMBOLS_SHOWN).join(', ')}</span>
+              {names.length > SYMBOLS_SHOWN && (
+                <span className="shrink-0">and {names.length - SYMBOLS_SHOWN} more</span>
+              )}
             </span>
           )}
         </span>

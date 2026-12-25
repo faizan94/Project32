@@ -70,7 +70,7 @@ export async function openApp(root: string) {
     call<ReviewState>('POST', '/reviews', { title: 'Check', intent, base, head });
   const state = (id: string) => call<ReviewState>('GET', `/reviews/${id}`);
   /**
-   * Accepts every point, after looking at all it needs. Starts without AI when there are no points.
+   * Accepts every point, after looking at it. Starts without AI when there are no points.
    * Stops at the first one that is refused, and gives the last answer.
    */
   async function okAll({ review }: ReviewState) {
@@ -78,9 +78,9 @@ export async function openApp(root: string) {
     let last = await call<Answer>('POST', `${at}/points`);
     for (const { id } of last.data.review?.points ?? []) {
       const { data } = await call<PointEvidence>('GET', `${at}/points/${id}`);
-      const look = (path: string) => call('GET', `${at}/patch?path=${encodeURIComponent(path)}`);
-      await Promise.all(data.needsCode.map(look));
-      const decision = { verdict: 'accepted', note: '', evidence: data.evidence };
+      // The tool's own points speak of files nobody described. An accept of those needs a reason.
+      const note = data.point.by === 'tool' ? 'Looked at it.' : '';
+      const decision = { verdict: 'accepted', note, evidence: data.evidence };
       last = await call<Answer>('PUT', `${at}/points/${id}/decision`, decision);
       if (last.status !== 200) break;
     }

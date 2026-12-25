@@ -11,7 +11,7 @@ function useCodeActions(): Action[] {
     {
       id: 'show-code',
       title: 'Show the code',
-      group: 'Selected box',
+      group: 'Selected part',
       icon: Braces,
       phrases: ['show code', 'open the code'],
       run: () => go({ tool: 'code' }),

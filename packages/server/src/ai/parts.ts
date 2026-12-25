@@ -6,7 +6,6 @@ import { itemsOf, ownWords, type Ask } from './answer.ts';
 import { clip } from './context.ts';
 import { PARTS_SCHEMA, SYSTEM } from './prompts.ts';
 
-const MAX_PARTS = 9;
 const README_LIMIT = 6_000;
 // Folders and files named to the AI. Enough to tell what a folder is for.
 const MAX_FOLDERS = 400;
@@ -17,7 +16,6 @@ const DraftItem = z.object({
   title: z.string(),
   summary: z.string(),
   covers: z.array(z.string()),
-  risky: z.boolean(),
 });
 
 /** Parts of the product for the person to correct. The person's own parts stay as they are. */
@@ -39,9 +37,8 @@ export async function draftParts(project: Project, ask: Ask): Promise<Part[]> {
   ].join('\n\n');
 
   const taken = new Set<string>();
-  const drafts = itemsOf(await ask(SYSTEM.parts, prompt, PARTS_SCHEMA), 'parts', DraftItem)
-    .slice(0, MAX_PARTS)
-    .flatMap((item): Part[] => {
+  const drafts = itemsOf(await ask(SYSTEM.parts, prompt, PARTS_SCHEMA), 'parts', DraftItem).flatMap(
+    (item): Part[] => {
       const covers: string[] = [];
       for (const given of item.covers) {
         const path = given.trim().replace(/^\.\//, '').replace(/\/+$/, '');
@@ -53,10 +50,10 @@ export async function draftParts(project: Project, ask: Ask): Promise<Part[]> {
       const title = ownWords(item.title, 60);
       if (!title || covers.length === 0) return [];
       const id = `part:${item.key.toLowerCase()}`;
-      return [
-        { id, title, summary: ownWords(item.summary, 200), covers, risky: item.risky, by: 'ai' },
-      ];
-    });
+      // Only the person marks a part as risky. The AI marked most of them.
+      return [{ id, title, summary: ownWords(item.summary, 200), covers, risky: false, by: 'ai' }];
+    },
+  );
   if (drafts.length === 0) throw bad('The AI named no box for these folders. Try again.');
   return mergeParts(map, old, drafts);
 }

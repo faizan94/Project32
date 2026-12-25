@@ -25,6 +25,7 @@
  * PATCH  /reviews/:id/points/:pointId  PointEdit -> ReviewState
  * PUT    /reviews/:id/points/:pointId/decision DecisionRequest -> ReviewState
  * PATCH  /reviews/:id/examples/:exampleId ExampleEdit -> ReviewState
+ * DELETE /reviews/:id/examples/:exampleId/expected -> ReviewState, back to the first answer
  * POST   /reviews/:id/runs   RunsRequest -> ReviewState
  * GET    /reviews/:id/record           -> { markdown: string } (the approval record)
  * GET    /reviews/:id/diff             -> MapDiff
@@ -33,7 +34,7 @@
  * GET    /models                       -> ModelList
  * POST   /ai/call            CallRequest -> text/event-stream of StreamEvent, with one 'action'
  * POST   /ai/points          DraftRequest -> ReviewState
- * POST   /ai/examples        DraftRequest -> ReviewState
+ * POST   /ai/examples        ExamplesRequest -> ReviewState
  * POST   /ai/parts           { model? } -> PartsDraft
  *
  * Errors are JSON: ApiError, with a 4xx or 5xx status.
@@ -41,7 +42,16 @@
 import type { ModelInfo } from './plugins.ts';
 import type { FileChange } from './change.ts';
 import type { Part } from './parts.ts';
-import type { ChangePoint, Example, Outcome, PointVerdict, Standing, Value } from './points.ts';
+import type {
+  ChangePoint,
+  CheckChange,
+  EvidencePart,
+  Example,
+  Outcome,
+  PointVerdict,
+  Standing,
+  Value,
+} from './points.ts';
 import type { Review } from './review.ts';
 import { PRODUCT } from './product.ts';
 
@@ -143,6 +153,8 @@ export interface ReviewSummary {
   fromGit?: true;
   /** Parts of the product the change touches. Missing when it cannot be read. */
   partIds?: string[];
+  /** The review is closed and the code has changed since. */
+  movedOn?: true;
 }
 
 export interface ReviewState {
@@ -154,8 +166,12 @@ export interface ReviewState {
   evidence: Record<string, string>;
   /** By example id. */
   outcomes: Record<string, Outcome>;
-  /** Ids of points that touch a risky part. */
+  /** Ids of points that touch a part the person marked as risky. */
   needsEngineer: string[];
+  /** Ids of points whose sentence the AI wrote about other code than there is now. */
+  outOfDate: string[];
+  /** For each point whose decision no longer counts: what changed since. Empty when not known. */
+  reopened: Record<string, EvidencePart[]>;
   standing: Standing;
   /** What the map of the head does not show, in words. '' when all was read. */
   gaps: string;
@@ -192,8 +208,15 @@ export interface PointEvidence {
   evidence: string;
   files: PointFile[];
   examples: { example: Example; outcome: Outcome }[];
-  /** Files whose patch must be served before an accept: nobody described them, or the AI read a part. */
-  needsCode: string[];
+  /** On the `check` point: what happened to each file of existing checks. */
+  checks?: CheckFile[];
+}
+/** One file of existing checks in a change. Read from the change itself, never by AI. */
+export interface CheckFile {
+  path: string;
+  change: CheckChange;
+  /** Names of the checks that were taken out, as written in the file. */
+  gone: string[];
 }
 export interface PointEdit {
   text?: string;
@@ -220,6 +243,10 @@ export interface RunsRequest {
 export interface DraftRequest {
   reviewId: string;
   model?: string;
+}
+export interface ExamplesRequest extends DraftRequest {
+  /** Only for this point, on top of the examples that are there. Missing: for the whole change. */
+  pointId?: string;
 }
 export interface PartsDraft {
   /** Not saved. The person corrects them, then PUT /overlay saves them. */

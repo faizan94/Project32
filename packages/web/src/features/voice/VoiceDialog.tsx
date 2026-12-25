@@ -1,11 +1,12 @@
 import clsx from 'clsx';
-import { AudioLines, Check, Play, Volume2 } from 'lucide-react';
+import { AudioLines, Check, Play } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Button } from '../../design/Button.tsx';
-import { Popover } from '../../design/Popover.tsx';
+import { Dialog } from '../../design/Dialog.tsx';
 import { Segmented } from '../../design/Segmented.tsx';
 import { useSettings, type VoiceSpeed } from '../../state/settings.ts';
-import { useVoices } from './speech.ts';
-import { setChoosingVoice, useCall } from './store.ts';
+import { browserVoice, useVoices } from './speech.ts';
+import { setChoosingVoice, useCall, useVoiceOn } from './store.ts';
 import { isBasic, isNatural, isSame, pickVoice, regionName, sentTo, shortName } from './voices.ts';
 
 const SAMPLE = 'This is how I sound. Shall we look at the next file?';
@@ -16,35 +17,15 @@ const speeds: { value: VoiceSpeed; label: string }[] = [
   { value: 'fast', label: 'A bit faster' },
 ];
 
-/** Which voice speaks, and where its text goes. */
-export function VoiceChoice() {
-  const { voices } = useVoices();
-  const chosen = useSettings((settings) => settings.voice);
+/** Picks the voice that speaks. Opened from the command list. */
+export function VoiceDialog() {
   const open = useCall((store) => store.choosingVoice);
-  const voice = pickVoice(voices, chosen);
-  const maker = voice && sentTo(voice);
   return (
-    <div className="flex items-center gap-2.5">
-      <Popover
-        side="top"
-        open={open}
-        onOpenChange={setChoosingVoice}
-        trigger={({ toggle }) => (
-          <Button icon={Volume2} aria-expanded={open} title="Choose voice" onClick={toggle}>
-            Voice
-          </Button>
-        )}
-      >
-        {() => <VoiceMenu />}
-      </Popover>
-      <p className="min-w-0 flex-1 text-xs text-faint">
-        {maker
-          ? `The spoken text is sent to ${maker} to make the voice.`
-          : voice
-            ? 'Spoken by your browser on this device.'
-            : 'This browser has not listed a voice for this language.'}
-      </p>
-    </div>
+    open && (
+      <Dialog title="Choose voice" onClose={() => setChoosingVoice(false)}>
+        <VoiceMenu />
+      </Dialog>
+    )
   );
 }
 
@@ -52,19 +33,25 @@ function VoiceMenu() {
   const { voices } = useVoices();
   const { voice: chosen, voiceSpeed } = useSettings();
   const { state, call } = useCall();
+  const voiceOn = useVoiceOn();
   const current = pickVoice(voices, chosen);
+  const stop = useRef<() => void>(undefined);
+  useEffect(() => () => stop.current?.(), []);
+  const play = () => {
+    // During a talk the call plays it, so that it does not hear itself.
+    if (voiceOn) return call?.announce(SAMPLE);
+    stop.current?.();
+    stop.current = browserVoice?.say(SAMPLE, { soft: false, onEnd: () => undefined });
+  };
   return (
-    <div className="space-y-2 p-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <p className="font-semibold">Choose voice</p>
-        <Button
-          icon={Play}
-          disabled={state.phase === 'thinking' || state.held}
-          onClick={() => call?.announce(SAMPLE)}
-        >
-          Try it
-        </Button>
-      </div>
+    <div className="space-y-3">
+      <Button
+        icon={Play}
+        disabled={voiceOn && (state.phase === 'thinking' || state.held)}
+        onClick={play}
+      >
+        Try it
+      </Button>
       <Segmented
         label="Speed"
         value={voiceSpeed}

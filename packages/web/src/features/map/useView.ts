@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { holdsFolders } from '../../state/folders.ts';
 import { BUSINESS_VIEW } from '../../state/parts.ts';
 import { usePlace } from '../../state/place.ts';
-import { useWorkspace, useWorkspaceOrNull, type Workspace } from '../../state/workspace.ts';
+import { useWorkspaceOrNull, type Workspace } from '../../state/workspace.ts';
 import { codeFloor, type FloorView } from './codeFloor.ts';
 import { gapNotes } from './gaps.ts';
 import { partNotes } from './partNotes.ts';
@@ -24,12 +24,6 @@ const withGaps = (workspace: Workspace, view: FloorView): FloorView => ({
   notes: gapNotes(workspace, view.boxes),
 });
 
-/** The parts of the product, whatever floor is open. */
-export function usePartsView(): FloorView {
-  const workspace = useWorkspace();
-  return useMemo(() => partsFloor(workspace), [workspace]);
-}
-
 function viewOf(workspace: Workspace, floor: Floor, wanted: string): OpenView {
   if (floor === 'business') return { id: BUSINESS_VIEW, view: partsFloor(workspace) };
   const { map, index } = workspace;
@@ -46,17 +40,20 @@ function viewOf(workspace: Workspace, floor: Floor, wanted: string): OpenView {
   };
 }
 
-/** What the map shows now. null until the map is loaded. */
+/** What the map shows now. null while it is closed or not loaded. */
 export function useViewOrNull(): OpenView | null {
   const workspace = useWorkspaceOrNull();
   const floor = usePlace((place) => place.floor);
   const viewId = usePlace((place) => place.viewId);
-  return useMemo(() => workspace && viewOf(workspace, floor, viewId), [workspace, floor, viewId]);
+  return useMemo(
+    () => (workspace && floor ? viewOf(workspace, floor, viewId) : null),
+    [workspace, floor, viewId],
+  );
 }
 
-/** For parts that are only drawn once the map is loaded. */
+/** For parts that are only drawn while the map is open. */
 export function useView(): OpenView {
   const open = useViewOrNull();
-  if (!open) throw new Error('This part needs a loaded map');
+  if (!open) throw new Error('This part needs an open map');
   return open;
 }

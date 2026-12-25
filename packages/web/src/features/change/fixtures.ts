@@ -46,7 +46,7 @@ const run = (side: 'base' | 'head') => ({
 
 export const failed: Outcome = {
   result: 'failed',
-  why: 'Right is 0. It gave 300.',
+  why: 'It should be 0. It is 300.',
   expected: 0,
   base: { ...run('base'), problem: 'did not exist' },
   head: { ...run('head'), actual: 300 },
@@ -70,7 +70,6 @@ export const evidence = (of: ChangePoint, more: Partial<PointEvidence> = {}): Po
   evidence: 'e1',
   files: [],
   examples: [],
-  needsCode: [],
   ...more,
 });
 
@@ -112,6 +111,8 @@ export const stateOf = (
   evidence: Object.fromEntries((points ?? []).map(({ id }) => [id, 'e1'])),
   outcomes: {},
   needsEngineer: [],
+  outOfDate: [],
+  reopened: {},
   standing: standing({ total: points?.length ?? 0, open: (points ?? []).map(({ id }) => id) }),
   gaps: '',
   fingerprints: {},

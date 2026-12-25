@@ -26,7 +26,7 @@ function AddDialog({ map, parts }: Workspace) {
   const title = part.title.trim();
   const isReady = title !== '' && part.covers.length > 0;
   return (
-    <Dialog title="Add box" onClose={closeParts}>
+    <Dialog title="Add a part" onClose={closeParts}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -43,7 +43,7 @@ function AddDialog({ map, parts }: Workspace) {
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={!isReady}>
-            Add box
+            Add the part
           </Button>
         </div>
       </form>
@@ -61,12 +61,12 @@ function DraftDialog(workspace: Workspace) {
     void askDraft(model);
   }, [ready, model]);
   return (
-    <Dialog title="Draft boxes" onClose={closeParts} wide>
+    <Dialog title="Let the AI name the parts" onClose={closeParts} wide>
       {!ready && (reason ? <AiOff reason={reason} /> : <Loading />)}
       {running && <Working label="Reading the project" onCancel={closeParts} />}
       {error && (
         <>
-          <p>AI did not answer. Your boxes stay as they are.</p>
+          <p>The AI did not answer. Your parts stay as they are.</p>
           <Failed error={error} onRetry={() => void askDraft(model)} />
         </>
       )}
@@ -77,10 +77,10 @@ function DraftDialog(workspace: Workspace) {
   );
 }
 
-/** The person corrects the draft here. Nothing is saved before "Keep these boxes". */
+/** The person corrects the draft here. Nothing is saved before "Keep these parts". */
 function DraftList({ workspace, drafted }: { workspace: Workspace; drafted: Part[] }) {
   const { map, parts: shown } = workspace;
-  // Boxes the person made or changed before stay, so they are not part of the draft.
+  // Parts the person made or changed before stay, so they are not part of the draft.
   const mine = shown.filter((part) => part.by === 'person');
   const [parts, setParts] = useState(() =>
     drafted.filter((part) => !mine.some(({ id }) => id === part.id)),
@@ -113,7 +113,7 @@ function DraftList({ workspace, drafted }: { workspace: Workspace; drafted: Part
                     {part.title || 'No name'}
                     {part.risky && (
                       <span className="flex items-center gap-1 text-xs font-normal text-changed">
-                        <HardHat size={12} aria-hidden /> Needs engineer
+                        <HardHat size={12} aria-hidden /> Needs an engineer
                       </span>
                     )}
                   </span>
@@ -142,7 +142,7 @@ function DraftList({ workspace, drafted }: { workspace: Workspace; drafted: Part
         ))}
       </ul>
       <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-faint">{plural(parts.length, 'box', 'boxes')}</span>
+        <span className="mr-auto text-faint">{plural(parts.length, 'part')}</span>
         <Button variant="ghost" onClick={closeParts}>
           Cancel
         </Button>
@@ -155,7 +155,7 @@ function DraftList({ workspace, drafted }: { workspace: Workspace; drafted: Part
             go({ floor: 'business', selection: null });
           }}
         >
-          Keep these boxes
+          Keep these parts
         </Button>
       </div>
     </div>

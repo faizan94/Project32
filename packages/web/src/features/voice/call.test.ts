@@ -48,7 +48,7 @@ const flush = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-function setup({ typed = false, openMic = true } = {}) {
+function setup({ typed = false, openMic = true, voiceOn = true } = {}) {
   let state: CallState = startState;
   let ears: Parameters<Ears['start']>[0] | null = null;
   let voice: Parameters<Voice['say']>[1] | null = null;
@@ -153,11 +153,13 @@ function setup({ typed = false, openMic = true } = {}) {
     settled: () => Promise.resolve(),
     onChange: (next) => (state = next),
   };
-  const call = createCall(deps, openMic);
+  const call = createCall(deps);
+  if (voiceOn) call.setOpenMic(openMic);
   return {
     call,
     ask,
     ran,
+    actions,
     state: () => state,
     ears: () => ears,
     voice: () => voice,
@@ -405,10 +407,64 @@ describe('a call', () => {
   });
 
   it('works by typing when the browser cannot listen or speak', () => {
-    const { call, state, ran } = setup({ typed: true });
+    const { call, state, ran } = setup({ typed: true, voiceOn: false });
     call.hear('open auth');
     expect(ran).toEqual(['go-auth']);
     expect(state()).toMatchObject({ phase: 'waiting', reply: 'Here is auth.' });
+  });
+
+  it('does not listen or speak until the person asks for the voice', async () => {
+    const { call, ask, state, ears, spoken } = setup({ voiceOn: false });
+    ask.mockReturnValueOnce(reply({ say: 'It is new.' }));
+    call.hear('what is this');
+    await flush();
+    call.announce('Saving failed.');
+    expect(ears()).toBeNull();
+    expect(spoken).toEqual([]);
+    expect(state()).toMatchObject({ reply: 'It is new.', byAi: true });
+    call.setOpenMic(true);
+    expect(ears()).not.toBeNull();
+  });
+
+  it('marks only the words of the AI as such', async () => {
+    const { call, state } = setup();
+    call.hear('what is this');
+    await flush();
+    expect(state()).toMatchObject({ reply: 'Sure.', byAi: true });
+    call.hear('zoom out');
+    expect(state()).toMatchObject({ reply: 'Zoom out.', byAi: false });
+  });
+
+  it('says so when the AI no longer knows the start of the talk', async () => {
+    const { call, ask, state } = setup();
+    for (let i = 0; i < 5; i += 1) {
+      call.hear(`what is part ${i}`);
+      await flush();
+      expect(state().note).toBe('');
+    }
+    call.hear('and the first one');
+    await flush();
+    expect(state().note).toContain('last 4 things');
+    expect(ask.mock.calls.at(-1)?.[0].history).toHaveLength(8);
+  });
+
+  it('says so when the AI did not get every command', async () => {
+    const { call, state, actions } = setup();
+    for (let i = 0; i < 200; i += 1)
+      actions.push({ id: `c${i}`, title: `Command ${i}`, group: '', run: () => undefined });
+    call.hear('what is this');
+    await flush();
+    expect(state().note).toContain('does not know every command');
+  });
+
+  it('never leaves "opening it" uncorrected when nothing opens', async () => {
+    const { call, ask, state } = setup();
+    ask.mockReturnValueOnce(reply({ say: 'Opening that file now.', boxId: 'gone' }));
+    call.hear('show me that file');
+    await flush();
+    expect(state().reply).toBe(
+      'Opening that file now. Nothing was opened here. You can find it in the Map.',
+    );
   });
 
   it('does nothing after hanging up', async () => {
@@ -507,7 +563,7 @@ describe('an answer that streams', () => {
     const { call, ask, state } = setup();
     call.hear(`Hey ${PRODUCT.name}`);
     expect(ask).not.toHaveBeenCalled();
-    expect(state().reply).toBe('I am listening.');
+    expect(state().reply).toBe('Go ahead.');
   });
 
   it('says that it is slow and can be cancelled', async () => {
@@ -517,7 +573,7 @@ describe('an answer that streams', () => {
     await vi.advanceTimersByTimeAsync(SPEAK_STATUS_AFTER);
     voice()?.onEnd();
     await vi.advanceTimersByTimeAsync(SLOW_AFTER);
-    expect(state().status).toBe(`${PRODUCT.name} is still thinking`);
+    expect(state().status).toBe('Still thinking');
     expect(spoken.at(-1)).toBe('(Still thinking)');
     call.interrupt();
     expect(ask.mock.calls[0]?.[1].aborted).toBe(true);

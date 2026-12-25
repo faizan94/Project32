@@ -1,21 +1,8 @@
 import { House } from 'lucide-react';
-import { useMemo } from 'react';
-import type { Action, Feature, Marks } from '../../plugins/types.ts';
-import { openReview, usePlace } from '../../state/place.ts';
+import type { Action, Feature } from '../../plugins/types.ts';
+import { openReview } from '../../state/place.ts';
+import { HomeButton } from './HomeButton.tsx';
 import { HomeList } from './HomeList.tsx';
-import { useHome } from './store.ts';
-
-/** Lights the parts of the picked change, until the person selects a box. */
-function useHomeMarks(): Marks {
-  const isHome = usePlace(
-    (place) => place.floor === 'business' && place.reviewId === null && place.selection === null,
-  );
-  const { picked } = useHome();
-  return useMemo(
-    () => ({ signs: {}, ...(isHome && picked?.partIds ? { highlight: picked.partIds } : {}) }),
-    [isHome, picked],
-  );
-}
 
 const useHomeActions = (): Action[] => [
   {
@@ -31,7 +18,9 @@ const useHomeActions = (): Action[] => [
 
 export const home: Feature = {
   id: 'home',
-  parts: [{ id: 'home-list', slot: 'home', Component: HomeList }],
+  parts: [
+    { id: 'home-button', slot: 'top-left', Component: HomeButton },
+    { id: 'home-list', slot: 'home', Component: HomeList },
+  ],
   useActions: useHomeActions,
-  useMarks: useHomeMarks,
 };

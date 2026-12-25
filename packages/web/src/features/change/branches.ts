@@ -111,17 +111,19 @@ export function nothingOnDisk(base: string, { branches }: RefList, isClean: bool
   const current = branches.find((branch) => branch.current);
   const from = branches.find(({ name }) => name === base);
   if (!isClean || !from || from.sha !== current?.sha) return '';
-  return `Your files on disk are the same as ${base}, so nothing changed. Pick another branch or commit to compare against.`;
+  return `Your files on disk are the same as ${base}, so nothing changed. Pick something else to compare with.`;
 }
+
+const OTHERWISE = 'Press "Change" to pick something else, or everything in the project.';
 
 /** Why these two cannot be compared, or ''. */
 export function sameSides(base: string, head: string, { branches, commits }: RefList): string {
   const nameOf = (ref: string) => (commits.some(({ sha }) => sha === ref) ? ref.slice(0, 8) : ref);
   if (base === head)
-    return `Both sides are ${nameOf(base)}, so there is nothing to compare. Pick another one, or look at the whole thing.`;
+    return `Both sides are ${nameOf(base)}, so there is nothing to compare. ${OTHERWISE}`;
   const shaOf = (ref: string) =>
     branches.find(({ name }) => name === ref)?.sha ?? commits.find(({ sha }) => sha === ref)?.sha;
   const sha = shaOf(base);
   if (sha === undefined || sha !== shaOf(head)) return '';
-  return `${nameOf(base)} and ${nameOf(head)} are the same commit, so there is nothing to compare. Pick another one, or look at the whole thing.`;
+  return `${nameOf(base)} and ${nameOf(head)} hold the same code, so there is nothing to compare. ${OTHERWISE}`;
 }

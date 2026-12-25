@@ -10,7 +10,7 @@ See a codebase as a map of boxes and lines, then decide on a change without read
 
 AI writes more code than a person can read. Bugs get caught. Drift does not: code that runs fine but is not what you asked for. You still sign off, and all you have is a chat window and a list of files.
 
-Project 32 gives you a map and a few plain sentences instead. The boxes are the parts of your product. For each change you see what it does, what was tried with real values, and what nobody checked. You accept each point or send it back, then sign once. Your signature covers exactly that version, and a record of it is saved as a file.
+Project 32 gives you a map and a few plain sentences instead. The boxes are the parts of your product. For each change you see what it does, what was tried with real values, and what nobody checked. You decide each point, then sign off once. Your sign-off covers exactly that version, and a record of it is saved as a file.
 
 ## Quick start
 
@@ -24,7 +24,7 @@ pnpm p32 path/to/your/project
 
 This opens http://localhost:4320. To change project later, click the project name in the top bar and pick another folder.
 
-Any folder works: a git repo, or a plain folder without git. Private code is fine. Everything is read from your disk, and nothing is uploaded.
+Any folder works: a git repo, or a plain folder without git. Private code is fine. Everything is read from your disk. Nothing is uploaded unless you use an AI feature, see below.
 
 The AI features are optional. They use [Claude Code](https://claude.com/claude-code) with your own sign-in:
 
@@ -35,11 +35,11 @@ claude auth login
 ## What you can do
 
 - **Read the map.** Three floors: Business (the parts of your product), Architecture (folders), Code (files). The AI can draft the parts, you correct them.
-- **Start a change.** Compare two branches, look at one whole branch, or at the files on disk. Write what you wanted. The AI says in a few points what the change does. Without AI you get one point for all files.
-- **Try it with real values.** Examples run on the code before and after the change, only after you say yes. They run in a separate copy, which is not a sandbox.
-- **Decide point by point**: accept, send back, or send to an engineer. If the code or a result changes later, your decision no longer counts and the point asks for a new look.
-- **Sign once.** The button says what failed, what was not tried and which files are in no point. The record is saved as a readable file in `.p32/reviews`.
-- **Talk to it.** Hold Space and speak, or type. It answers out loud and can open boxes for you. It can never sign, send back or delete.
+- **Review a change.** Write what you asked for. The app proposes what to compare: two branches, one whole branch, or the files on disk. The AI says what the change does, one point per behaviour that changed, worst first.
+- **Try it with real values.** Examples run on the code before and after the change, only after you say yes. They run on a copy, which is not fully closed off.
+- **Decide point by point**: accept, needs changes, or ask an engineer. If the code or a result changes later, your decision no longer counts and the point asks for a new look.
+- **End it once.** Sign off when every point is accepted, or finish as "needs changes" and copy the message for whoever made the change. Before you sign off, you see what no example checked and every possible problem. The record is saved as a readable file in `.p32/reviews`.
+- **Ask the AI.** Type, or click the microphone and speak. It can open things for you. It can never decide, sign off or delete.
 - **Reach everything with `Ctrl+K`.**
 
 ## How it works

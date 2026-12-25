@@ -7,7 +7,7 @@ import { setText } from './edits.ts';
 export async function askText(box: Box, field: 'titles' | 'summaries'): Promise<void> {
   const isTitle = field === 'titles';
   const text = await ask({
-    title: isTitle ? 'Rename box' : 'Describe box',
+    title: isTitle ? 'Rename part' : 'Describe part',
     body: isTitle ? 'Only the name on the map changes, not the code.' : undefined,
     confirm: 'Save',
     input: {

@@ -114,7 +114,7 @@ describe('runs', () => {
     expect(data.review.log.at(-1)).toMatchObject({
       type: 'runs',
       by: 'Tester',
-      detail: 'agreed to run examples: 2. Passed 0, failed 2, not tried 0.',
+      detail: 'agreed to run examples: 2. Passed 0, failed 2, did not run 0.',
     });
     expect(copies()).toEqual(before);
     expect(git(root, 'status', '--porcelain')).toBe(status);

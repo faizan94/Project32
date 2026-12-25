@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { goUp } from '../../state/navigate.ts';
-import { go, usePlace } from '../../state/place.ts';
+import { go, openReview, usePlace } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 
 /** Backspace goes one level up. Escape clears the selection, then goes Home. Not while typing. */
@@ -13,7 +13,7 @@ export function useMapKeys(): void {
       if (event.key === 'Backspace' && !typing) goUp(index, usePlace.getState());
       if (event.key !== 'Escape' || typing) return;
       if (usePlace.getState().selection) go({ selection: null });
-      else go({ floor: 'business' });
+      else openReview(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

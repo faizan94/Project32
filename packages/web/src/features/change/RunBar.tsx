@@ -13,21 +13,24 @@ export function RunBar({ state }: { state: ReviewState }) {
   const examples = review.examples ?? [];
   if (review.approval || examples.length === 0) return null;
   const tried = examples.some(({ id }) => outcomes[id]?.head);
-  const count = plural(examples.length, 'example');
+  // It runs the examples of every point, so the count is the one of the whole change.
+  const all =
+    examples.length === 1 ? 'the one example' : `all ${plural(examples.length, 'example')}`;
   return (
     <div className="space-y-2">
       {running ? (
-        <Working label={`Running ${count}`} onCancel={() => cancelStep('runs', review.id)} />
+        <Working label={`Running ${all}`} onCancel={() => cancelStep('runs', review.id)} />
       ) : (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Button
             icon={Play}
             variant={tried ? 'soft' : 'primary'}
             onClick={() => void runExamples(review.id)}
           >
-            {tried ? `Run ${count} again` : `Run ${count}`}
+            Run {all}
+            {tried && ' again'}
           </Button>
-          <p className="text-xs text-soft">{RUN_NOTE}</p>
+          <p className="min-w-48 flex-1 text-xs text-soft">{RUN_NOTE}</p>
         </div>
       )}
       {error && <Notice tone="removed">The examples were not run. {error}</Notice>}

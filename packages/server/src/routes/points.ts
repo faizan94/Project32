@@ -4,14 +4,13 @@ import {
   PointVerdictSchema,
   ValueSchema,
   hasTwoAnswers,
-  named,
   ownValue,
   pointText,
   type ChangePoint,
   type Review,
 } from '@p32/core';
 import { HttpError, bad, missing } from '../errors.ts';
-import { needsCode, type Project, type ReviewChange } from '../project.ts';
+import type { Project, ReviewChange } from '../project.ts';
 import { createReviewing, mustBeOpen, now, parse } from '../reviewing.ts';
 
 const EditBody = z.object({
@@ -37,23 +36,27 @@ const ExampleBody = z.object({
 
 const conflict = (message: string): HttpError => new HttpError(409, message);
 
-/** Refuses an accept of something the person cannot have seen. */
+/**
+ * Refuses an accept of something the person cannot have seen, or of a sentence about other code.
+ * Where a fact speaks against the point, an accept needs the person's reason.
+ */
 function checkAccept(review: Review, found: ReviewChange, point: ChangePoint, note: string): void {
   const blocked = point.files.find((path) => Object.hasOwn(found.blocked, path));
   if (blocked) throw conflict(`${blocked} cannot be accepted. ${found.blocked[blocked]}`);
-
-  const unseen = needsCode(point).filter(
-    (path) =>
-      ownValue(review.served?.files ?? {}, path) !== (ownValue(found.fingerprints, path) ?? ''),
-  );
-  if (unseen.length > 0) throw conflict(`Look at the code of these files first: ${named(unseen)}.`);
+  if (found.outOfDate.includes(point.id))
+    throw conflict('The code changed after this was written. Read the new version first.');
 
   const examples = (review.examples ?? []).filter((example) => example.pointId === point.id);
   const failed = examples.some(({ id }) => ownValue(found.outcomes, id)?.result === 'failed');
   if (note) return;
   if (failed) throw bad('An example failed. Write why you accept this.');
   if (examples.some(hasTwoAnswers))
-    throw bad('The AI gave two answers for what is right. Pick one, or write why you accept this.');
+    throw bad(
+      'The AI gave two answers for what it should be. Pick one, or write why you accept this.',
+    );
+  if (point.kind === 'check' && point.serious)
+    throw bad('A check was deleted or changed. Write why you accept this.');
+  if (point.kind === 'rest') throw bad('Nobody described these files. Write why you accept this.');
 }
 
 /** The points of a change and the decisions on them. */
@@ -141,6 +144,7 @@ export function pointRoutes(project: Project): Hono {
         by: await project.user(),
         at: now(),
         evidence: body.evidence,
+        seen: ownValue(found.seen, id),
       };
       if (saved) saved.decision = decision;
       else review.points.push({ ...point, decision });
@@ -160,11 +164,34 @@ export function pointRoutes(project: Project): Hono {
       const example = review.examples?.find(({ id }) => id === c.req.param('exampleId'));
       if (!example) throw missing('This example does not exist any more.');
       const before = example.sameAsBefore ? 'the same as before' : JSON.stringify(example.expected);
-      Object.assign(example, { expected, sameAsBefore: false, by: 'person', at: now() });
+      // The first answer is kept, so the person can go back to it.
+      const was = example.was ?? {
+        expected: example.expected,
+        sameAsBefore: example.sameAsBefore,
+        by: example.by,
+      };
+      Object.assign(example, { expected, sameAsBefore: false, by: 'person', at: now(), was });
       return note(review, {
         type: 'example',
         target: example.id,
-        detail: `right is ${JSON.stringify(expected)}, it was ${before}`,
+        detail: `should be ${JSON.stringify(expected)}, it was ${before}`,
+      });
+    }),
+  );
+
+  app.delete(
+    '/reviews/:id/examples/:exampleId/expected',
+    change(async (review, c) => {
+      mustBeOpen(review);
+      const example = review.examples?.find(({ id }) => id === c.req.param('exampleId'));
+      if (!example) throw missing('This example does not exist any more.');
+      if (!example.was) return review;
+      Object.assign(example, example.was, { at: now() });
+      delete example.was;
+      return note(review, {
+        type: 'example',
+        target: example.id,
+        detail: 'what it should be was put back to the first answer',
       });
     }),
   );

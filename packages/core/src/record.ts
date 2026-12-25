@@ -8,12 +8,13 @@ import {
   pointOrder,
   pointText,
   type ChangePoint,
+  type Decision,
   type Example,
   type Outcome,
   type Value,
 } from './points.ts';
 import { reviewState, type Approval, type Review } from './review.ts';
-import { counted } from './words.ts';
+import { RESULT_WORDS, STATE_WORDS, VERDICT_WORDS, counted, doubtWord } from './words.ts';
 
 /** A commit id cut to ten characters. Any words after it are kept. */
 const short = (sha: string): string => sha.replace(/^[0-9a-f]{40}/, (full) => full.slice(0, 10));
@@ -37,6 +38,16 @@ function decidedOn({ baseSha, headSha }: Approval): string[] {
 const shown = (value: Value | undefined): string =>
   value === undefined ? '-' : cell(JSON.stringify(value));
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "25 Dec 2026, 00:38 UTC". The same on every computer, so the record never differs by place. */
+function plainTime(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return oneLine(iso);
+  const two = (n: number): string => `${n}`.padStart(2, '0');
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())} UTC`;
+}
+
 /** Who wrote the code under review. Not the person who signs. git knows it for commits only. */
 function writers(review: Review, madeBy: string[] = []): string {
   const names = madeBy.map(oneLine).join(', ');
@@ -44,18 +55,17 @@ function writers(review: Review, madeBy: string[] = []): string {
   return `${names ? `${names}, and ` : ''}files on disk, not committed`;
 }
 
-function decisionWords({ decision }: ChangePoint, stale: boolean): string {
+function decisionWords(decision: Decision | undefined, stale = false): string {
   if (!decision) return 'none yet';
   const { verdict, by, at, note } = decision;
-  const word = verdict === 'engineer' ? 'needs an engineer, said' : `${verdict} by`;
   const old = stale ? ' The code, a result or the intent changed since, so it does not count.' : '';
-  return `${word} ${oneLine(by) || 'unknown'} on ${at}.${note ? ` Note: ${oneLine(note)}` : ''}${old}`;
+  return `${VERDICT_WORDS[verdict]}, by ${oneLine(by) || 'unknown'} on ${plainTime(at)}.${note ? ` Note: ${oneLine(note)}` : ''}${old}`;
 }
 
 function askedWords({ by, kind, label }: ChangePoint): string {
-  if (label) return `${label.kind === 'asked' ? 'yes' : 'no, extra'}, the person's label`;
+  if (label) return `${label.kind === 'asked' ? 'yes' : 'no'}, the person's label`;
   if (by === 'tool') return 'not known';
-  return `AI guess: ${kind === 'extra' ? 'extra' : 'yes'}`;
+  return `AI guess: ${kind === 'extra' ? 'no' : 'yes'}`;
 }
 
 function fileWords(path: string, files: FileChange[]): string {
@@ -65,14 +75,14 @@ function fileWords(path: string, files: FileChange[]): string {
   return `${oneLine(path)} (${file.status}${from}, +${file.additions} -${file.deletions})`;
 }
 
-/** Titles of the risky parts a point touches. */
+/** Titles of the parts a point touches that the person marked as risky. */
 function riskyTitles({ files }: ChangePoint, changes: FileChange[], parts: Part[]): string {
   const paths = changes
     .filter((file) => files.includes(file.path))
     .flatMap(({ path, oldPath }) => (oldPath === undefined ? [path] : [path, oldPath]));
   const titles = paths.flatMap((path) => {
     const part = partOf(parts, path);
-    return part?.risky ? [oneLine(part.title)] : [];
+    return part?.risky && part.by === 'person' ? [oneLine(part.title)] : [];
   });
   return [...new Set(titles)].join(', ') || 'a risky part';
 }
@@ -88,7 +98,7 @@ function exampleRow(example: Example, { result, expected, base, head }: Outcome)
       ? 'the person'
       : 'AI guess';
   const what = cell([example.given, example.measure].filter(Boolean).join(': '));
-  return `| ${what} | ${right} | ${side(base)} | ${side(head)} | ${result} | ${setBy} |`;
+  return `| ${what} | ${right} | ${side(base)} | ${side(head)} | ${RESULT_WORDS[result]} | ${setBy} |`;
 }
 
 /** The approval record as a document the person can keep or share. */
@@ -116,48 +126,62 @@ export function reviewRecord(
     approval && review.head.sha !== WORKTREE
       ? { ref: review.head.ref, sha: approval.headSha }
       : review.head;
-  out.push(`# Review record: ${oneLine(review.title)}`, '', `- State: ${reviewState(review)}`);
+  out.push(
+    `# Review record: ${oneLine(review.title)}`,
+    '',
+    `- State: ${STATE_WORDS[reviewState(review)]}`,
+  );
   out.push(
     review.base.ref === EMPTY
       ? `- Reviewed: everything in ${point(head)}`
       : `- Compared: ${point(review.base)} to ${point(head)}`,
   );
-  out.push(`- Started by ${review.author || 'unknown'} on ${review.createdAt}`);
+  out.push(`- Started by ${review.author || 'unknown'} on ${plainTime(review.createdAt)}`);
   if (approval) {
-    const verb = approval.verdict === 'approved' ? 'Signed' : 'Sent back';
-    out.push(`- ${verb} by ${approval.by || 'unknown'} on ${approval.at}`, ...decidedOn(approval));
+    const verb = approval.verdict === 'approved' ? 'Signed off' : 'Finished as needs changes';
+    out.push(
+      `- ${verb} by ${approval.by || 'unknown'} on ${plainTime(approval.at)}`,
+      ...decidedOn(approval),
+    );
     if (approval.note) out.push(`- Note: ${oneLine(approval.note)}`);
   }
   out.push(`- Code written by: ${writers(review, madeBy)}`);
   if (review.points) {
     const { total, accepted, sentBack, engineer, open, passed, failed, notTried } = standing;
     out.push(
-      `- Points: ${total}. Accepted ${accepted}, sent back ${sentBack}, waiting for an engineer ${engineer}, open ${open.length}. ` +
-        `Examples: ${passed} passed, ${failed} failed, ${notTried} not tried. ` +
-        `Files no point speaks about: ${standing.notCovered.length}.`,
+      `- Points: ${total}. Accepted ${accepted}, needs changes ${sentBack}, needs an engineer ${engineer}, open ${open.length}. ` +
+        `Examples: ${passed} passed, ${failed} failed, ${notTried} did not run. ` +
+        `Changed files in no point: ${standing.notCovered.length}.`,
     );
   } else {
     out.push('- Points: none were made');
   }
   out.push('', '## Intent', '', review.intent || '(none given)');
 
+  const decided = (item: ChangePoint): string =>
+    decisionWords(item.decision, standing.stale.includes(item.id));
   if (points.length > 0) out.push('', '## Points');
   for (const [i, item] of points.entries()) {
     out.push('', `### ${i + 1}. ${oneLine(pointText(item))}`, '');
-    out.push(`- Decision: ${decisionWords(item, standing.stale.includes(item.id))}`);
+    out.push(`- Decision: ${decided(item)}`);
+    if (item.was)
+      out.push(
+        `- Before the AI read the change again: ${oneLine(item.was.text)} Decision then: ${decisionWords(item.was.decision)}`,
+      );
     out.push(`- Asked for: ${askedWords(item)}`);
     if (needsEngineer.includes(item.id))
       out.push(
-        `- Needs engineer: touches ${riskyTitles(item, files, parts)}. No engineer was checked: the tool does not know who is one yet.`,
+        `- Needs an engineer: touches ${riskyTitles(item, files, parts)}. No engineer was checked: the tool does not know who is one yet.`,
       );
-    if (item.worry) out.push(`- AI guess of what may be wrong: ${oneLine(item.worry)}`);
+    if (item.worry) out.push(`- ${doubtWord(item)} (AI guess): ${oneLine(item.worry)}`);
+    if (item.breaks) out.push(`- May break what was asked: ${oneLine(item.breaks)}`);
     out.push(`- Files: ${list(item.files)}`);
     if (item.partlyRead?.length) out.push(`- Read in part by the AI: ${list(item.partlyRead)}`);
     const own = examples.filter((example) => example.pointId === item.id);
     if (own.length > 0)
       out.push(
         '',
-        '| Example, written by the AI | Right | Before | Now | Result | Right value set by |',
+        '| Example, written by the AI | Should be | Before | Now | Result | "Should be" set by |',
         '|---|---|---|---|---|---|',
         ...own.map((example) => exampleRow(example, tried(example))),
       );
@@ -170,27 +194,34 @@ export function reviewRecord(
       ownValue(review.served?.files ?? {}, path),
       ownValue(review.files, path)?.fingerprint,
     ].includes(ownValue(fingerprints, path) ?? '');
-  const unopened = files.map(({ path }) => path).filter((path) => !wasOpened(path));
+  const opened = files.filter(({ path }) => wasOpened(path)).length;
   const known = new Map(points.map((item) => [item.id, oneLine(pointText(item))]));
   const skipped = [
     ...points
       .filter((item) => standing.unchecked.includes(item.id))
-      .map((item) => `No tried example: ${oneLine(pointText(item))}`),
+      .map((item) => `No example gave a result: ${oneLine(pointText(item))}`),
     ...examples
       .filter((example) => known.has(example.pointId) && tried(example).result === 'not tried')
       .map(
         (example) =>
-          `Not tried: ${oneLine([example.given, example.measure].filter(Boolean).join(': '))}. ${oneLine(tried(example).why)}`,
+          `Did not run: ${oneLine([example.given, example.measure].filter(Boolean).join(': '))}. ${oneLine(tried(example).why)}`,
       ),
     ...(standing.notCovered.length > 0
-      ? [`Files no point speaks about: ${list(standing.notCovered)}`]
+      ? [`Changed files in no point: ${list(standing.notCovered)}`]
       : []),
     ...(review.points
       ? []
       : [
           `No points were made for ${counted(files.length, 'changed file')}: ${list(files.map((file) => file.path))}`,
         ]),
-    ...(unopened.length > 0 ? [`Code not opened: ${list(unopened)}`] : []),
+    ...(review.leftOut ?? []).map((line) => `Left out by the AI: ${oneLine(line)}`),
+    ...(opened < files.length
+      ? [
+          opened === 0
+            ? 'The code was not opened.'
+            : `The code of ${opened} of ${counted(files.length, 'changed file')} was opened.`,
+        ]
+      : []),
     ...state.warnings.map(oneLine),
     ...(gaps ? [`Missing on the map: ${oneLine(gaps)}`] : []),
   ];
@@ -205,16 +236,21 @@ export function reviewRecord(
       .filter((item) => item.worry)
       .map(
         (item) =>
-          `- AI guess: ${oneLine(item.worry)} Point: ${oneLine(pointText(item))} Decision: ${decisionWords(item, standing.stale.includes(item.id))}`,
+          `- ${doubtWord(item)}: ${oneLine(item.worry)} Point: ${oneLine(pointText(item))} Decision: ${decided(item)}`,
       ),
     ...review.log
       .filter((event) => event.type === 'points' && event.detail?.startsWith(REPLACED))
       .map(
         (event) =>
-          `- AI guess: ${oneLine(event.detail?.slice(REPLACED.length) ?? '')} A new draft replaced this point on ${event.at}.`,
+          `- Doubt: ${oneLine(event.detail?.slice(REPLACED.length) ?? '')} The AI read the change again and replaced this point on ${plainTime(event.at)}.`,
       ),
   ];
-  if (worries.length > 0) out.push('', '## AI findings', '', ...worries);
+  if (worries.length > 0) out.push('', '## Doubts of the AI', '', ...worries);
+
+  const gone = (review.gone ?? []).map(
+    (item) => `- ${oneLine(item.text)} Decision then: ${decisionWords(item.decision)}`,
+  );
+  if (gone.length > 0) out.push('', '## Decided, and no longer in the change', '', ...gone);
 
   const judged = files.flatMap((file) => {
     const verdict = ownValue(review.files, file.path);
@@ -238,7 +274,9 @@ export function reviewRecord(
   out.push('', '## Log', '');
   for (const event of review.log) {
     const about = oneLine([event.target, event.detail].filter(Boolean).join(': '));
-    out.push(`- ${event.at} ${event.by || 'unknown'} ${event.type}${about ? ' ' + about : ''}`);
+    out.push(
+      `- ${plainTime(event.at)} ${event.by || 'unknown'} ${event.type}${about ? ' ' + about : ''}`,
+    );
   }
   return out.join('\n') + '\n';
 }

@@ -1,7 +1,7 @@
 import { emptyOverlay, fileId, type MapDoc, type Note, type Part } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import { BUSINESS_VIEW, shownParts } from '../../state/parts.ts';
-import { keepDraft, putPart, removePart } from './edits.ts';
+import { keepDraft, ownMark, putPart, removePart } from './edits.ts';
 import { box } from '../../test/boxes.ts';
 
 const part = (title: string, covers: string[], by: Part['by'] = 'ai'): Part => ({
@@ -30,6 +30,10 @@ describe('parts of the product', () => {
       ['b', 'ai'],
       ['c', 'ai'],
     ]);
+  });
+  it('drops an engineer mark the AI set, and keeps one the person set', () => {
+    expect(ownMark({ ...part('one', ['a']), risky: true }).risky).toBe(false);
+    expect(ownMark({ ...part('one', ['a'], 'person'), risky: true }).risky).toBe(true);
   });
   it('takes a folder from the part that had it', () => {
     const shown = [part('one', ['a', 'b']), part('two', ['c']), part('mine', ['d'], 'person')];

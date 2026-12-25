@@ -14,7 +14,7 @@ interface CallStore {
   first: ((call: Call) => void) | null;
   /** The person types. Then the box to type in gets the focus back after a dialog. */
   typing: boolean;
-  /** The list of voices is open. */
+  /** The window to pick a voice is open. */
   choosingVoice: boolean;
 }
 
@@ -27,8 +27,8 @@ export const useCall = create<CallStore>(() => ({
   choosingVoice: false,
 }));
 
-export const startCall = (first: CallStore['first'] = null): void =>
-  useCall.setState({ on: true, state: startState, typing: false, choosingVoice: false, first });
+const startCall = (first: CallStore['first']): void =>
+  useCall.setState({ on: true, state: startState, typing: false, first });
 
 /** The talk bar is always there. Using it starts the talk. */
 export const talk = {
@@ -39,16 +39,22 @@ export const talk = {
     useCall.setState({ typing: true });
   },
   hold(): void {
-    const { call } = useCall.getState();
-    if (call) call.hold();
-    else startCall((started) => started.hold());
+    useCall.getState().call?.hold();
   },
   release(): void {
-    const { call, first } = useCall.getState();
-    if (first) useCall.setState({ first: null });
-    else call?.release();
+    useCall.getState().call?.release();
   },
 };
+
+/** The person clicked the microphone. Before that the talk is only text. */
+export function startVoice(): void {
+  const listen = (call: Call) => call.setOpenMic(useSettings.getState().openMic);
+  const { call } = useCall.getState();
+  if (call) listen(call);
+  else startCall(listen);
+}
+export const useVoiceOn = (): boolean => useCall(({ on, state }) => on && !state.noMic);
+
 /** Called once the talk is there. */
 export function runFirst(): void {
   const { call, first } = useCall.getState();

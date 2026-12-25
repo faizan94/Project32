@@ -15,7 +15,7 @@ function useNoteActions(): Action[] {
     {
       id: 'note',
       title: `Add note to ${name}`,
-      group: 'Selected box',
+      group: 'Selected part',
       keywords: 'write decision',
       icon: StickyNote,
       phrases: ['show the notes', 'add a note'],

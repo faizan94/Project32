@@ -6,6 +6,9 @@ import type { Action } from '../../plugins/types.ts';
 import { searchActions } from './search.ts';
 import { setPalette, usePalette } from './store.ts';
 
+/** More rows than this make typing slow. */
+const SHOWN = 60;
+
 /** Every action in the app, by typing. Opens with Ctrl K or Cmd K. */
 export function Palette() {
   const open = usePalette((state) => state.open);
@@ -28,19 +31,19 @@ function PaletteDialog() {
   // A new search starts at its best answer, also when the list was scrolled.
   useEffect(() => void list.current?.scrollTo(0, 0), [text]);
   const found = searchActions(actions, text);
-  const groups = Map.groupBy(found, (action) => action.group);
+  const groups = Map.groupBy(found.slice(0, SHOWN), (action) => action.group);
   const run = (action: Action) => {
     setPalette(false);
     action.run();
   };
   return (
-    <Dialog bare title="Search or run a command" onClose={() => setPalette(false)}>
+    <Dialog bare title="Search" onClose={() => setPalette(false)}>
       <Command shouldFilter={false} loop label="Commands" className="flex max-h-[60vh] flex-col">
         <Command.Input
           data-autofocus
           value={text}
           onValueChange={setText}
-          placeholder="Go to a box, or run a command"
+          placeholder="Find a change, a part or something to do"
           className="h-12 shrink-0 border-b border-edge bg-transparent px-4 text-title outline-none placeholder:text-faint"
         />
         <Command.List ref={list} className="min-h-0 flex-1 overflow-auto p-1.5">
@@ -76,6 +79,11 @@ function PaletteDialog() {
               ))}
             </Command.Group>
           ))}
+          {found.length > SHOWN && (
+            <p className="p-2.5 text-faint">
+              and {found.length - SHOWN} more. Type more to find them.
+            </p>
+          )}
         </Command.List>
       </Command>
     </Dialog>

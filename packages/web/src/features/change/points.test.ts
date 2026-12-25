@@ -1,26 +1,15 @@
-import type { FileChange, Part } from '@p32/core';
 import { describe, expect, it } from 'vitest';
-import {
-  decided,
-  evidence,
-  example,
-  failed,
-  passed,
-  point,
-  standing,
-  stateOf,
-} from './fixtures.ts';
+import { evidence, example, failed, passed, point, stateOf } from './fixtures.ts';
 import { importWords } from './PointFiles.tsx';
 import {
-  codeToSee,
-  isFromBefore,
+  groupedPoints,
   nextOpen,
   orderedPoints,
   pickPoint,
-  sentBackNote,
+  whatIsWrong,
   whyNoDecision,
   whyNote,
-  whoMarked,
+  withoutExamples,
   withPoint,
   worstFirst,
 } from './points.ts';
@@ -40,19 +29,34 @@ it('opens the first undecided point, and stays on the one in the link', () => {
   expect(pickPoint([], null, [])).toBeNull();
 });
 
-it('puts a failed point first', () => {
-  const state = stateOf([point('a'), point('b')], {
-    review: { examples: [example('x', 'b')] },
-    outcomes: { x: failed },
+it('puts a failed point first, each under what is known about it', () => {
+  const points = [
+    point('a'),
+    point('b'),
+    point('c', { serious: true, worry: 'Anyone may read it.' }),
+    point('d', { kind: 'extra' }),
+  ];
+  const state = stateOf(points, {
+    review: { examples: [example('x', 'b'), example('y', 'a')] },
+    outcomes: { x: failed, y: passed },
   });
-  expect(orderedPoints(state).map(({ id }) => id)).toEqual(['b', 'a']);
+  const ordered = orderedPoints(state);
+  expect(ordered.map(({ id }) => id)).toEqual(['b', 'c', 'd', 'a']);
+  expect(
+    groupedPoints(ordered, state).map(({ group, points: in_ }) => [group, in_.length]),
+  ).toEqual([
+    ['failed', 1],
+    ['problem', 1],
+    ['extra', 1],
+    ['passed', 1],
+  ]);
 });
 
 describe('a decision', () => {
   const a = point('a');
   const state = stateOf([a]);
   it('needs the evidence on screen', () => {
-    expect(whyNoDecision('accepted', undefined, state)).toContain('not on screen');
+    expect(whyNoDecision('accepted', undefined, state)).toContain('still loading');
     expect(whyNoDecision('accepted', evidence(a), state)).toBe('');
   });
   it('is refused for every verdict when the evidence is an old one', () => {
@@ -60,18 +64,11 @@ describe('a decision', () => {
     for (const verdict of ['accepted', 'sent back', 'engineer'] as const)
       expect(whyNoDecision(verdict, evidence(a), moved)).toContain('Look at this point again');
   });
-  it('needs the code of files no sentence speaks about, only to accept', () => {
-    const shown = evidence(a, { needsCode: ['x.ts', 'y.ts'] });
-    const now = { ...state, fingerprints: { 'x.ts': '2', 'y.ts': '1' } };
-    const served = (files: object) => ({
-      ...now,
-      review: { ...now.review, served: { files: files as Record<string, string>, points: {} } },
-    });
-    expect(whyNoDecision('accepted', shown, now)).toContain('2 more files');
-    // The code of x.ts changed after it was shown.
-    expect(codeToSee(shown, served({ 'x.ts': '1', 'y.ts': '1' }))).toEqual(['x.ts']);
-    expect(whyNoDecision('sent back', shown, now)).toBe('');
-    expect(whyNoDecision('accepted', shown, served({ 'x.ts': '2', 'y.ts': '1' }))).toBe('');
+  it('cannot accept a sentence about older code, but can say it needs changes', () => {
+    const old = { ...state, outOfDate: ['a'] };
+    expect(whyNoDecision('accepted', evidence(a), old)).toContain('Read the new version first');
+    expect(whyNoDecision('sent back', evidence(a), old)).toBe('');
+    expect(whyNoDecision('engineer', evidence(a), old)).toBe('');
   });
   it('is off in a closed change', () => {
     const closed = stateOf([a], { review: { approval: {} } });
@@ -79,20 +76,28 @@ describe('a decision', () => {
   });
 });
 
-it('asks for a note when an example failed, or when the AI has two answers', () => {
-  expect(whyNote({ examples: [{ example: example('x', 'a'), outcome: failed }] })).toContain(
+it('asks for a reason to accept what the server asks one for', () => {
+  const a = point('a');
+  const with_ = (more: Parameters<typeof evidence>[1]) => whyNote(evidence(a, more));
+  expect(with_({ examples: [{ example: example('x', 'a'), outcome: failed }] })).toContain(
     'failed',
   );
   const unsure = example('x', 'a', { expected: 300, blind: 0 });
-  expect(whyNote({ examples: [{ example: unsure, outcome: passed }] })).toContain('two answers');
-  expect(whyNote({ examples: [{ example: example('x', 'a'), outcome: passed }] })).toBe('');
+  expect(with_({ examples: [{ example: unsure, outcome: passed }] })).toContain('two answers');
+  expect(with_({ examples: [{ example: example('x', 'a'), outcome: passed }] })).toBe('');
+  const tool = { by: 'tool' } as const;
+  expect(whyNote(evidence(point('check', { ...tool, kind: 'check', serious: true })))).toContain(
+    'deleted or changed',
+  );
+  expect(whyNote(evidence(point('check', { ...tool, kind: 'check' })))).toBe('');
+  expect(whyNote(evidence(point('rest', { ...tool, kind: 'rest' })))).toContain('Nobody described');
 });
 
-it('starts the last note with what was sent back', () => {
-  const decision = decided('sent back', 'Month two is billed.');
-  expect(sentBackNote([point('a', { decision }), point('b')])).toBe(
-    '- Point a\n  Month two is billed.',
-  );
+it('starts the note on "Needs changes" with what failed, else with the doubt', () => {
+  const a = point('a', { worry: 'Month two may be billed again.' });
+  expect(whatIsWrong(evidence(a))).toBe('Month two may be billed again.');
+  const bad = evidence(a, { examples: [{ example: example('x', 'a'), outcome: failed }] });
+  expect(whatIsWrong(bad)).toBe('Month two, no use Should be 0, is 300.');
 });
 
 it('shows the failed example of a point first, and keeps the order of the others', () => {
@@ -109,40 +114,16 @@ it('shows the failed example of a point first, and keeps the order of the others
 });
 
 it('shows the words and the decision of now on evidence that was read before them', () => {
-  const edited = point('a', { text: 'My words', by: 'person', decision: decided('accepted') });
+  const edited = point('a', { text: 'My words', by: 'person' });
   expect(withPoint(evidence(point('a')), edited).point).toEqual(edited);
 });
 
-it('knows a point the AI wrote for an earlier version', () => {
-  const a = point('a');
-  const ran = (version: string) => ({
-    examples: [example('x', 'a')],
-    runs: [{ exampleId: 'x', version }],
-  });
-  expect(isFromBefore(a, stateOf([a], { review: ran('v0') }))).toBe(true);
-  expect(isFromBefore(a, stateOf([a], { review: ran('v1') }))).toBe(false);
-  const stale = { standing: standing({ stale: ['a'] }) };
-  expect(isFromBefore(a, stateOf([a], stale))).toBe(true);
-  // Here only a result may have changed.
-  expect(isFromBefore(a, stateOf([a], { ...stale, review: ran('v1') }))).toBe(false);
-  expect(isFromBefore(point('a', { by: 'person' }), stateOf([a], stale))).toBe(false);
-});
-
-it('tells a part the person marked from one the AI marked', () => {
-  const a = point('a');
-  const files = [{ path: 'a.ts', oldPath: 'old/a.ts' }] as FileChange[];
-  const part = (by: Part['by'], cover: string): Part => ({
-    id: cover,
-    title: '',
-    summary: '',
-    covers: [cover],
-    risky: true,
-    by,
-  });
-  const state = stateOf([a], { needsEngineer: ['a'] });
-  expect(whoMarked(a, state, files, [part('ai', 'a.ts')])).toBe('ai');
-  expect(whoMarked(a, state, files, [part('ai', 'a.ts'), part('person', 'old')])).toBe('person');
-  expect(whoMarked(a, stateOf([a]), files, [part('person', 'a.ts')])).toBeNull();
+it('knows the points the AI may write examples for that have none', () => {
+  const points = [point('a'), point('rest', { by: 'tool', kind: 'rest' })];
+  expect(withoutExamples(stateOf(points)).map(({ id }) => id)).toEqual(['a']);
+  expect(withoutExamples(stateOf(points, { review: { examples: [example('x', 'a')] } }))).toEqual(
+    [],
+  );
 });
 
 it('says why a file was not read instead of who imports it', () => {

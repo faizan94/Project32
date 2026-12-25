@@ -15,13 +15,13 @@ describe('keys of the change page', () => {
   it('move, decide and show the code', () => {
     expect(press('ArrowDown')).toEqual({ do: 'move', by: 1 });
     expect(press('a')).toEqual({ do: 'decide', verdict: 'accepted' });
-    expect(press('B')).toEqual({ do: 'decide', verdict: 'sent back' });
+    expect(press('N')).toEqual({ do: 'decide', verdict: 'sent back' });
     expect(press('e')).toEqual({ do: 'decide', verdict: 'engineer' });
     expect(press('c')).toEqual({ do: 'code' });
     expect(press('Enter', { inside: 'points' })).toEqual({ do: 'read' });
   });
   it('do nothing while the person types, or with Ctrl', () => {
-    for (const key of ['a', 'b', 'e', 'c', 'ArrowDown', 'Escape']) {
+    for (const key of ['a', 'n', 'e', 'c', 'ArrowDown', 'Escape']) {
       expect(press(key, { isTyping: true })).toBeNull();
       expect(press(key, { withModifier: true })).toBeNull();
     }
@@ -32,5 +32,5 @@ describe('keys of the change page', () => {
     expect(press('Enter', { inside: 'evidence' })).toBeNull();
     expect(press('ArrowDown', { inside: 'evidence' })).toBeNull();
   });
-  it('have none for signing', () => expect(press('s')).toBeNull());
+  it('have none for the end of a review', () => expect(press('s')).toBeNull());
 });

@@ -13,10 +13,10 @@ export function BranchUpdate({ refs }: { refs: RefList }) {
       <div className="flex items-center gap-2">
         <p role="status" className="min-w-0 flex-1 text-xs text-faint">
           {running
-            ? 'Getting the latest branches. This can take a minute.'
+            ? 'Checking for newer work. This can take a minute.'
             : refs.lastFetchedAt
-              ? `Branches last updated ${ago(refs.lastFetchedAt)}`
-              : 'Branches were not updated here yet'}
+              ? `Last checked for newer work ${ago(refs.lastFetchedAt)}`
+              : 'Not checked for newer work yet'}
         </p>
         <Button disabled={running} onClick={() => void updateBranches()}>
           {running ? (
@@ -24,7 +24,7 @@ export function BranchUpdate({ refs }: { refs: RefList }) {
           ) : (
             <RefreshCw size={14} aria-hidden />
           )}
-          Get latest branches
+          Check for newer work
         </Button>
       </div>
       {problem && <Notice tone="changed">{problem}</Notice>}

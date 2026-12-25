@@ -1,19 +1,33 @@
 import {
   type ChangePoint,
-  type FileChange,
+  groupOf,
   hasTwoAnswers,
   ownValue,
-  type Part,
-  partOf,
+  POINT_GROUPS,
   type PointEvidence,
+  type PointGroup,
   pointOrder,
+  type PointVerdict,
   type ReviewState,
 } from '@p32/core';
-import { plural } from '../../design/format.ts';
+import { gaveText, shouldBeText } from './words.ts';
 
-/** The points in the order of the screen. It never follows the order of the AI. */
+/** The points in the order of the screen: worst first. It never follows the order of the AI. */
 export const orderedPoints = ({ review, outcomes, needsEngineer }: ReviewState): ChangePoint[] =>
   pointOrder(review.points ?? [], review.examples ?? [], outcomes, needsEngineer);
+
+/** The same points under the heading they belong to. A heading without points is left out. */
+export function groupedPoints(
+  points: ChangePoint[],
+  { review, outcomes, needsEngineer }: ReviewState,
+): { group: PointGroup; points: ChangePoint[] }[] {
+  const of = (point: ChangePoint): PointGroup =>
+    groupOf(point, review.examples ?? [], outcomes, needsEngineer);
+  return POINT_GROUPS.map((group) => ({
+    group,
+    points: points.filter((point) => of(point) === group),
+  })).filter((item) => item.points.length > 0);
+}
 
 /** The next point without a decision after this one, going round at the end. null when all are done. */
 export function nextOpen(ids: string[], current: string | null, open: string[]): string | null {
@@ -28,44 +42,43 @@ export function pickPoint(ids: string[], wanted: string | null, open: string[]):
   return nextOpen(ids, null, open) ?? ids[0] ?? null;
 }
 
-/** The files the server must have shown before it takes an accept, and did not yet. */
-export const codeToSee = (
-  { needsCode }: PointEvidence,
-  { review, fingerprints }: ReviewState,
-): string[] =>
-  needsCode.filter((path) => {
-    const now = ownValue(fingerprints, path);
-    return now === undefined || ownValue(review.served?.files ?? {}, path) !== now;
-  });
-
 /** Why a decision cannot be sent now, or ''. What is on screen must be what counts now. */
 export function whyNoDecision(
-  verdict: 'accepted' | 'sent back' | 'engineer',
+  verdict: PointVerdict,
   shown: PointEvidence | undefined,
   state: ReviewState,
 ): string {
   if (state.review.approval) return 'This change is closed.';
-  if (!shown) return 'The evidence is not on screen yet.';
+  if (!shown) return 'This point is still loading.';
   if (shown.evidence !== ownValue(state.evidence, shown.point.id))
-    return 'Something changed: the code, a result or what you wanted. Look at this point again.';
-  const left = verdict === 'accepted' ? codeToSee(shown, state).length : 0;
-  return left > 0 ? `Open the code of ${plural(left, 'more file')} first.` : '';
+    return 'Something changed while you looked. Look at this point again.';
+  return verdict === 'accepted' && state.outOfDate.includes(shown.point.id)
+    ? 'The code changed after this was written. Read the new version first.'
+    : '';
 }
 
-/** Why the person has to write a note to accept this, or ''. */
-export function whyNote({ examples }: Pick<PointEvidence, 'examples'>): string {
+/** Why the person has to write a reason to accept this, or ''. The server asks for the same. */
+export function whyNote({ point, examples }: Pick<PointEvidence, 'point' | 'examples'>): string {
   if (examples.some(({ outcome }) => outcome.result === 'failed')) return 'An example failed.';
   if (examples.some(({ example }) => hasTwoAnswers(example)))
-    return 'The AI gave two answers for what is right, and nobody picked one.';
-  return '';
+    return 'The AI gave two answers for what it should be, and nobody picked one.';
+  if (point.kind === 'check' && point.serious) return 'A check was deleted or changed.';
+  return point.kind === 'rest' ? 'Nobody described these files.' : '';
 }
 
-/** What the person wrote on the points they sent back. A start for the note to the builder. */
-export const sentBackNote = (points: ChangePoint[]): string =>
-  points
-    .filter((point) => point.decision?.verdict === 'sent back')
-    .map(({ text, decision }) => `- ${text}${decision?.note ? `\n  ${decision.note}` : ''}`)
-    .join('\n');
+/** What is wrong, as far as the screen knows it. A start for the note on "Needs changes". */
+export function whatIsWrong({
+  point,
+  examples,
+}: Pick<PointEvidence, 'point' | 'examples'>): string {
+  const failed = examples
+    .filter(({ outcome }) => outcome.result === 'failed')
+    .map(
+      ({ example, outcome }) =>
+        `${example.given} Should be ${shouldBeText(example, outcome.expected)}, is ${gaveText(outcome.head).text}.`,
+    );
+  return failed.length > 0 ? failed.join('\n') : point.worry;
+}
 
 const WORST_FIRST = { failed: 0, 'not tried': 1, passed: 2 };
 
@@ -79,30 +92,9 @@ export const withPoint = (shown: PointEvidence, point: ChangePoint): PointEviden
   point,
 });
 
-/**
- * True when the AI wrote this for earlier code or an earlier wish. Known from an example that ran
- * on other code, or from a decision that no longer counts while no result could have changed.
- */
-export function isFromBefore({ id, by }: ChangePoint, state: ReviewState): boolean {
-  if (by !== 'ai' || state.review.approval) return false;
-  const { examples = [], runs = [] } = state.review;
-  const own = new Set(examples.filter(({ pointId }) => pointId === id).map((item) => item.id));
-  if (runs.some((run) => own.has(run.exampleId) && run.version !== state.version)) return true;
-  return own.size === 0 && state.standing.stale.includes(id);
-}
-
-/** Who marked the risky parts a point touches. A part the person changed is the person's. */
-export function whoMarked(
-  point: ChangePoint,
-  state: ReviewState,
-  files: FileChange[],
-  parts: Part[],
-): 'person' | 'ai' | null {
-  if (!state.needsEngineer.includes(point.id)) return null;
-  const isTheirs = files
-    .filter(({ path }) => point.files.includes(path))
-    .flatMap(({ path, oldPath }) => (oldPath === undefined ? [path] : [path, oldPath]))
-    .map((path) => partOf(parts, path))
-    .some((part) => part?.risky && part.by === 'person');
-  return isTheirs ? 'person' : 'ai';
-}
+/** The points the AI may write examples for that have none. */
+export const withoutExamples = ({ review }: ReviewState): ChangePoint[] =>
+  (review.points ?? []).filter(
+    (point) =>
+      point.by !== 'tool' && !(review.examples ?? []).some(({ pointId }) => pointId === point.id),
+  );

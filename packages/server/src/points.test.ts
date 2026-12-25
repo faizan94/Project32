@@ -7,6 +7,7 @@ import {
   type ReviewState,
   type ReviewSummary,
 } from '@p32/core';
+import { stampOf } from './project.ts';
 import {
   commitAll,
   git,
@@ -103,17 +104,16 @@ describe('a decision', () => {
     expect((await decide('gone', 'x')).status).toBe(404);
   });
 
-  it('on files no point speaks about needs their code to be sent out', async () => {
-    const { look, decide, patch } = await reviewed([point('p', ['b.ts'])]);
+  it('on files in no point needs a reason for an accept, and no clicks on code', async () => {
+    const { look, decide } = await reviewed([point('p', ['b.ts'])]);
     const { data } = await look('rest');
-    expect(data.needsCode).toEqual(['c.ts', 'pay/a.ts']);
-    await patch('c.ts');
+    expect(data.point.files).toEqual(['c.ts', 'pay/a.ts']);
     const refused = await decide('rest', data.evidence);
-    expect(refused.status).toBe(409);
-    expect(refused.data.error).toContain('pay/a.ts');
+    expect(refused.status).toBe(400);
+    expect(refused.data.error).toBe('Nobody described these files. Write why you accept this.');
     expect((await decide('rest', data.evidence, 'sent back')).status).toBe(200);
-    await patch('pay/a.ts');
-    expect((await decide('rest', data.evidence)).data.standing.accepted).toBe(1);
+    const taken = await decide('rest', data.evidence, 'accepted', 'An engineer read them.');
+    expect(taken.data.standing.accepted).toBe(1);
   });
 
   it('is refused after new code, and stops counting after new code', async () => {
@@ -272,15 +272,109 @@ describe('what the person wanted', () => {
   });
 });
 
-describe('a file the AI read only in part', () => {
-  it('must be opened before the point is accepted', async () => {
-    const { accept, look, patch } = await reviewed([
-      { ...point('p', ['b.ts', 'c.ts', 'pay/a.ts']), partlyRead: ['c.ts'] },
+describe('a decision that no longer counts', () => {
+  it('says what changed since: the code, an example, or the request', async () => {
+    const { accept, state, id, commit, run, call, at } = await reviewed(
+      [point('p', ['b.ts']), point('q', ['c.ts']), point('r', ['pay/a.ts'])],
+      [example('e', 'q')],
+    );
+    for (const pointId of ['p', 'q', 'r']) expect((await accept(pointId)).status).toBe(200);
+    expect((await state(id)).data.reopened).toEqual({});
+    await run('e', 0);
+    expect((await state(id)).data.reopened).toEqual({ q: ['examples'] });
+    // A result belongs to one version of the code. After a commit q is as it was when accepted.
+    commit('b.ts', 'export const v = 3;\n');
+    expect((await state(id)).data.reopened).toEqual({ p: ['code'] });
+    await call('PATCH', at, { intent: 'Something else.' });
+    expect((await state(id)).data.reopened).toEqual({
+      p: ['code', 'request'],
+      q: ['request'],
+      r: ['request'],
+    });
+  });
+});
+
+describe('a sentence the AI wrote about other code', () => {
+  it('is out of date, cannot be accepted, and can still be sent back', async () => {
+    const { accept, look, decide, state, id, commit, project } = await reviewed();
+    const { fingerprints } = (await state(id)).data;
+    const saved = (await project.store.readReview(id))!;
+    const now = stampOf(fingerprints);
+    await project.saveReview({
+      ...saved,
+      points: [
+        { ...point('p', ['b.ts']), writtenFor: now(['b.ts']) },
+        { ...point('q', ['c.ts', 'pay/a.ts']), writtenFor: now(['c.ts', 'pay/a.ts']) },
+      ],
+    });
+    expect((await state(id)).data.outOfDate).toEqual([]);
+    commit('b.ts', 'export const v = 3;\n');
+    expect((await state(id)).data.outOfDate).toEqual(['p']);
+    const refused = await accept('p');
+    expect([refused.status, refused.data.error]).toEqual([
+      409,
+      'The code changed after this was written. Read the new version first.',
     ]);
-    expect((await look('p')).data.needsCode).toEqual(['c.ts']);
-    expect((await accept('p')).data.error).toContain('c.ts');
-    await patch('c.ts');
-    expect((await accept('p')).status).toBe(200);
+    expect((await decide('p', (await look('p')).data.evidence, 'sent back')).status).toBe(200);
+    expect((await accept('q')).status).toBe(200);
+  });
+});
+
+describe('existing checks in a change', () => {
+  it('are named when they are gone, and an accept of that needs a reason', async () => {
+    const root = tempFolder();
+    makeRepo(root);
+    const two = "it('refuses a stranger', f);\nit('lets the owner in', f);\n";
+    writeIn(root, 'a.test.ts', two);
+    writeIn(root, 'b.test.ts', "it('adds up', f);\n");
+    writeIn(root, 'tests/c.test.ts', "it('stays the same', f);\n");
+    commitAll(root);
+    git(root, 'checkout', '-q', '-b', 'topic');
+    writeIn(root, 'a.test.ts', "it('lets the owner in', f);\n");
+    git(root, 'rm', '-q', 'b.test.ts');
+    git(root, 'mv', 'tests/c.test.ts', 'tests/d.test.ts');
+    commitAll(root);
+    const app = await openApp(root);
+    const { data } = await app.start('main', 'topic');
+    const at = `/reviews/${data.review.id}/points/check`;
+    await app.call('POST', `/reviews/${data.review.id}/points`);
+    const seen = (await app.call<PointEvidence>('GET', at)).data;
+    expect(seen.point).toMatchObject({
+      text: 'Existing checks: 1 file deleted, 1 file changed, 1 file only moved.',
+      serious: true,
+    });
+    expect(seen.checks).toEqual([
+      { path: 'a.test.ts', change: 'changed', gone: ['refuses a stranger'] },
+      { path: 'b.test.ts', change: 'deleted', gone: ['adds up'] },
+      { path: 'tests/d.test.ts', change: 'moved', gone: [] },
+    ]);
+    const decide = (note: string) =>
+      app.call<Answer>('PUT', `${at}/decision`, {
+        verdict: 'accepted',
+        note,
+        evidence: seen.evidence,
+      });
+    expect((await decide('')).data.error).toBe(
+      'A check was deleted or changed. Write why you accept this.',
+    );
+    expect((await decide('Agreed with the team.')).status).toBe(200);
+  });
+});
+
+describe('what an example should be', () => {
+  it('can be set by the person, and put back to the first answer', async () => {
+    const { call, at, state, id } = await reviewed([point('p', ['b.ts'])], [example('e', 'p')]);
+    const first = (await state(id)).data.review.examples?.[0];
+    await call('PATCH', `${at}/examples/e`, { expected: 5 });
+    await call('PATCH', `${at}/examples/e`, { expected: 7 });
+    const mine = (await state(id)).data.review.examples?.[0];
+    expect(mine).toMatchObject({
+      expected: 7,
+      by: 'person',
+      was: { expected: 0, sameAsBefore: false, by: 'ai' },
+    });
+    const back = await call<ReviewState>('DELETE', `${at}/examples/e/expected`);
+    expect(back.data.review.examples?.[0]).toEqual({ ...first, at: expect.any(String) });
   });
 });
 
@@ -350,9 +444,8 @@ describe('files on disk', () => {
     const { data } = await start('EMPTY', WORKTREE);
     const at = `/reviews/${data.review.id}`;
     await call('POST', `${at}/points`);
-    await call('GET', `${at}/patch?path=a.ts`);
     const { evidence } = (await call<PointEvidence>('GET', `${at}/points/rest`)).data;
-    const body = { verdict: 'accepted', note: '', evidence };
+    const body = { verdict: 'accepted', note: 'Read it.', evidence };
     const decided = await call<Answer>('PUT', `${at}/points/rest/decision`, body);
     expect(decided.data.standing.canSign).toBe(true);
     writeIn(root, 'a.ts', 'two\n');

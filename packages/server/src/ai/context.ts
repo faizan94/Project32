@@ -1,10 +1,13 @@
 import {
+  RESULT_WORDS,
   REST_PART,
   ROOT_ID,
+  VERDICT_WORDS,
   WORKTREE,
   ancestors,
   applyOverlay,
   changedFilesUnder,
+  doubtWord,
   filesUnder,
   indexMap,
   kindOf,
@@ -169,22 +172,24 @@ export async function pointsContext(
   const rows = points.map((point) => {
     const results = examples
       .filter((example) => example.pointId === point.id)
-      .map(({ id }) => outcomes[id]?.result ?? 'not tried');
-    const decided = standing.open.includes(point.id) ? 'open' : point.decision?.verdict;
-    return `- ${point.text} (${decided}; examples: ${results.join(', ') || 'none'})`;
+      .map(({ id }) => RESULT_WORDS[outcomes[id]?.result ?? 'not tried']);
+    const decided = standing.open.includes(point.id)
+      ? 'not decided'
+      : point.decision && VERDICT_WORDS[point.decision.verdict];
+    return `- ${point.text} (${decided}; examples: ${results.join(', ') || 'none, so not checked'})`;
   });
   const out = ['## Points of this change', ...rows];
   const open = points.find((point) => point.id === pointId);
   if (!open) return out.join('\n');
   out.push('', `## The point on screen now: ${open.text}`);
   out.push(`- Kind: ${kindOf(open)}`, `- Files: ${open.files.join(', ')}`);
-  if (open.worry) out.push(`- An AI guessed this may be wrong: ${open.worry}`);
+  if (open.worry) out.push(`- ${doubtWord(open)}, an AI guess: ${open.worry}`);
   for (const example of examples.filter((item) => item.pointId === open.id)) {
     const { result, why, base, head } = outcomes[example.id] ?? {};
     const side = (run: typeof head): string =>
       run ? (run.problem ?? JSON.stringify(run.actual)) : 'not run';
     out.push(
-      `- Example: ${example.given} Measured: ${example.measure}. Before: ${side(base)} Now: ${side(head)} Result: ${result}. ${why ?? ''}`,
+      `- Example: ${example.given} Measured: ${example.measure}. Before: ${side(base)} Now: ${side(head)} Result: ${RESULT_WORDS[result ?? 'not tried']}. ${why ?? ''}`,
     );
   }
   return out.join('\n');

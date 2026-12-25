@@ -6,84 +6,89 @@ import {
   type ReviewState,
   type ReviewSummary,
   type Value,
+  valueText,
 } from '@p32/core';
 import { errorText } from '../../api/client.ts';
 import { ask } from '../../design/ask.tsx';
 import { plural } from '../../design/format.ts';
+import { copyText } from '../../design/share.ts';
 import { toast } from '../../design/toast.tsx';
 import { openReview, usePlace } from '../../state/place.ts';
-import { draftChange } from './draft.ts';
+import { draftChange, draftExamples } from './draft.ts';
 import { MAX_TEXT, MAX_TITLE, MAX_VALUE } from './limits.ts';
-import { sentBackNote, whyNote } from './points.ts';
+import { whatIsWrong, whyNote } from './points.ts';
 import { deleteReview } from './startReview.ts';
 import type { ReviewActions } from './useReviewActions.ts';
-import { readValue, RUN_NOTE, signStep, triedLine, valueText } from './words.ts';
+import { finishMessage, readValue, RUN_NOTE, signOffText } from './words.ts';
 
-// The questions asked before a step that counts. Shared by the page and the command palette.
+// The questions asked before a step that counts. Shared by the page and the command list.
+
+const NOT_SENT = 'Nothing is sent from here.';
 
 /** The note that goes with a decision. null when the person cancelled. */
 export async function askNote(
   verdict: PointVerdict,
   shown: Pick<PointEvidence, 'point' | 'examples'>,
 ): Promise<string | null> {
-  if (verdict === 'engineer') return '';
+  const { point } = shown;
+  if (verdict === 'engineer')
+    return ask({
+      title: 'Ask an engineer about this point?',
+      body: `${point.text}\n\n${NOT_SENT} You get the question to copy, and you can decide this point again later.`,
+      confirm: 'Ask an engineer',
+      input: { label: 'Your question', initial: point.worry, maxLength: MAX_TEXT },
+    });
   if (verdict === 'sent back')
     return ask({
-      title: 'Send this point back?',
-      body: shown.point.text,
-      confirm: 'Send back',
-      input: { label: 'What is wrong? (optional)', maxLength: MAX_TEXT },
+      title: 'This point needs changes?',
+      body: point.text,
+      confirm: 'Needs changes',
+      input: {
+        label: 'What has to change? (you can leave this as it is)',
+        initial: whatIsWrong(shown).slice(0, MAX_TEXT),
+        maxLength: MAX_TEXT,
+      },
     });
   const reason = whyNote(shown);
   if (!reason) return '';
   return ask({
     title: 'Accept this anyway?',
-    body: `${reason} Your note goes into the record.`,
+    body: `${reason} Your reason goes into the record.`,
     confirm: 'Accept',
     input: { label: 'Why is it fine?', required: true, maxLength: MAX_TEXT },
   });
 }
 
-/** Closes the change. Every point has a decision by now, and the server checks it again. */
-export async function askSign(actions: ReviewActions, state: ReviewState): Promise<void> {
-  const { standing, review } = state;
-  if (signStep(state).verdict === 'rejected') return askSendBack(actions, state);
+/** The end of a review where every point is accepted. The server checks that again. */
+export async function askSignOff(actions: ReviewActions, state: ReviewState): Promise<void> {
   const note = await ask({
-    title: `Sign "${review.title}"?`,
-    body: [
-      `You accepted ${plural(standing.accepted, 'point')}. ${triedLine(standing)}`,
-      `${plural(standing.notCovered.length, 'file')} no point speaks about.`,
-      state.gaps,
-      'The record keeps your name, the time and the exact version of the code.',
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    confirm: 'Sign',
+    title: `Sign off "${state.review.title}"?`,
+    body: signOffText(state),
+    confirm: 'Sign off',
     input: { label: 'Note for the record (optional)', maxLength: MAX_TEXT },
   });
   if (note !== null) actions.close(state.version, { verdict: 'approved', note });
 }
 
-/** Can be done before every point is decided. */
-export async function askSendBack(
-  actions: ReviewActions,
-  { review, version }: ReviewState,
-): Promise<void> {
+/** Can be done before every point is decided. The message is copied, since nothing sends it. */
+export async function askFinish(actions: ReviewActions, state: ReviewState): Promise<void> {
   const note = await ask({
-    title: `Send "${review.title}" back?`,
-    confirm: 'Send back',
-    danger: true,
+    title: `Finish "${state.review.title}": needs changes?`,
+    body: `This is the message for whoever made the change. ${NOT_SENT} It is copied when you finish, so you can send it yourself.`,
+    confirm: 'Finish and copy the message',
     input: {
-      label: 'What has to change?',
-      initial: sentBackNote(review.points ?? []).slice(0, MAX_TEXT),
+      label: 'What has to change',
+      initial: finishMessage(state).slice(0, MAX_TEXT),
       required: true,
       maxLength: MAX_TEXT,
     },
   });
-  if (note !== null) actions.close(version, { verdict: 'rejected', note });
+  if (note === null) return;
+  actions.close(state.version, { verdict: 'rejected', note });
+  void copyText(note);
 }
 
-/** For the command palette, where the note does not stand next to the button. */
+/** For the command list, where the note does not stand next to the button. */
 export const askRun = async (count: number): Promise<boolean> =>
   (await ask({
     title: `Run ${plural(count, 'example')}?`,
@@ -91,15 +96,15 @@ export const askRun = async (count: number): Promise<boolean> =>
     confirm: 'Run',
   })) !== null;
 
-/** The person says what is right. From then on their value counts, not the one of the AI. */
-export async function askRight(
+/** The person says what it should be. From then on their value counts, not the one of the AI. */
+export async function askShouldBe(
   actions: ReviewActions,
   example: Example,
   now: Value | undefined,
 ): Promise<void> {
   const text = await ask({
-    title: 'What is the right value?',
-    body: example.given,
+    title: 'What should it be?',
+    body: `${example.given}\n\nYour answer replaces the one of the AI. You can go back to the first answer.`,
     confirm: 'Save',
     input: {
       label: example.measure,
@@ -108,7 +113,7 @@ export async function askRight(
       maxLength: MAX_VALUE,
     },
   });
-  if (text !== null) actions.setRight(example.id, readValue(text, now ?? example.expected));
+  if (text !== null) actions.setShouldBe(example.id, readValue(text, now ?? example.expected));
 }
 
 export async function askPointText(
@@ -123,35 +128,52 @@ export async function askPointText(
   if (text !== null) actions.editPoint(point.id, { text });
 }
 
-/** Lets the AI read the change. It needs to know first what the person wanted. */
-export async function checkChange(
+/**
+ * Lets the AI read the change. It needs to know first what the person asked for.
+ * The examples run again when they ran on this change before. The button says so.
+ */
+export async function readChange(
   actions: ReviewActions,
   review: Review,
   model: string | undefined,
 ): Promise<void> {
   if (!review.intent && !(await askIntent(actions, review, true))) return;
-  void draftChange(review.id, model);
+  void draftChange(review.id, model, (review.runs ?? []).length > 0);
+}
+
+/**
+ * Lets the AI write examples: for one point, or for every point that has none.
+ * It needs to know first what the person asked for.
+ */
+export async function checkPoint(
+  actions: ReviewActions,
+  review: Review,
+  model: string | undefined,
+  pointId?: string,
+): Promise<void> {
+  if (!review.intent && !(await askIntent(actions, review, true))) return;
+  void draftExamples(review.id, model, pointId);
 }
 
 export async function askReopen(actions: ReviewActions): Promise<void> {
   const yes = await ask({
     title: 'Reopen this change?',
-    body: 'The decision is taken back. Your decisions on the points stay.',
+    body: 'The end of the review is taken back. Your decisions on the points stay.',
     confirm: 'Reopen',
     danger: true,
   });
   if (yes !== null) actions.reopen();
 }
 
-/** Gives whether there is an intent now. */
+/** Gives whether there is a request now. */
 export async function askIntent(
   actions: ReviewActions,
   { intent }: Review,
   required = false,
 ): Promise<boolean> {
   const text = await ask({
-    title: 'What did you want?',
-    body: 'The AI writes the points and examples from this.',
+    title: 'What did you ask for?',
+    body: 'The AI writes the points and examples from this. Your decisions are asked again after a change here.',
     confirm: 'Save',
     input: { label: 'In your own words', initial: intent, required, maxLength: MAX_TEXT },
   });

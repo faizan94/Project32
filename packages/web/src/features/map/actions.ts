@@ -33,13 +33,43 @@ const floors: { value: Floor; label: string; title: string }[] = [
 ];
 const icons = { goal: Shapes, part: Shapes, group: Folder, file: FileCode2 };
 
+const zooming: Action[] = [
+  {
+    id: 'fit',
+    title: 'Fit map in window',
+    group: 'Map',
+    keywords: 'zoom view center',
+    icon: Maximize,
+    phrases: ['fit the map', 'show everything', 'show the whole map'],
+    run: requestFit,
+  },
+  {
+    id: 'zoom-in',
+    title: 'Zoom in',
+    group: 'Map',
+    keywords: 'bigger closer',
+    icon: ZoomIn,
+    phrases: ['closer', 'bigger'],
+    run: () => requestView('in'),
+  },
+  {
+    id: 'zoom-out',
+    title: 'Zoom out',
+    group: 'Map',
+    keywords: 'smaller',
+    icon: ZoomOut,
+    phrases: ['smaller'],
+    run: () => requestView('out'),
+  },
+];
+
 export function useMapActions(): Action[] {
   const workspace = useWorkspaceOrNull();
   const place = usePlace();
   const target = useTarget();
   const open = useViewOrNull();
   // A change has its own page, so there is no map to move on.
-  if (!workspace || !open || place.reviewId) return [];
+  if (!workspace || place.reviewId) return [];
   const { index, map, overlay } = workspace;
 
   const actions: Action[] = [
@@ -48,37 +78,15 @@ export function useMapActions(): Action[] {
       title,
       group: 'Map',
       keywords: 'switch floor map',
-      phrases: [`${label} floor`, `${label} level`],
+      phrases: [
+        `${label} floor`,
+        `${label} level`,
+        ...(value === 'business' ? ['open the map'] : []),
+      ],
       icon: Layers,
       run: () => go(placeForFloor(index, value, usePlace.getState())),
     })),
-    {
-      id: 'fit',
-      title: 'Fit map in window',
-      group: 'Map',
-      keywords: 'zoom view center',
-      icon: Maximize,
-      phrases: ['fit the map', 'show everything', 'show the whole map'],
-      run: requestFit,
-    },
-    {
-      id: 'zoom-in',
-      title: 'Zoom in',
-      group: 'Map',
-      keywords: 'bigger closer',
-      icon: ZoomIn,
-      phrases: ['closer', 'bigger'],
-      run: () => requestView('in'),
-    },
-    {
-      id: 'zoom-out',
-      title: 'Zoom out',
-      group: 'Map',
-      keywords: 'smaller',
-      icon: ZoomOut,
-      phrases: ['smaller'],
-      run: () => requestView('out'),
-    },
+    ...(open ? zooming : []),
     {
       id: 'refresh',
       title: 'Read the code again',
@@ -89,7 +97,7 @@ export function useMapActions(): Action[] {
       run: refreshAll,
     },
   ];
-  if (place.floor !== 'business') {
+  if (open && place.floor !== 'business') {
     const run = () => goUp(index, usePlace.getState());
     actions.push({
       id: 'up',
@@ -102,11 +110,11 @@ export function useMapActions(): Action[] {
       run,
     });
   }
-  if (overlay.positions[open.id] && !open.view.frames) {
+  if (open && overlay.positions[open.id] && !open.view.frames) {
     const run = () => void askReset(open.id);
     actions.push({
       id: 'reset-layout',
-      title: 'Reset box positions here',
+      title: 'Reset positions here',
       group: 'Map',
       keywords: 'layout arrange',
       icon: RotateCcw,
@@ -119,7 +127,7 @@ export function useMapActions(): Action[] {
       {
         id: 'rename',
         title: `Rename ${box.title}`,
-        group: 'Selected box',
+        group: 'Selected part',
         keywords: 'title name',
         icon: Pencil,
         run: () => void askText(box, 'titles'),
@@ -127,14 +135,14 @@ export function useMapActions(): Action[] {
       {
         id: 'summary',
         title: `Describe ${box.title}`,
-        group: 'Selected box',
+        group: 'Selected part',
         keywords: 'summary text',
         icon: Text,
         run: () => void askText(box, 'summaries'),
       },
     );
   }
-  actions.push(...lineActions(index, open.view));
+  if (open) actions.push(...lineActions(index, open.view));
   for (const box of map.boxes) {
     actions.push({
       id: `go-${box.id}`,
@@ -152,7 +160,7 @@ export function useMapActions(): Action[] {
 async function askReset(viewId: string): Promise<void> {
   const yes = await ask({
     title: 'Reset positions?',
-    body: 'Boxes you moved in this view go back to the automatic layout.',
+    body: 'Parts you moved in this view go back to the automatic layout.',
     confirm: 'Reset',
     danger: true,
   });

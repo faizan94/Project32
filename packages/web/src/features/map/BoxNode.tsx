@@ -1,14 +1,6 @@
 import { Handle, type NodeProps, Position } from '@xyflow/react';
 import clsx from 'clsx';
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  ChevronRight,
-  CircleX,
-  FileCode2,
-  Folder,
-  Shapes,
-} from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, FileCode2, Folder, Shapes } from 'lucide-react';
 import { memo } from 'react';
 import { AiMark } from '../../design/AiMark.tsx';
 import { LineCounts } from '../../design/Badge.tsx';
@@ -33,13 +25,10 @@ const frame = {
   unchanged: 'border-edge bg-raised hover:border-edge-strong',
 };
 
-const FAILED: Mark = { id: 'failed', label: 'Failed', icon: CircleX, tone: 'removed' };
-
 export const BoxNodeView = memo(function BoxNodeView({ data, selected }: NodeProps<BoxNode>) {
-  const { box, change, dim, lit, failed, isAiText, folder, outside, note } = data;
+  const { box, change, dim, lit, marks, isAiText, folder, outside, note } = data;
   const status = change?.status ?? 'unchanged';
   const Icon = icons[box.kind];
-  const marks = failed ? [FAILED, ...data.marks] : data.marks;
   const isPart = box.kind === 'part';
   return (
     <div
@@ -48,10 +37,7 @@ export const BoxNodeView = memo(function BoxNodeView({ data, selected }: NodePro
         frame[status],
         selected && 'outline-2 outline-offset-2 outline-accent',
         dim && 'opacity-35',
-        lit &&
-          (failed
-            ? 'border-solid border-removed! ring-1 ring-removed'
-            : 'border-solid border-accent! ring-1 ring-accent'),
+        lit && 'border-solid border-accent! ring-1 ring-accent',
       )}
     >
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-3">

@@ -17,14 +17,16 @@ const idle: ProjectsState = { menuOpen: false, step: 'idle', error: '' };
 
 export const useProjects = create<ProjectsState>(() => idle);
 
-const SHOWN = 8;
-
 export const useProjectList = () =>
   useQuery({ queryKey: ['projects'], queryFn: api.projects, staleTime: 0 });
 
 /** The folders to go back to. The open one is not a choice. */
 export const otherFolders = ({ current, recent }: ProjectList): RecentProject[] =>
-  recent.filter(({ root }) => root !== current).slice(0, SHOWN);
+  recent.filter(({ root }) => root !== current);
+
+/** The name of the open folder. */
+export const openName = ({ current, recent }: ProjectList): string =>
+  recent.find(({ root }) => root === current)?.name ?? current;
 
 export const setMenu = (menuOpen: boolean): void => useProjects.setState({ menuOpen, error: '' });
 

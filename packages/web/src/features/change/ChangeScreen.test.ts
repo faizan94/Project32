@@ -8,7 +8,7 @@ import type * as WorkspaceState from '../../state/workspace.ts';
 import { stubWindow } from '../../test/window.ts';
 import type * as Commands from './commands.ts';
 import type * as Screen from './ChangeScreen.tsx';
-import { evidence, example, failed, point, stateOf } from './fixtures.ts';
+import { decided, evidence, example, failed, point, stateOf } from './fixtures.ts';
 
 vi.mock('../../state/narrow.ts', () => ({ useIsNarrow: () => false }));
 
@@ -59,14 +59,14 @@ it('shows the record of an old closed review that has no points', () => {
   queryClient.setQueryData(keys.record('r1'), { markdown: 'Signed long ago' });
   const html = inChange(stateOf(undefined, { review: { approval } }), screen.ChangeScreen);
   expect(html).toContain('Signed long ago');
-  expect(html).toContain('Signed by Ada');
-  expect(html).not.toContain('Check this change');
+  expect(html).toContain('Signed off. Nothing was released.');
+  expect(html).not.toContain('Let the AI read it');
 });
 
-it('offers to check an open review without points, and lists its files', () => {
+it('says that nobody read an open review without points, and lists its files', () => {
   const html = inChange(stateOf(undefined), screen.ChangeScreen);
-  expect(html).toContain('Not checked yet');
-  expect(html).toContain('Not covered');
+  expect(html).toContain('Nobody has read this change yet');
+  expect(html).toContain('Go on without AI');
   expect(html).toContain('a.ts');
 });
 
@@ -77,13 +77,24 @@ const withEvidence = (state: ReviewState, more: Parameters<typeof evidence>[1]) 
   return inChange(state, screen.ChangeScreen);
 };
 
-it('shows right, before and now, and the worry as a guess', () => {
+it('shows should be, before and now, and the doubt as a guess', () => {
   const html = withEvidence(stateOf([a]), {
     examples: [{ example: example('x', 'a'), outcome: failed }],
   });
-  for (const text of ['did not exist', '300', 'Failed', 'AI guess', 'Month two may be billed'])
+  for (const text of ['did not exist', '300', 'Should be', 'Doubt (AI guess)', 'Month two may be'])
     expect(html).toContain(text);
-  expect(html).toContain('1 point to decide');
+  expect(html).toContain('1 point left to decide.');
+  expect(html).toContain('1 file changed. 1 point: 1 not checked.');
+});
+
+it('gives the three decisions the same weight', () => {
+  const html = withEvidence(stateOf([a]), {});
+  const buttons = ['Accept', 'Needs changes', 'Ask an engineer'].map(
+    (text) => new RegExp(`<button[^>]*class="([^"]*)"[^>]*>(<svg.*?</svg>)?${text}</button>`),
+  );
+  const styles = buttons.map((button) => button.exec(html)?.[1]);
+  expect(styles[0]).toBeDefined();
+  expect(new Set(styles).size).toBe(1);
 });
 
 it('offers both answers of the AI, and picks none', () => {
@@ -101,18 +112,25 @@ it('does not show old evidence when the code changed', () => {
     examples: [{ example: example('x', 'a'), outcome: failed }],
   });
   expect(html).toContain('Reading this point');
-  expect(html).not.toContain('Failed');
+  expect(html).not.toContain('Should be');
 });
 
-it('says that nobody checked a point without examples', () =>
-  expect(withEvidence(stateOf([a]), {})).toContain('Nobody checked this.'));
+it('says that a point without examples was not checked', () =>
+  expect(withEvidence(stateOf([a]), {})).toContain('Not checked. No example was tried'));
 
-it('says so when the AI read a file only in part, or wrote for an earlier version', () => {
+it('says so when the AI read a file only in part, or wrote about older code', () => {
   const partly = point('a', { partlyRead: ['a.ts'] });
-  const stale = { ...stateOf([a]).standing, stale: ['a'] };
-  const html = withEvidence(stateOf([partly], { standing: stale }), {});
-  expect(html).toContain('The AI read only part of: a.ts');
-  expect(html).toContain('for an earlier version');
+  const html = withEvidence(stateOf([partly], { outOfDate: ['a'] }), {});
+  expect(html).toContain('The AI read these files only in part: a.ts');
+  expect(html).toContain('Out of date: the code changed after this was written.');
+  expect(html).toContain('The code changed after 1 point was written.');
+});
+
+it('says why a decision no longer counts', () => {
+  const done = point('a', { decision: decided('accepted') });
+  const html = withEvidence(stateOf([done], { reopened: { a: ['code'] } }), {});
+  expect(html).toContain('Look again: the code changed after you decided.');
+  expect(html).toContain('You had said: accepted.');
 });
 
 it('offers both the new and the old state when the base moved', () => {
@@ -135,11 +153,11 @@ it('lets neither the AI nor a talk decide, run or sign', () => {
   );
   const wanted = [
     'accept-point',
-    'send-back-point',
+    'needs-changes-point',
     'engineer-point',
     'run-examples',
-    'sign',
-    'send-back-change',
+    'sign-off',
+    'finish-change',
   ];
   for (const id of wanted) {
     const action = list.find((item) => item.id === id);

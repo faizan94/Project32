@@ -1,5 +1,6 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
+import { gapWords } from '@p32/core';
 import { useMemo } from 'react';
 import { Button } from '../../design/Button.tsx';
 import { Empty, Loading, Notice } from '../../design/States.tsx';
@@ -37,12 +38,13 @@ export function MapCanvas() {
     // Every file is in a part, so nothing is outside that floor.
     ...(floor === 'business' ? {} : { outside }),
   });
+  const gaps = gapWords(map);
   const hasNoFolders = floor === 'architecture' && index.byId.size > 1 && !holdsFolders(index, id);
   return (
     <ReactFlowProvider>
       {isPlacing && (
         <div className="appear-late absolute inset-x-0 top-[20vh] z-10">
-          <Loading label="Placing the boxes" />
+          <Loading label="Placing the parts" />
         </div>
       )}
       {error && (
@@ -86,6 +88,14 @@ export function MapCanvas() {
       >
         <Breadcrumbs />
       </div>
+      {gaps && (
+        <p
+          data-over-map
+          className="absolute bottom-3 left-14 z-10 max-w-md rounded-control border border-edge bg-surface px-3 py-1.5 text-xs text-soft shadow-box [overflow-wrap:anywhere]"
+        >
+          {gaps}
+        </p>
+      )}
       <Slot name="canvas" props={{}} />
     </ReactFlowProvider>
   );

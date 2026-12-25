@@ -6,6 +6,7 @@ import type {
   DecisionRequest,
   DraftRequest,
   ExampleEdit,
+  ExamplesRequest,
   FetchResult,
   FileContent,
   FilePatch,
@@ -156,6 +157,9 @@ export const api = {
     write<ReviewState>('PUT', `${point(id, pointId)}/decision`, body),
   editExample: (id: string, exampleId: string, body: ExampleEdit) =>
     write<ReviewState>('PATCH', `${review(id)}/examples/${encodeURIComponent(exampleId)}`, body),
+  /** Back to the first answer for what it should be. */
+  resetExample: (id: string, exampleId: string) =>
+    remove<ReviewState>(`${review(id)}/examples/${encodeURIComponent(exampleId)}/expected`),
   /** Runs code of the project. Only on the person's click. */
   runExamples: (id: string, body: RunsRequest, signal: AbortSignal) =>
     write<ReviewState>('POST', `${review(id)}/runs`, body, signal),
@@ -165,7 +169,7 @@ export const api = {
   models: () => get<ModelList>('/models'),
   draftPoints: (body: DraftRequest, signal: AbortSignal) =>
     write<ReviewState>('POST', '/ai/points', body, signal),
-  draftExamples: (body: DraftRequest, signal: AbortSignal) =>
+  draftExamples: (body: ExamplesRequest, signal: AbortSignal) =>
     write<ReviewState>('POST', '/ai/examples', body, signal),
   /** Not saved. The person corrects it first. */
   draftParts: (body: { model?: string }, signal: AbortSignal) =>

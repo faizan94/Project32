@@ -6,53 +6,53 @@ import { Button } from '../../design/Button.tsx';
 import { plural } from '../../design/format.ts';
 import { Notice, Working } from '../../design/States.tsx';
 import { cancelStep, goOnWithoutAi, useStep } from './draft.ts';
-import { MarkBadge } from './MarkBadge.tsx';
-import { notCoveredMark } from './marks.ts';
-import { checkChange } from './questions.ts';
+import { readChange } from './questions.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
-interface NotCheckedProps {
+interface UnreadProps {
   state: ReviewState;
   files: FileChange[];
   actions: ReviewActions;
 }
 
-/** A change without points: the AI reads it, did not answer, or was never asked. */
-export function NotChecked({ state, files, actions }: NotCheckedProps) {
+/** A change without points: the AI is reading it, did not answer, or was never asked. */
+export function Unread({ state, files, actions }: UnreadProps) {
   const { review } = state;
   const { ready, reason, model } = useAi();
   const { running, error } = useStep('points', review.id);
   if (running)
     return (
-      <div className="mx-auto w-full max-w-md pt-[20vh]">
+      <div className="mx-auto w-full max-w-md px-4 pt-[20vh]">
         <Working
-          label={`The AI reads ${plural(files.length, 'file')}`}
+          label={`The AI is reading ${plural(files.length, 'file')}`}
           onCancel={() => cancelStep('points', review.id)}
         />
       </div>
     );
   return (
-    <div className="mx-auto w-full max-w-md space-y-4 px-4 pt-[12vh]">
-      <h2 className="text-title font-semibold">Not checked yet</h2>
+    <div className="mx-auto w-full max-w-md space-y-4 px-4 py-[10vh]">
+      <h2 className="text-title font-semibold">Nobody has read this change yet</h2>
       {error && <Notice tone="removed">The AI did not answer. {error}</Notice>}
       {!ready && reason && <AiOff reason={reason} />}
+      {ready && (
+        <p className="text-soft">
+          The AI writes what is different now as short points, with examples you can run. You decide
+          on each point. The code of this change is sent to Claude to be read.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {ready && (
           <Button
             icon={Sparkles}
             variant="primary"
-            onClick={() => void checkChange(actions, review, model)}
+            onClick={() => void readChange(actions, review, model)}
           >
-            {error ? 'Try again' : 'Check this change'}
+            {error ? 'Try again' : 'Let the AI read it'}
           </Button>
         )}
         <Button onClick={() => void goOnWithoutAi(review.id)}>Go on without AI</Button>
       </div>
-      <p className="text-soft">
-        The AI turns the change into a few sentences about what is different, with examples. You
-        decide on each one.
-      </p>
-      <MarkBadge mark={notCoveredMark} />
+      <h3 className="pt-2 font-semibold text-soft">{plural(files.length, 'changed file')}</h3>
       <ul className="space-y-1">
         {files.map(({ path }) => (
           <li key={path} className="[overflow-wrap:anywhere]">

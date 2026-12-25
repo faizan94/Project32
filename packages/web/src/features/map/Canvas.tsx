@@ -43,25 +43,16 @@ interface CanvasProps {
   edges: LineEdge[];
   /** The key of the saved places. The map is fitted to the window when it changes. */
   viewId: string;
-  /** Only to look at: no selecting, opening or moving. */
-  readOnly?: boolean;
 }
 
-export function Canvas({ nodes: boxes, frames, edges, viewId, readOnly = false }: CanvasProps) {
+export function Canvas({ nodes: boxes, frames, edges, viewId }: CanvasProps) {
   const given = useMemo((): MapNode[] => [...frames, ...boxes], [frames, boxes]);
   const workspace = useWorkspace();
   const { index } = workspace;
   const [nodes, setNodes, onNodesChange] = useNodesState<MapNode>(given);
   const wrapper = useRef<HTMLDivElement>(null);
   useEffect(() => setNodes(given), [given, setNodes]);
-  const lit = readOnly ? boxes.filter((node) => node.data.lit) : [];
-  // To look at only, the boxes it is about are shown as large as possible.
-  const { setMoved } = useViewport({
-    nodes: lit.length > 0 ? lit : given,
-    edges,
-    fitKey: viewId,
-    wrapper,
-  });
+  const { setMoved } = useViewport({ nodes: given, edges, fitKey: viewId, wrapper });
 
   const open = (id: string) => {
     const kind = index.byId.get(id)?.kind;
@@ -94,29 +85,6 @@ export function Canvas({ nodes: boxes, frames, edges, viewId, readOnly = false }
     editOverlay((overlay) => savePositions(overlay, viewId, places), SAVE_DELAY);
   };
 
-  if (readOnly)
-    return (
-      <div ref={wrapper} className="absolute inset-0">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          minZoom={MIN_ZOOM}
-          maxZoom={MAX_ZOOM}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          nodesFocusable={false}
-          edgesFocusable={false}
-          elementsSelectable={false}
-          // The wheel scrolls the page.
-          zoomOnScroll={false}
-          zoomOnDoubleClick={false}
-          preventScrolling={false}
-          disableKeyboardA11y
-        />
-      </div>
-    );
   return (
     <div ref={wrapper} className="absolute inset-0" onKeyDown={onKeyDown}>
       <ReactFlow

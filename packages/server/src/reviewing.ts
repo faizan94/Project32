@@ -39,7 +39,7 @@ export function createReviewing(project: Project): Reviewing {
 
   async function load(id: string): Promise<Review> {
     const review = isSafeId(id) ? await store.readReview(id) : null;
-    if (!review) throw missing('This review does not exist.');
+    if (!review) throw missing('This change is not in this project.');
     return review;
   }
   const update: Reviewing['update'] = (id, work) =>

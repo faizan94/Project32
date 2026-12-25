@@ -29,8 +29,11 @@ export function correctPlace(patch: Partial<Place>): void {
   window.history.replaceState(null, '', toQuery(next) || window.location.pathname);
 }
 
-/** Opens a review, or goes Home with null. */
+/** Opens a review, or goes Home with null. Both close the map. */
 export const openReview = (reviewId: string | null): void => go({ ...startPlace, reviewId });
+
+/** Opens the map at the parts of the product. */
+export const openMap = (): void => go({ ...startPlace, floor: 'business' });
 
 window.addEventListener('popstate', () =>
   usePlace.setState(fromQuery(window.location.search), true),

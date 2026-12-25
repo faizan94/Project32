@@ -1,4 +1,4 @@
-import type { ReviewState, ReviewSummary } from '@p32/core';
+import { type ReviewState, type ReviewSummary, STATE_WORDS } from '@p32/core';
 import {
   ArrowDown,
   Check,
@@ -29,32 +29,28 @@ import { runExamples } from './draft.ts';
 import { nextOpen } from './points.ts';
 import {
   askDelete,
+  askFinish,
   askIntent,
   askReopen,
   askRun,
-  askSendBack,
-  askSign,
+  askSignOff,
   askTitle,
-  checkChange,
+  checkPoint,
+  readChange,
 } from './questions.ts';
 import { toggleCode, openDialog } from './ui.ts';
 import { type CurrentPoint, useCurrentPoint } from './useCurrentPoint.ts';
 import { type ReviewActions, useReviewActions } from './useReviewActions.ts';
-import { signStep } from './words.ts';
+import { endStep } from './words.ts';
 
 /** Every command here is listed under the same name. */
 type Command = Omit<Action, 'group'>;
 
 /**
- * For steps only the person may take, on the page or in the palette. The server drops a command
- * with danger when the AI picks it. A strict one without phrases is never started by a talk.
+ * For steps only the person may take, on the page or in the command list. The server drops a
+ * command with danger when the AI picks it. A strict one without phrases is never started by a talk.
  */
 const byHand = { strict: true, danger: true } as const;
-
-const say = (text: string): string => {
-  toast(text);
-  return text;
-};
 
 /** Commands on changes. Only those that can run now are listed. */
 export function useChangeCommands(): Action[] {
@@ -68,10 +64,10 @@ export function useChangeCommands(): Action[] {
   return [
     {
       id: 'start-review',
-      title: 'Start a change',
-      keywords: 'new review branch pull request check',
+      title: 'Review a change',
+      keywords: 'new start branch pull request check',
       icon: Plus,
-      phrases: ['start a review', 'new change', 'new review'],
+      phrases: ['review a change', 'start a change', 'start a review', 'new change', 'new review'],
       run: () => openDialog('start'),
     },
     ...(project && !project.plainFolder ? [branches] : []),
@@ -84,16 +80,16 @@ export function useChangeCommands(): Action[] {
 
 const branches: Command = {
   id: 'update-branches',
-  title: 'Get latest branches',
-  keywords: 'fetch pull remote origin update refresh git',
+  title: 'Check for newer work',
+  keywords: 'fetch pull remote origin update refresh git branches latest',
   icon: RefreshCw,
-  phrases: ['update the branches', 'fetch the branches'],
+  phrases: ['check for newer work', 'update the branches', 'fetch the branches'],
   // It uses the network, so an answer of the AI alone must not start it.
-  askFirst: 'Get the latest branches from the remote?',
+  askFirst: 'Check the remote for newer work?',
   run: () => {
-    toast('Getting the latest branches');
+    toast('Checking for newer work');
     void updateBranches().then((problem) =>
-      problem ? toast(problem, 'removed') : toast('Branches are up to date', 'added'),
+      problem ? toast(problem, 'removed') : toast('You have the newest work', 'added'),
     );
   },
 };
@@ -114,9 +110,10 @@ function openCommands(
   current: CurrentPoint,
   ai: AiStatus,
 ): Command[] {
-  const { review, standing } = state;
+  const { review } = state;
   const examples = review.examples?.length ?? 0;
-  const { label, verdict } = signStep(state);
+  const { action, blocked } = endStep(state);
+  const { point } = current;
   return [
     ...(current.point ? decisions(current) : []),
     ...(examples > 0
@@ -132,51 +129,55 @@ function openCommands(
           },
         ]
       : []),
-    ...(verdict === 'approved'
+    ...(action === 'sign-off' && !blocked
       ? [
           {
-            id: 'sign',
-            title: label,
-            keywords: 'approve sign off finish',
+            id: 'sign-off',
+            title: 'Sign off',
+            keywords: 'approve sign finish done',
             icon: Stamp,
             ...byHand,
-            run: () => void askSign(actions, state),
-          },
-        ]
-      : [
-          {
-            id: 'whats-left',
-            title: 'What is left before I can sign?',
-            keywords: 'approve sign off open',
-            icon: Stamp,
-            phrases: ['what is left', 'can i sign'],
-            run: () => say(standing.total > 0 ? `${label}.` : 'This change was not checked yet.'),
-          },
-        ]),
-    {
-      id: 'send-back-change',
-      title: 'Send the whole change back',
-      keywords: 'reject',
-      icon: CornerUpLeft,
-      ...byHand,
-      run: () => void askSendBack(actions, state),
-    },
-    ...(ai.ready
-      ? [
-          {
-            id: 'check-change',
-            title: review.points ? 'Let the AI read this change again' : 'Check this change',
-            keywords: 'ai points examples draft',
-            icon: Sparkles,
-            askFirst: 'Let the AI read this change?',
-            run: () => void checkChange(actions, review, ai.model),
+            run: () => void askSignOff(actions, state),
           },
         ]
       : []),
     {
+      id: 'finish-change',
+      title: 'Finish: needs changes',
+      keywords: 'reject send back whole change',
+      icon: CornerUpLeft,
+      ...byHand,
+      run: () => void askFinish(actions, state),
+    },
+    ...(ai.ready
+      ? [
+          {
+            id: 'read-change',
+            title: review.points ? 'Read the new version' : 'Let the AI read this change',
+            keywords: 'ai points examples again draft check',
+            icon: Sparkles,
+            // It sends the code to the AI, so an answer of the AI alone must not start it.
+            askFirst: 'Let the AI read this change?',
+            run: () => void readChange(actions, review, ai.model),
+          },
+          ...(point
+            ? [
+                {
+                  id: 'check-point',
+                  title: 'Check this point',
+                  keywords: 'ai examples try test',
+                  icon: Sparkles,
+                  askFirst: 'Let the AI write examples for this point?',
+                  run: () => void checkPoint(actions, review, ai.model, point.id),
+                },
+              ]
+            : []),
+        ]
+      : []),
+    {
       id: 'edit-intent',
-      title: 'Change what I wanted',
-      keywords: 'intent goal meant',
+      title: 'Change what I asked for',
+      keywords: 'intent goal meant wanted request',
       icon: Pencil,
       run: () => void askIntent(actions, review),
     },
@@ -202,18 +203,18 @@ const decisions = ({ decide }: CurrentPoint): Command[] => [
     run: () => void decide('accepted'),
   },
   {
-    id: 'send-back-point',
-    title: 'Send this point back',
-    keywords: 'no wrong reject',
-    hint: 'B',
+    id: 'needs-changes-point',
+    title: 'This point needs changes',
+    keywords: 'no wrong reject send back',
+    hint: 'N',
     icon: CornerUpLeft,
     ...byHand,
     run: () => void decide('sent back'),
   },
   {
     id: 'engineer-point',
-    title: 'Send this point to an engineer',
-    keywords: 'help ask',
+    title: 'Ask an engineer about this point',
+    keywords: 'help send',
     hint: 'E',
     icon: UserCog,
     ...byHand,
@@ -246,11 +247,11 @@ function readCommands(
       ? [
           {
             id: 'show-code',
-            title: 'Show or hide the code',
-            keywords: 'diff files changes',
+            title: 'Show or hide the files and code',
+            keywords: 'diff changes lines',
             hint: 'C',
             icon: Code,
-            phrases: ['show code', 'show the code', 'hide the code', 'show changes'],
+            phrases: ['show code', 'show the code', 'hide the code', 'show changes', 'show files'],
             run: () => toggleCode(point.id),
           },
         ]
@@ -277,8 +278,6 @@ function readCommands(
   ];
 }
 
-const STATE = { open: 'open', approved: 'signed', rejected: 'sent back' };
-
 function listed(summary: ReviewSummary, reviewId: string | null): Command[] {
   const { id, title, state } = summary;
   // Changes can have the same title.
@@ -300,7 +299,7 @@ function listed(summary: ReviewSummary, reviewId: string | null): Command[] {
       title: `Open ${title}`,
       detail,
       keywords: 'switch review',
-      hint: STATE[state],
+      hint: STATE_WORDS[state],
       icon: GitPullRequestArrow,
       run: () => openReview(id),
     },

@@ -263,7 +263,7 @@ describe('a closed review', () => {
     await settle();
     expect((await call('DELETE', `/reviews/${data.review.id}/approval`)).status).toBe(400);
     expect((await state(data.review.id)).data.review.approval?.verdict).toBe('approved');
-    expect(readFileSync(join(root, data.recordPath), 'utf8')).toContain('State: approved');
+    expect(readFileSync(join(root, data.recordPath), 'utf8')).toContain('State: signed off');
   });
 });
 
@@ -344,7 +344,7 @@ describe.runIf(process.platform === 'win32')('files held by another program', ()
     // The next change writes it again.
     await call('DELETE', `/reviews/${id}/approval`);
     await close(id);
-    expect(readFileSync(record, 'utf8')).toContain('State: approved');
+    expect(readFileSync(record, 'utf8')).toContain('State: signed off');
   });
 });
 

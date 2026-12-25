@@ -18,6 +18,9 @@ import {
   useProjects,
 } from './projects.ts';
 
+/** Folders shown before the person asks for all. */
+const SHOWN = 8;
+
 /** The name of the open project. Opens the menu to go to another folder. */
 export function ProjectMenu() {
   const { data } = useProject();
@@ -59,8 +62,10 @@ function Folders() {
   const { data, error: listError, refetch } = useProjectList();
   const { step, error } = useProjects();
   const [path, setPath] = useState('');
+  const [isLong, setIsLong] = useState(false);
   const busy = step !== 'idle';
   const others = data ? otherFolders(data) : [];
+  const shown = isLong ? others : others.slice(0, SHOWN);
   return (
     <div className="space-y-3 p-1.5">
       {data && (
@@ -109,7 +114,7 @@ function Folders() {
         <section aria-label="Recent folders">
           <h2 className="text-xs font-medium text-soft">Recent</h2>
           <ul className="-mx-1.5">
-            {others.map(({ root, name, openedAt }) => (
+            {shown.map(({ root, name, openedAt }) => (
               <li key={root}>
                 <button
                   type="button"
@@ -127,6 +132,11 @@ function Folders() {
               </li>
             ))}
           </ul>
+          {others.length > shown.length && (
+            <Button variant="ghost" onClick={() => setIsLong(true)}>
+              Show all {others.length}
+            </Button>
+          )}
         </section>
       )}
     </div>

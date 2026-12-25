@@ -5,6 +5,7 @@ import {
   type PointEvidence,
   type PointVerdict,
   type ReviewState,
+  VERDICT_WORDS,
 } from '@p32/core';
 import { useMemo } from 'react';
 import { errorText } from '../../api/client.ts';
@@ -13,6 +14,7 @@ import { toast } from '../../design/toast.tsx';
 import { go, usePlace } from '../../state/place.ts';
 import { nextOpen, orderedPoints, pickPoint, whyNoDecision, withPoint } from './points.ts';
 import { askNote } from './questions.ts';
+import { setLast, useChangeUi } from './ui.ts';
 import type { ReviewActions } from './useReviewActions.ts';
 
 export interface CurrentPoint {
@@ -29,12 +31,6 @@ export interface CurrentPoint {
   /** Takes the decision on this point back. */
   undo: () => void;
 }
-
-const TAKEN: Record<PointVerdict, string> = {
-  accepted: 'Accepted.',
-  'sent back': 'Sent back.',
-  engineer: 'Waits for an engineer.',
-};
 
 /** The open point with its evidence, and the only way to decide on it. */
 export function useCurrentPoint(
@@ -64,6 +60,8 @@ export function useCurrentPoint(
     retry: () => void refetch(),
     blocked,
     decide: async (verdict) => {
+      // One decision at a time: a second key must not overwrite the one that is being saved.
+      if (actions.busy) return;
       const reason = blocked(verdict);
       if (reason || !shown || !point) return toast(reason, 'changed');
       const note = await askNote(verdict, shown);
@@ -82,17 +80,25 @@ export function useCurrentPoint(
         const place = usePlace.getState();
         const isHere = place.reviewId === reviewId && (place.pointId ?? point.id) === point.id;
         if (isHere && to !== null) go({ pointId: to });
-        toast(TAKEN[verdict], 'neutral', {
-          label: 'Undo',
-          run: () =>
+        // Stays until the next decision, since the page has moved on by now.
+        const words = VERDICT_WORDS[verdict];
+        setLast({
+          reviewId,
+          pointId: point.id,
+          text: `${words[0]?.toUpperCase()}${words.slice(1)}: ${point.text}`,
+          undo: () =>
             actions.decide(point.id, back, () => {
+              setLast(null);
               if (usePlace.getState().reviewId === reviewId) go({ pointId: point.id });
             }),
         });
       });
     },
     undo: () => {
-      if (point) actions.decide(point.id, { verdict: null, note: '' });
+      if (!point || actions.busy) return;
+      actions.decide(point.id, { verdict: null, note: '' }, () => {
+        if (useChangeUi.getState().last?.pointId === point.id) setLast(null);
+      });
     },
   };
 }

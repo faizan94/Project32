@@ -60,8 +60,8 @@ export function whyNot({
   const unread = Object.keys(blocked);
   if (unread.length > 0) parts.push(`Cannot be reviewed: ${named(unread)}. Open it to see why.`);
   if (parts.length === 0 && files.length === 0)
-    return 'Nothing changed, so there is nothing to sign.';
-  if (!points) parts.push('Nobody checked this yet.');
+    return 'Nothing changed, so there is nothing to sign off.';
+  if (!points) parts.push('Nobody has read this change yet.');
 
   const { open, stale, sentBack, engineer } = standing;
   const count = (n: number, one: string, many = one): void => {
@@ -69,9 +69,9 @@ export function whyNot({
   };
   count(open.length - stale.length, 'to decide');
   count(stale.length, 'changed after your decision');
-  count(sentBack, 'was sent back', 'were sent back');
-  count(engineer, 'waits for an engineer', 'wait for an engineer');
-  return `This cannot be signed yet. ${parts.join(' ')}`;
+  count(sentBack, 'needs changes', 'need changes');
+  count(engineer, 'needs an engineer', 'need an engineer');
+  return `This cannot be signed off yet. ${parts.join(' ')}`;
 }
 
 export function reviewRoutes(project: Project): Hono {
@@ -96,8 +96,13 @@ export function reviewRoutes(project: Project): Hono {
           ...((await project.isFromGit(review)) && { fromGit: true as const }),
         };
         try {
-          const { files, standing } = await project.reviewChange(review);
-          return { ...summary, standing, partIds: partsOfChange(files, parts) };
+          const found = await project.reviewChange(review);
+          return {
+            ...summary,
+            standing: found.standing,
+            partIds: partsOfChange(found.files, parts),
+            ...((await project.movedOn(review, found)) && { movedOn: true as const }),
+          };
         } catch (error) {
           return { ...summary, problem: (error as Error).message };
         }
@@ -216,8 +221,10 @@ export function reviewRoutes(project: Project): Hono {
           'The code changed while you looked. Look at the new version first.',
         );
       if (body.verdict === 'approved' && !found.canSign) throw bad(whyNot(found));
-      if (body.verdict === 'rejected' && !body.note.trim())
-        throw bad('Say why you send this back.');
+      // The points that need changes or an engineer say why. Without one, the note has to.
+      const { sentBack, engineer } = found.standing;
+      if (body.verdict === 'rejected' && !body.note.trim() && sentBack + engineer === 0)
+        throw bad('Say what needs to change.');
       const files = await project.inReadingOrder(found.headSha, found.files);
       const onDisk = review.head.ref === WORKTREE;
       // A plain folder is saved at the moment of approval, so the record points at exact files.

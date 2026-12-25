@@ -6,12 +6,18 @@ import {
   ROOT_ID,
   WORKTREE,
   diffMaps,
+  changedSince,
+  checkChange,
   engineerPoints,
+  evidenceParts,
   foldersAsParts,
   importersOf,
   evidenceOf,
   INTENT_CHANGED,
   gapWords,
+  isOutOfDate,
+  named,
+  ownValue,
   unreadWords,
   outcomeOf,
   readingOrder,
@@ -27,7 +33,9 @@ import {
   type ProjectInfo,
   type Review,
   type PointEvidence,
+  type EvidencePart,
   type ReviewState,
+  type Stamp,
   type Worker,
 } from '@p32/core';
 import { createCodeReader, createDiskSource } from '@p32/reader-code';
@@ -41,6 +49,7 @@ import {
   type Git,
 } from '@p32/reader-git';
 import { createClaudeWorker, type ClaudeCheck } from '@p32/worker-claude';
+import { goneChecks } from './checks.ts';
 import { HttpError, bad } from './errors.ts';
 import { OWN_FILE_LINES, createStore, hash, isOwnFile, type Store } from './store.ts';
 import { DATA_DIR } from '@p32/core';
@@ -86,7 +95,12 @@ export interface ReviewChange
   extends
     Change,
     Points,
-    Pick<ReviewState, 'version' | 'evidence' | 'outcomes' | 'needsEngineer' | 'standing'> {
+    Pick<
+      ReviewState,
+      'version' | 'evidence' | 'outcomes' | 'needsEngineer' | 'outOfDate' | 'reopened' | 'standing'
+    > {
+  /** By point: the evidence in three hashes. A decision keeps the ones it was made on. */
+  seen: Record<string, Record<EvidencePart, string>>;
   baseMoved?: ReviewState['baseMoved'];
   /** The points that count for this change. Missing when nothing was drafted yet. */
   points?: ChangePoint[];
@@ -94,9 +108,18 @@ export interface ReviewChange
   canSign: boolean;
 }
 
-/** Files whose code must be seen before an accept: those the AI did not describe, or not read in full. */
-export const needsCode = ({ kind, files, partlyRead = [] }: ChangePoint): string[] =>
-  kind === 'rest' || kind === 'check' ? files : files.filter((path) => partlyRead.includes(path));
+/**
+ * The hash of some files as they are in a change. A point keeps the one of the moment the AI wrote
+ * its sentence, so everyone can tell when that sentence is about other code.
+ */
+export const stampOf =
+  (fingerprints: Record<string, string>): Stamp =>
+  (files) =>
+    hash(
+      JSON.stringify(
+        [...new Set(files)].sort().map((path) => [path, ownValue(fingerprints, path)]),
+      ),
+    ).slice(0, 32);
 
 /** One opened project folder and the plug-ins that work on it. */
 export interface Project {
@@ -121,6 +144,8 @@ export interface Project {
   /** The change of a review without the map, for decisions. Frozen once the review is closed. */
   reviewChange(review: Review): Promise<ReviewChange>;
   reviewState(review: Review): Promise<ReviewState>;
+  /** True when a closed review no longer shows the code as it is. Always false for an open one. */
+  movedOn(review: Review, found: ReviewChange): Promise<boolean>;
   /** True when the review file is in the repo, so nobody here can tell who wrote it. */
   isFromGit(review: Review): Promise<boolean>;
   /** Everything to decide one point, or null when it is not there any more. */
@@ -255,7 +280,7 @@ export async function createProject(folder: string): Promise<Project> {
   const user = (): Promise<string> => gitInfo().then((found) => found.user || userInfo().username);
   const shaOf = (ref: string): Promise<string> => brief(`sha:${ref}`, () => git.resolve(ref));
 
-  const named = (map: MapDoc): MapDoc => ({
+  const withName = (map: MapDoc): MapDoc => ({
     ...map,
     boxes: map.boxes.map((box) => (box.id === ROOT_ID ? { ...box, title: name } : box)),
   });
@@ -263,7 +288,7 @@ export async function createProject(folder: string): Promise<Project> {
   async function readCommit(sha: string): Promise<MapDoc> {
     const source = git.source(sha);
     try {
-      return named(await reader.read(source));
+      return withName(await reader.read(source));
     } finally {
       await source.close();
     }
@@ -282,7 +307,7 @@ export async function createProject(folder: string): Promise<Project> {
 
   async function diskMap(): Promise<MapDoc> {
     const read = (): Promise<MapDoc> =>
-      reader.read(createDiskSource(root, git.diskFiles)).then(named);
+      reader.read(createDiskSource(root, git.diskFiles)).then(withName);
     return remember(diskMaps, await diskState(), read);
   }
 
@@ -464,20 +489,37 @@ export async function createProject(folder: string): Promise<Project> {
     const outcomes = Object.fromEntries(
       examples.map((example) => [example.id, outcomeOf(example, runs, version)]),
     );
-    const evidence = Object.fromEntries(
-      (points ?? []).map((point) => [
-        point.id,
-        short(evidenceOf(point, fingerprints, examples, outcomes, intent)),
-      ]),
+    const texts = (points ?? []).map(
+      (point) => [point, evidenceOf(point, fingerprints, examples, outcomes, intent)] as const,
     );
+    const evidence = Object.fromEntries(texts.map(([point, text]) => [point.id, short(text)]));
+    const seen = Object.fromEntries(
+      texts.map(([point, text]) => {
+        const { code, examples: results, request } = evidenceParts(text);
+        const parts = { code: short(code), examples: short(results), request: short(request) };
+        return [point.id, parts];
+      }),
+    );
+    const standing = standingOf(points ?? [], examples, outcomes, evidence);
     const { parts } = await store.readOverlay();
+    const stamp = stampOf(fingerprints);
     return {
       ...(points && { points }),
       version,
       outcomes,
       evidence,
+      seen,
+      reopened: Object.fromEntries(
+        texts
+          .filter(([point]) => standing.stale.includes(point.id))
+          .map(([{ id, decision }]) => [id, changedSince(decision?.seen, ownValue(seen, id)!)]),
+      ),
       needsEngineer: review.approval?.needsEngineer ?? engineerPoints(points ?? [], files, parts),
-      standing: standingOf(points ?? [], examples, outcomes, evidence),
+      // A closed review shows what was decided on. Nothing is asked of it any more.
+      outOfDate: review.approval
+        ? []
+        : (points ?? []).filter((point) => isOutOfDate(point, stamp)).map((point) => point.id),
+      standing,
     };
   }
 
@@ -530,14 +572,16 @@ export async function createProject(folder: string): Promise<Project> {
       return { ...found, ...at, ...state, warnings, canSign: free && state.standing.canSign };
     });
 
-  /** True when a closed review no longer shows the code as it is. */
-  const hasMovedOn = (review: Review, closed: Approval, approved: ReviewChange): Promise<boolean> =>
-    asBad(async () => {
+  async function movedOn(review: Review, approved: ReviewChange): Promise<boolean> {
+    const closed = review.approval;
+    if (!closed) return false;
+    return asBad(async () => {
       if (review.head.ref !== WORKTREE) return (await shaOf(review.head.ref)) !== closed.headSha;
       // From the same start point, so committing exactly what was approved changes nothing.
       const now = await change({ baseSha: closed.baseSha, headSha: WORKTREE });
       return JSON.stringify(now.fingerprints) !== JSON.stringify(approved.fingerprints);
     }).catch(() => true); // the branch is gone or cannot be compared
+  }
 
   const reviewState = async (review: Review): Promise<ReviewState> =>
     stateOf(review, await reviewChange(review));
@@ -551,10 +595,12 @@ export async function createProject(folder: string): Promise<Project> {
       evidence: found.evidence,
       outcomes: found.outcomes,
       needsEngineer: found.needsEngineer,
+      outOfDate: found.outOfDate,
+      reopened: found.reopened,
       standing: found.standing,
       gaps: await gaps,
       fingerprints: found.fingerprints,
-      movedOn: review.approval ? await hasMovedOn(review, review.approval, found) : false,
+      movedOn: await movedOn(review, found),
       ...(baseMoved ? { baseMoved } : {}),
       warnings: found.warnings,
       recordPath: store.recordPath(review.id),
@@ -583,9 +629,26 @@ export async function createProject(folder: string): Promise<Project> {
         const outcome = found.outcomes[example.id];
         return example.pointId === pointId && outcome ? [{ example, outcome }] : [];
       }),
-      needsCode: needsCode(point),
+      ...(point.kind === 'check' && { checks: await checkFiles(review, found, point.files) }),
     };
   }
+
+  /** What happened to each file of existing checks, with the names of the checks that are gone. */
+  const checkFiles = (review: Review, found: ReviewChange, paths: string[]) =>
+    pool(
+      found.files.filter((file) => paths.includes(file.path)),
+      4,
+      async (file) => {
+        const what = checkChange(file);
+        if (what === 'moved') return { path: file.path, change: what, gone: [] };
+        const { before, after } = await reviewedFile(review, file.path);
+        return {
+          path: file.path,
+          change: what,
+          gone: goneChecks(before?.text ?? '', after?.text ?? ''),
+        };
+      },
+    );
 
   async function homeParts(): Promise<Part[]> {
     const { parts } = await store.readOverlay();
@@ -651,6 +714,7 @@ export async function createProject(folder: string): Promise<Project> {
     reviewedFile,
     reviewChange,
     reviewState,
+    movedOn,
     isFromGit,
     saveReview,
     pointEvidence,
@@ -678,7 +742,7 @@ export async function createProject(folder: string): Promise<Project> {
         if (moved.length > 0) {
           throw new HttpError(
             409,
-            `The code changed while you approved it: ${moved.slice(0, 3).join(', ')}. Look again, then decide.`,
+            `The code changed while you signed off: ${named(moved)}. Look again, then decide.`,
           );
         }
       };

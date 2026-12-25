@@ -5,7 +5,7 @@ import { enterGroup } from '../../state/navigate.ts';
 import { go, usePlace } from '../../state/place.ts';
 import { useWorkspace } from '../../state/workspace.ts';
 
-/** The way from Home to the open group. */
+/** The way from the parts to the open group. */
 export function Breadcrumbs() {
   const { index } = useWorkspace();
   const id = usePlace((place) => place.viewId);
@@ -23,7 +23,7 @@ export function Breadcrumbs() {
         onClick={() => go({ floor: 'business', selection: null })}
         className="shrink-0 rounded-small px-1.5 py-0.5 text-soft transition-colors hover:bg-hover hover:text-ink"
       >
-        Home
+        Parts
       </button>
       <ChevronRight size={13} className="shrink-0 text-faint" aria-hidden />
       {ancestors(index, id).map((box) => (

@@ -9,7 +9,15 @@ export * from './review.ts';
 export * from './plugins.ts';
 export * from './api.ts';
 export * from './view.ts';
-export { named } from './words.ts';
+export {
+  RESULT_WORDS,
+  STATE_WORDS,
+  VERDICT_WORDS,
+  counted,
+  doubtWord,
+  named,
+  valueText,
+} from './words.ts';
 export * from './diff.ts';
 export * from './record.ts';
 export * from './order.ts';

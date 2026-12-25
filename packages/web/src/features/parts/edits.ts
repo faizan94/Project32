@@ -10,6 +10,10 @@ export const newPart = (): Part => ({
   by: 'person',
 });
 
+/** Older versions let the AI set this mark. Only one the person set counts. */
+export const ownMark = (part: Part): Part =>
+  part.by === 'person' ? part : { ...part, risky: false };
+
 /** Saves the parts. The others keep their place, and places of boxes that are gone go too. */
 function withParts(overlay: Overlay, parts: Part[]): Overlay {
   const ids = new Set([REST_PART, ...parts.map((part) => part.id)]);

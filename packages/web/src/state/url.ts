@@ -6,7 +6,8 @@ export interface Selection {
 }
 
 export interface Place {
-  floor: Floor;
+  /** The open floor of the map. null while the map is closed: Home, or a review. */
+  floor: Floor | null;
   /** The group whose inside is on screen. */
   viewId: string;
   selection: Selection | null;
@@ -18,7 +19,7 @@ export interface Place {
 }
 
 export const startPlace: Place = {
-  floor: 'business',
+  floor: null,
   viewId: ROOT_ID,
   selection: null,
   tool: null,
@@ -29,7 +30,7 @@ export const startPlace: Place = {
 /** Values equal to the start place are left out to keep the URL short. */
 export function toQuery(place: Place): string {
   const query = new URLSearchParams();
-  if (place.floor !== startPlace.floor) query.set('floor', place.floor);
+  if (place.floor) query.set('floor', place.floor);
   if (place.viewId !== startPlace.viewId) query.set('view', place.viewId);
   if (place.selection) query.set(place.selection.kind, place.selection.id);
   if (place.tool) query.set('tab', place.tool);
@@ -38,14 +39,20 @@ export function toQuery(place: Place): string {
   return query.size > 0 ? `?${query}` : '';
 }
 
+/** A link that names anything on the map opens the map. Old links do not always name a floor. */
+function floorOf(query: URLSearchParams): Floor | null {
+  const known = FLOORS.find((floor) => floor === query.get('floor'));
+  if (known) return known;
+  if (query.has('view')) return 'architecture';
+  return ['floor', 'box', 'line'].some((name) => query.has(name)) ? 'business' : null;
+}
+
 export function fromQuery(search: string): Place {
   const query = new URLSearchParams(search);
   const box = query.get('box');
   const line = query.get('line');
-  // Links from before the business floor was the start name a folder and no floor.
-  const floor = query.get('floor') ?? (query.has('view') ? 'architecture' : startPlace.floor);
   return {
-    floor: FLOORS.find((known) => known === floor) ?? startPlace.floor,
+    floor: floorOf(query),
     viewId: query.get('view') ?? startPlace.viewId,
     selection: box ? { kind: 'box', id: box } : line ? { kind: 'line', id: line } : null,
     tool: query.get('tab'),

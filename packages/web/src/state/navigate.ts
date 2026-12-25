@@ -1,10 +1,12 @@
 import { ancestors, type Box, filesUnder, type Floor, type MapIndex, ROOT_ID } from '@p32/core';
 import { holderIn, holdsFolders, isMadeUp, wholeFolder } from './folders.ts';
 import { go, type Place, usePlace } from './place.ts';
-import { startPlace } from './url.ts';
 import type { Workspace } from './workspace.ts';
 
-type View = Pick<Place, 'floor' | 'viewId'>;
+interface View {
+  floor: Floor;
+  viewId: string;
+}
 
 /** Goes up from a group until folders show. */
 export function architectureView(index: MapIndex, start: string): string {
@@ -48,7 +50,7 @@ export function placeForFloor(index: MapIndex, floor: Floor, place: Place): Part
 
 /** What to change when the floor cannot show the open group. null when all is well. */
 export function repairPlace(index: MapIndex, place: Place): Partial<Place> | null {
-  if (place.floor === 'business') return null;
+  if (place.floor === null || place.floor === 'business') return null;
   const viewId = index.byId.get(place.viewId)?.kind === 'group' ? place.viewId : ROOT_ID;
   // At the top there is no folder around it to show, so the map says there are no folders.
   const stays = place.floor === 'code' || viewId === ROOT_ID;
@@ -62,7 +64,7 @@ export function repairPlace(index: MapIndex, place: Place): Partial<Place> | nul
  */
 export function placeOnLoad(index: MapIndex, place: Place): Partial<Place> | null {
   const { floor, viewId, selection } = place;
-  if (floor !== startPlace.floor || viewId !== startPlace.viewId) return null;
+  if (floor !== 'business' || viewId !== ROOT_ID) return null;
   const box = selection?.kind === 'box' ? index.byId.get(selection.id) : undefined;
   return box?.parentId ? viewHolding(index, box) : null;
 }
@@ -103,7 +105,7 @@ export function placeOfPart(
   return { ...viewInside(index, shared.at(-1) ?? ROOT_ID), selection: { kind: 'box', id } };
 }
 
-/** Goes up to the next folder and, on the architecture floor, selects the group just left. The top leads Home. */
+/** Goes up to the next folder and, on the architecture floor, selects the group just left. The top leads to the parts. */
 export function goUp(index: MapIndex, place: Place): void {
   const parentId = index.byId.get(place.viewId)?.parentId;
   if (place.floor === 'business') return;

@@ -2,9 +2,11 @@ import { PRODUCT, type ReviewSummary } from '@p32/core';
 import { describe, expect, it } from 'vitest';
 import {
   decidedVersion,
+  defaultTitle,
   lastApproval,
   type RefContext,
   refName,
+  reviewLine,
   reviewScope,
   sinceLabel,
 } from './refNames.ts';
@@ -26,6 +28,12 @@ describe('names for people', () => {
     expect(reviewScope('main', 'WORKTREE', git)).toBe('Files on disk compared with main');
     expect(reviewScope('EMPTY', 'WORKTREE', git)).toBe('Everything in shop');
     expect(reviewScope('EMPTY', 'main', git)).toBe('Everything in main');
+  });
+  it('says it as one line, and keeps the capitals of a branch', () => {
+    expect(reviewLine('main', 'Pay-per-use', git)).toBe('Review Pay-per-use compared with main.');
+    expect(reviewLine('main', 'WORKTREE', git)).toBe('Review files on disk compared with main.');
+    expect(reviewLine('EMPTY', 'WORKTREE', git)).toBe('Review everything in shop.');
+    expect(reviewLine(sha, 'WORKTREE', folder)).toBe('Review changes since Before pricing.');
   });
   it('never shows a hash in a plain folder', () => {
     expect(reviewScope(sha, 'WORKTREE', folder)).toContain('Changes since Before pricing');
@@ -52,15 +60,26 @@ describe('where a review of a folder starts', () => {
   it('says plainly what each choice is', () => {
     expect(list.map((item) => sinceLabel(item, '2').replace(/ \(.*/, ''))).toEqual([
       'Since snapshot: Middle of the work',
-      'Since an earlier approval',
-      'Since the last approval',
+      'Since an earlier sign-off',
+      'Since the last sign-off',
       'Since snapshot: Before pricing',
     ]);
   });
   it('never puts one title inside another', () => {
     const context: RefContext = { project: 'shop', plainFolder: true, commits: list };
-    expect(reviewScope('2', 'WORKTREE', context)).toMatch(/^Changes since the approval of/);
+    expect(reviewScope('2', 'WORKTREE', context)).toMatch(/^Changes since the sign-off of/);
   });
+});
+
+it('makes the title from the first sentence of the request', () => {
+  const title = (request: string) => defaultTitle(request, 'work compared with main');
+  expect(title('Charge for use, not per seat. Nothing else should change.')).toBe(
+    'Charge for use, not per seat',
+  );
+  expect(title('Raise the price to 1.50\nKeep the rest')).toBe('Raise the price to 1.50');
+  expect(title('  ')).toBe('work compared with main');
+  expect(title('word '.repeat(40))).toBe(`${'word '.repeat(16).trimEnd()}...`);
+  expect(title('x'.repeat(100))).toBe(`${'x'.repeat(80)}...`);
 });
 
 it('names the version a decision was made on', () => {

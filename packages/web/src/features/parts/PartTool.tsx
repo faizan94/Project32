@@ -7,7 +7,7 @@ import { Button } from '../../design/Button.tsx';
 import type { ToolProps } from '../../plugins/types.ts';
 import { go } from '../../state/place.ts';
 import type { Workspace } from '../../state/workspace.ts';
-import { putPart, removePart } from './edits.ts';
+import { ownMark, putPart, removePart } from './edits.ts';
 import { PartFields } from './PartFields.tsx';
 import { usePartsDialog } from './store.ts';
 
@@ -17,15 +17,15 @@ export function PartTool({ target, workspace }: ToolProps) {
   if (target.box.id === REST_PART)
     return (
       <div className="space-y-3 p-4">
-        <p className="text-soft">These files are in no other box.</p>
+        <p className="text-soft">These files are in no other part.</p>
         <Button icon={Plus} onClick={() => usePartsDialog.setState({ open: 'add' })}>
-          Add a box for them
+          Add a part for them
         </Button>
       </div>
     );
   const part = workspace.parts.find(({ id }) => id === target.box.id);
   // A new key drops what was typed once something else changed the part.
-  return part && <PartForm key={JSON.stringify(part)} part={part} workspace={workspace} />;
+  return part && <PartForm key={JSON.stringify(part)} part={ownMark(part)} workspace={workspace} />;
 }
 
 function PartForm({ part, workspace }: { part: Part; workspace: Workspace }) {
@@ -37,7 +37,7 @@ function PartForm({ part, workspace }: { part: Part; workspace: Workspace }) {
     const yes = await ask({
       title: `Delete "${part.title}"?`,
       body: 'Its notes are deleted too. The code is not touched and goes to "Everything else".',
-      confirm: 'Delete box',
+      confirm: 'Delete part',
       danger: true,
     });
     if (yes === null) return;

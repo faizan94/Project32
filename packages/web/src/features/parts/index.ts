@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import type { Action, Feature, Marks } from '../../plugins/types.ts';
 import { go, usePlace } from '../../state/place.ts';
 import { useTarget, useWorkspace } from '../../state/workspace.ts';
+import { ownMark } from './edits.ts';
 import { FoldersNote } from './FoldersNote.tsx';
 import { PartsDialog } from './PartsDialog.tsx';
 import { PartTool } from './PartTool.tsx';
@@ -18,17 +19,17 @@ function usePartActions(): Action[] {
   const actions: Action[] = [
     {
       id: 'draft-parts',
-      title: 'Draft boxes',
+      title: 'Let the AI name the parts',
       group: 'Map',
-      keywords: 'ai parts product business again',
+      keywords: 'draft product business again',
       icon: Sparkles,
       run: () => usePartsDialog.setState({ open: 'draft' }),
     },
     {
       id: 'add-part',
-      title: 'Add box',
+      title: 'Add a part',
       group: 'Map',
-      keywords: 'new part product business',
+      keywords: 'new product business',
       icon: Plus,
       run: () => usePartsDialog.setState({ open: 'add' }),
     },
@@ -37,7 +38,7 @@ function usePartActions(): Action[] {
     actions.push({
       id: 'edit-part',
       title: `Edit ${target.box.title}`,
-      group: 'Selected box',
+      group: 'Selected part',
       keywords: 'rename describe folders engineer delete',
       icon: Pencil,
       run: () => go({ tool: PART_TOOL }),
@@ -62,11 +63,13 @@ function usePartMarks(boxes: Box[]): Marks {
   const selection = usePlace((place) => place.selection);
   return useMemo(() => {
     const signs: Marks['signs'] = {};
-    for (const { id, risky } of parts)
+    for (const { id, risky } of parts.map(ownMark))
       if (risky)
-        signs[id] = [{ id: 'engineer', label: 'Needs engineer', icon: HardHat, tone: 'changed' }];
+        signs[id] = [
+          { id: 'engineer', label: 'Needs an engineer', icon: HardHat, tone: 'changed' },
+        ];
     const chosen = selection?.kind === 'box' ? index.byId.get(selection.id) : undefined;
-    // Below Home, a selected part shows which boxes are its own.
+    // Below the parts, a selected part shows which boxes are its own.
     if (!chosen || !isPart(chosen) || boxes.some(isPart)) return { signs };
     return { signs, highlight: boxesOf(boxes, index, parts, chosen.id) };
   }, [index, parts, selection, boxes]);
@@ -77,7 +80,7 @@ export const parts: Feature = {
   tools: [
     {
       id: PART_TOOL,
-      title: 'Box',
+      title: 'Part',
       icon: Shapes,
       order: 5,
       when: ({ target }) => target.kind === 'box' && isPart(target.box),

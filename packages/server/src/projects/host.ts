@@ -144,7 +144,7 @@ export async function createHost(folder: string, port: number, options: HostOpti
     // It says which folder it means, and is refused when that is no longer the open one.
     const meant = c.req.header(PROJECT_HEADER);
     if (isApi && meant && meant !== name) {
-      return c.json({ error: 'Another folder is open now. Reload this page.' }, 409);
+      return c.json({ error: 'Another project is open now. Reload this page.' }, 409);
     }
     open.busy += 1;
     try {

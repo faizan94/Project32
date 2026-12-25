@@ -187,7 +187,7 @@ describe('review', () => {
     const made = await start('main', 'WORKTREE', 'Add payments');
     expect(made.status).toBe(200);
     const id = made.data.review.id;
-    expect((await close(id)).data.error).toContain('Nobody checked this yet');
+    expect((await close(id)).data.error).toContain('Nobody has read this change yet');
     expect((await okAll(made.data)).data.standing.canSign).toBe(true);
 
     // The code changes after the person accepted it. That decision no longer counts.
@@ -202,7 +202,7 @@ describe('review', () => {
     expect(signed.data.movedOn).toBe(false);
     expect((await okAll(signed.data)).status).toBe(409);
     const record = await call<{ markdown: string }>('GET', `/reviews/${id}/record`);
-    expect(record.data.markdown).toContain('Signed by Tester');
+    expect(record.data.markdown).toContain('Signed off by Tester');
 
     const reopened = await call<ReviewState>('DELETE', `/reviews/${id}/approval`);
     expect(reopened.data.review.approval).toBeUndefined();
@@ -317,10 +317,12 @@ describe('whyNot', () => {
       standing: { ...standing, open: ['a', 'b', 'c'], stale: ['c'], sentBack: 1, engineer: 2 },
     });
     expect(text).toBe(
-      'This cannot be signed yet. 2 points to decide. 1 point changed after your decision. 1 point was sent back. 2 points wait for an engineer.',
+      'This cannot be signed off yet. 2 points to decide. 1 point changed after your decision. 1 point needs changes. 2 points need an engineer.',
     );
-    expect(whyNot({ ...state, points: undefined })).toContain('Nobody checked this yet.');
-    expect(whyNot({ ...state, files: [] })).toBe('Nothing changed, so there is nothing to sign.');
+    expect(whyNot({ ...state, points: undefined })).toContain('Nobody has read this change yet.');
+    expect(whyNot({ ...state, files: [] })).toBe(
+      'Nothing changed, so there is nothing to sign off.',
+    );
   });
 
   it('keeps a long list of files short', () => {

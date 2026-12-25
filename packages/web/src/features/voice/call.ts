@@ -1,4 +1,4 @@
-import { type CallRequest, PRODUCT, type StreamEvent } from '@p32/core';
+import type { CallRequest, StreamEvent } from '@p32/core';
 import type { Action } from '../../plugins/types.ts';
 import { isGreeting, isStop, matchAnswer, matchLocal } from './match.ts';
 import { createSentences } from './sentences.ts';
@@ -16,13 +16,17 @@ export interface CallState {
   live: string;
   heard: string;
   reply: string;
+  /** The AI wrote the reply. Otherwise the app itself answered. */
+  byAi: boolean;
+  /** What the AI was not told for this answer, or ''. */
+  note: string;
   /** Why something did not work. */
   problem: string;
   /** Listens all the time. Otherwise only while the person holds the button. */
   openMic: boolean;
   /** The person holds the button now. */
   held: boolean;
-  /** The microphone does not work. Then the call goes on by typing, without a voice. */
+  /** Nobody asked for the microphone, or it does not work. Then by typing, without a voice. */
   noMic: boolean;
 }
 
@@ -32,10 +36,12 @@ export const startState: CallState = {
   live: '',
   heard: '',
   reply: '',
+  byAi: false,
+  note: '',
   problem: '',
   openMic: false,
   held: false,
-  noMic: false,
+  noMic: true,
 };
 
 export interface Listening {
@@ -94,10 +100,11 @@ export interface CallDeps {
 
 export interface Call {
   hear: (text: string) => void;
-  /** Says something that happened outside the conversation, such as an error. */
+  /** Speaks about something that happened outside the conversation, such as an error. */
   announce: (text: string) => void;
   /** Stops the voice, and the answer that is on its way. */
   interrupt: () => void;
+  /** Turns the voice on, with the microphone open or only while the button is held. */
   setOpenMic: (openMic: boolean) => void;
   /** Listens until release. Everything said in between is one turn. */
   hold: () => void;
@@ -105,8 +112,8 @@ export interface Call {
   end: () => void;
 }
 
-/** Enough for the AI to follow, without sending a whole long call. */
-const HISTORY_LENGTH = 12;
+/** The server passes no more lines on to the AI. */
+const HISTORY_LENGTH = 8;
 /** The server takes no longer text and no more commands than this. */
 export const MAX_TEXT = 2000;
 const MAX_COMMANDS = 200;
@@ -115,14 +122,20 @@ export const SPEAK_STATUS_AFTER = 1200;
 export const SLOW_AFTER = 8000;
 /** Some browsers never say that they are done listening. */
 const LAST_WORDS_WAIT = 1500;
+const FORGETS = `The AI only remembers the last ${HISTORY_LENGTH / 2} things you asked here.`;
+const MORE_COMMANDS = 'The AI does not know every command. Search has them all.';
+const CUT = ' (cut)';
 const CUT_OFF = '(this answer was not finished)';
 const HOW_TO_ANSWER = 'Say "yes, confirm", or anything else to cancel.';
 const ALMOST = 'Cancelled. Only "yes, confirm" or a click counts as a yes.';
 const DID_NOT_GET_IT = 'I did not get that. Can you say it again?';
-const LISTENING = 'I am listening.';
+const GREETING = 'Go ahead.';
+const NOT_OPENED = 'Nothing was opened here. You can find it in the Map.';
 const FAILED = 'That did not work.';
 
 const done = ({ boxId, title }: Action): string => (boxId ? `Here is ${title}.` : `${title}.`);
+const short = (text: string): string =>
+  text.length <= MAX_TEXT ? text : text.slice(0, MAX_TEXT - CUT.length) + CUT;
 const joined = (...parts: string[]): string => parts.filter(Boolean).join(' ');
 
 /** A question to the AI that is not fully answered yet. */
@@ -134,9 +147,11 @@ interface Turn {
   timers: ReturnType<typeof setTimeout>[];
 }
 
-export function createCall(deps: CallDeps, openMic = false): Call {
-  let state: CallState = { ...startState, openMic };
+export function createCall(deps: CallDeps): Call {
+  let state = startState;
   let history: CallRequest['history'] = [];
+  /** Everything asked in this call, also what the AI no longer gets. */
+  let asked = 0;
   let ended = false;
   let turn: Turn | null = null;
   let listening: Listening | null = null;
@@ -218,16 +233,17 @@ export function createCall(deps: CallDeps, openMic = false): Call {
 
   const say = (text: string) => {
     closeVoice();
-    update({ reply: text, status: '' });
+    update({ reply: text, byAi: false, status: '' });
     speak(text);
     if (!stopVoice) yieldTurn();
   };
 
   const remember = (user: string, assistant: string) => {
+    asked += 1;
     history = [
       ...history,
-      { role: 'user' as const, text: user.slice(0, MAX_TEXT) },
-      { role: 'assistant' as const, text: assistant.slice(0, MAX_TEXT) },
+      { role: 'user' as const, text: short(user) },
+      { role: 'assistant' as const, text: short(assistant) },
     ].slice(-HISTORY_LENGTH);
   };
   const endTurn = () => {
@@ -297,10 +313,11 @@ export function createCall(deps: CallDeps, openMic = false): Call {
       if (controller.signal.aborted) return '';
       if (deps.questions.open()) return withQuestion('');
     }
+    const missing = boxId && !box ? NOT_OPENED : '';
     const action = offered.has(commandId)
       ? deps.actions().find(({ id }) => id === commandId)
       : undefined;
-    const answer = (action && start(action)) || '';
+    const answer = joined(missing, (action && start(action)) || '');
     if (words || answer) return withQuestion(answer);
     // Without words from the AI, the step is named.
     const step = action ?? box;
@@ -313,7 +330,7 @@ export function createCall(deps: CallDeps, openMic = false): Call {
     const { boxId, reviewId } = deps.about();
     const box = boxId && deps.actions().find((action) => action.boxId === boxId);
     if (box) return `Looking at ${box.title}`;
-    return reviewId ? 'Looking at the review' : 'Looking at the map';
+    return reviewId ? 'Looking at the change' : 'Looking at the project';
   };
 
   const askAi = async (text: string) => {
@@ -327,16 +344,19 @@ export function createCall(deps: CallDeps, openMic = false): Call {
       timers: [
         setTimeout(() => speak(status, true), SPEAK_STATUS_AFTER),
         setTimeout(() => {
-          update({ status: `${PRODUCT.name} is still thinking` });
+          update({ status: 'Still thinking' });
           speak('Still thinking', true);
         }, SLOW_AFTER),
       ],
     };
     turn = current;
-    update({ phase: 'thinking', status });
-    const commands = deps
-      .actions()
-      .filter((action) => !action.boxId && !action.notOnCall)
+    const known = deps.actions().filter((action) => !action.boxId && !action.notOnCall);
+    const note = joined(
+      asked * 2 > HISTORY_LENGTH ? FORGETS : '',
+      known.length > MAX_COMMANDS ? MORE_COMMANDS : '',
+    );
+    update({ phase: 'thinking', status, note });
+    const commands = known
       .slice(0, MAX_COMMANDS)
       .map(({ id, title, danger }) => ({ id, title, ...(danger ? { danger } : {}) }));
     const sentences = createSentences((sentence) => speak(sentence));
@@ -349,7 +369,7 @@ export function createCall(deps: CallDeps, openMic = false): Call {
         if (event.type !== 'text') continue;
         current.timers.forEach(clearTimeout);
         current.words += event.text;
-        update({ reply: current.words, phase: 'answering', status: '' });
+        update({ reply: current.words, byAi: true, phase: 'answering', status: '' });
         sentences.push(event.text);
       }
       if (signal.aborted) return;
@@ -360,7 +380,7 @@ export function createCall(deps: CallDeps, openMic = false): Call {
       endTurn();
       const reply = joined(current.words, rest);
       remember(text, reply);
-      update({ reply, status: '' });
+      update({ reply, byAi: current.words !== '', status: '' });
       speak(rest);
       if (!stopVoice) yieldTurn();
     } catch (error) {
@@ -379,12 +399,12 @@ export function createCall(deps: CallDeps, openMic = false): Call {
     dropAnswer();
     const wasCutOff = cutOff;
     cutOff = false;
-    update({ heard: text, live: '', problem: '', reply: '', status: '' });
+    update({ heard: text, live: '', problem: '', reply: '', note: '', status: '' });
     if (deps.questions.open() && answerQuestion(text)) return;
     const match = matchLocal(text, deps.actions());
     // 'Stop talking' silences an answer. When it is quiet already, it ends the talk.
     if (isStop(text) && (wasCutOff || !match)) return yieldTurn();
-    if (isGreeting(text)) return say(LISTENING);
+    if (isGreeting(text)) return say(GREETING);
     if (!match) return void askAi(text);
     const { action, said } = match;
     const answer = start(action, said);
@@ -409,7 +429,8 @@ export function createCall(deps: CallDeps, openMic = false): Call {
   return {
     hear,
     announce: (text) => {
-      if (!turn && !state.held) say(text);
+      // Who types sees it on screen already. It must not replace the answer they read.
+      if (!turn && !state.held && !state.noMic) say(text);
     },
     interrupt,
     setOpenMic: (openMic) => {

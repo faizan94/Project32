@@ -1,82 +1,104 @@
 import {
   ValueSchema,
-  kindOf,
-  outcomeOf,
+  counted,
+  mainPoint,
+  named,
   type ChangePoint,
   type Example,
   type FileChange,
   type Review,
-  type Run,
   type Value,
 } from '@p32/core';
 import { z } from 'zod';
 import type { Project } from '../project.ts';
-import { itemsOf, line, ownWords, type Ask } from './answer.ts';
+import { isIn, itemsOf, line, ownWords, sameWords, type Ask } from './answer.ts';
 import { changeText, codeAround } from './context.ts';
 import { BLIND_SCHEMA, SYSTEM, examplesSchema } from './prompts.ts';
 
-const MAX_EXAMPLES = 8;
+// A longer script is not run. The person is told.
 const MAX_SCRIPT = 20_000;
+
+const OWN_CASES = ['once', 'again', 'none', 'other', 'limit', 'before'] as const;
 
 const DraftItem = z.object({
   sentence: z.string(),
-  case: z.enum(['once', 'again', 'none', 'other', 'before']),
+  case: z.enum([...OWN_CASES, 'doubt']),
   given: z.string().min(1),
   measure: z.string(),
   expected: ValueSchema,
   sameAsBefore: z.boolean(),
-  script: z.string().min(1).max(MAX_SCRIPT),
+  script: z.string().min(1),
   pointId: z.string(),
 });
 type DraftItem = z.infer<typeof DraftItem>;
 const BlindItem = z.object({ id: z.string(), expected: ValueSchema });
 
-/** What the examples are filed under. An asked point first, so nothing is lost. */
-export const mainPoint = (points: ChangePoint[]): ChangePoint | undefined =>
-  points.find((point) => kindOf(point) === 'asked') ?? points[0];
-
-/** What a new draft may not take away: what the person set, and what ever failed. */
-export const mustStay = (example: Example, runs: Run[] = []): boolean =>
-  example.by === 'person' ||
-  runs.some(
-    ({ exampleId, version }) =>
-      exampleId === example.id && outcomeOf(example, runs, version).result === 'failed',
-  );
-
 /**
  * Worked cases for a change, each with a script that gives one value. Nothing is run here.
- * `kept` are the examples that stay. `dropped` counts the ones about something nobody asked for,
- * `unclear` the ones whose script could pass an error off as a value.
+ * Two readers write them. The checker reads the change for itself and never sees a worry. A second
+ * one writes an example for each worry that a run can settle.
+ * `about` are the points to write for, and `kept` the examples that stay.
+ * `leftOut` says what was dropped or not read, one sentence each.
  */
 export async function draftExamples(
   project: Project,
   review: Review,
   files: FileChange[],
-  points: ChangePoint[],
+  about: ChangePoint[],
   kept: Example[],
   newId: () => string,
   ask: Ask,
-): Promise<{ examples: Example[]; dropped: number; unclear: number }> {
-  // Short names, so the AI can copy them. The worries stay out: a checker looks for itself.
-  const ids = new Map(points.map((point, i) => [`p${i + 1}`, point]));
+): Promise<{ examples: Example[]; leftOut: string[] }> {
+  // Short names, so the AI can copy them.
+  const ids = about.map((point, i): [string, ChangePoint] => [`p${i + 1}`, point]);
+  const theirs = new Set(about.flatMap((point) => point.files));
+  const read = files.filter((file) => theirs.has(file.path));
   const wishes = sentencesOf(review.intent);
-  const prompt = [
+  const change = await changeText(project, review, read);
+  const shared = [
     `# What the person asked for, sentence by sentence\n${wishes.map((text) => `- ${text}`).join('\n')}`,
     ...(kept.length > 0
       ? [
           `# Examples that are there already, do not write them again\n${kept.map(({ given }) => `- ${given}`).join('\n')}`,
         ]
       : []),
-    `# The change\n${(await changeText(project, review, files)).text}`,
-    await codeAround(project, review, files),
-    // Last, and marked: placed first, the AI took these for the wish and checked them instead.
-    `# Points, only for pointId\nThese say what the code does now. They are not what the person asked for, and they can be wrong.\n${[...ids].map(([id, { text }]) => `- ${id}: ${text}`).join('\n')}`,
-  ].join('\n\n');
-  const answer = await ask(SYSTEM.examples, prompt, examplesSchema(wishes));
-  const all = itemsOf(answer, 'examples', DraftItem);
+    `# The change\n${change.text}`,
+    await codeAround(project, review, read),
+  ];
+  const doubts = ids.filter(([, point]) => point.worry);
+  const [own, tries] = await Promise.all([
+    ask(
+      SYSTEM.examples,
+      [
+        ...shared,
+        // Last, and marked: placed first, the AI took these for the wish and checked them instead.
+        `# Points, only for pointId\nThese say what the code does now. They are not what the person asked for, and they can be wrong.\n${ids.map(([id, { text }]) => `- ${id}: ${text}`).join('\n')}`,
+      ].join('\n\n'),
+      examplesSchema(wishes, [...OWN_CASES]),
+    ),
+    doubts.length > 0
+      ? ask(
+          SYSTEM.doubts,
+          [
+            ...shared,
+            `# Doubts, each about one point\n${doubts.map(([id, { text, worry }]) => `- ${id}: ${text} Doubt: ${worry}`).join('\n')}`,
+          ].join('\n\n'),
+          examplesSchema(wishes, ['doubt']),
+        )
+      : null,
+  ]);
+  const all = [
+    ...itemsOf(own, 'examples', DraftItem).filter((item) => item.case !== 'doubt'),
+    ...itemsOf(tries, 'examples', DraftItem).map((item) => ({ ...item, case: 'doubt' as const })),
+  ];
   const asked = all.filter(({ sentence }) => isIn(review.intent, sentence));
-  const usable = asked.filter(canBeJudged);
-  const drafts = usable.slice(0, MAX_EXAMPLES);
+  const clear = asked.filter(canBeJudged);
+  const short = clear.filter(({ script }) => script.length <= MAX_SCRIPT);
+  const drafts = short.filter(
+    (item, i) =>
+      !kept.some(({ given }) => sameWords(given, item.given)) &&
+      !short.slice(0, i).some(({ given }) => sameWords(given, item.given)),
+  );
   const right = await askBlind(review.intent, drafts, ask);
 
   const at = new Date().toISOString();
@@ -85,7 +107,7 @@ export async function draftExamples(
     return {
       ...item,
       id: newId(),
-      pointId: (ids.get(item.pointId) ?? mainPoint(points))?.id ?? '',
+      pointId: (new Map(ids).get(item.pointId) ?? mainPoint(about))?.id ?? '',
       sentence: line(item.sentence),
       given: ownWords(item.given),
       measure: ownWords(item.measure),
@@ -94,10 +116,20 @@ export async function draftExamples(
       at,
     };
   });
+  const out = (n: number, why: string): string[] =>
+    n > 0 ? [`${counted(n, 'example was', 'examples were')} left out: ${why}`] : [];
   return {
     examples,
-    dropped: all.length - asked.length,
-    unclear: asked.length - usable.length,
+    leftOut: [
+      ...out(all.length - asked.length, 'not about a sentence you wrote.'),
+      ...out(asked.length - clear.length, 'the script could take an error for a result.'),
+      ...out(clear.length - short.length, 'the script was too long to run.'),
+      ...(change.partly.length > 0
+        ? [
+            `The AI saw only a part of these files when it wrote the examples: ${named(change.partly)}.`,
+          ]
+        : []),
+    ],
   };
 }
 
@@ -118,13 +150,6 @@ export const hidesErrors = (script: string): boolean =>
 /** What an attempt gives holds the words of an error, so only the old code can say if it is right. */
 const canBeJudged = ({ script, sameAsBefore }: DraftItem): boolean =>
   !hidesErrors(script) && (sameAsBefore || !/\battempt\b/.test(script));
-
-const words = (text: string): string =>
-  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
-
-/** True when the person really wrote this. Spaces, quotes and full stops may differ. */
-const isIn = (intent: string, sentence: string): boolean =>
-  words(sentence) !== '' && ` ${words(intent)} `.includes(` ${words(sentence)} `);
 
 /** What is right, from a second AI that sees the wish and the cases, but no code and no answer. */
 async function askBlind(
@@ -150,5 +175,5 @@ async function askBlind(
 
 /** "300" and 300, or "Refused" and "refused", are one answer and not two. */
 function sameKind(said: Value, expected: Value): Value {
-  return said !== null && words(String(said)) === words(String(expected)) ? expected : said;
+  return said !== null && sameWords(String(said), String(expected)) ? expected : said;
 }

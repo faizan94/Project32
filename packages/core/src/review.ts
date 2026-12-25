@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { byPath } from './by-path.ts';
 import { FileChangeSchema, RefInfoSchema } from './change.ts';
-import { ChangePointSchema, ExampleSchema, RunSchema, ServedSchema } from './points.ts';
+import {
+  ChangePointSchema,
+  ExampleSchema,
+  GonePointSchema,
+  RunSchema,
+  ServedSchema,
+} from './points.ts';
 
 /** A verdict on one changed file, from before points. Only shown in the record. */
 export const FileVerdictSchema = z.object({
@@ -88,6 +94,10 @@ export const ReviewSchema = z.object({
   examples: z.array(ExampleSchema).optional(),
   /** The last run of each example on each side. */
   runs: z.array(RunSchema).optional(),
+  /** Decided points that left the change when the AI read it again. */
+  gone: z.array(GonePointSchema).optional(),
+  /** What the last draft of examples left out, and why. One sentence each. */
+  leftOut: z.array(z.string()).optional(),
   served: ServedSchema.optional(),
   approval: ApprovalSchema.optional(),
   log: z.array(ReviewEventSchema),

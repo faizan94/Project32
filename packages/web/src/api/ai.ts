@@ -62,6 +62,10 @@ export const cancelAiTask = (key: string): void => controllers.get(key)?.abort()
 
 const idle = { running: false };
 
+/** A long step on a change. The page that starts it and a list that shows it use the same key. */
+export type ReviewStep = 'points' | 'examples' | 'runs';
+export const reviewStepKey = (step: ReviewStep, reviewId: string): string => `${step}|${reviewId}`;
+
 export function useAiTask<T>(key: string): AiTask<T> {
   // The key decides the type of the answer. Each feature uses its own key prefix.
   return (useTasks((tasks) => tasks[key]) as AiTask<T> | undefined) ?? idle;

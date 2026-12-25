@@ -37,32 +37,46 @@ describe('a decision', () => {
   });
 });
 
-it('sends the change back when a point was sent back, and never signs it', async () => {
+it('finishes with the message for whoever made the change, and says nothing is sent', async () => {
   const close = vi.fn();
   const decision = decided('sent back', 'Wrong');
   const state = stateOf([point('a', { decision })], { standing: standing({ sentBack: 1 }) });
-  const asked = questions.askSign({ close } as unknown as ReviewActions, state);
-  expect(dialog.openQuestion()?.text).toContain('Wrong');
+  const asked = questions.askFinish({ close } as unknown as ReviewActions, state);
+  expect(dialog.openQuestion()?.body).toContain('Nothing is sent from here.');
+  expect(dialog.openQuestion()?.text).toContain('- Point a\n  Wrong');
   dialog.confirmAnswer();
   await asked;
   expect(close).toHaveBeenCalledWith(state.version, {
     verdict: 'rejected',
-    note: '- Point a\n  Wrong',
+    note: '"Pay per use" needs changes.\n\nNeeds changes:\n- Point a\n  Wrong',
   });
 });
 
-it('says what running means before it runs from the palette', async () => {
+it('says what signing off does, and does nothing when the person cancels', async () => {
+  const close = vi.fn();
+  const state = stateOf([point('a', { decision: decided('accepted') })], {
+    standing: standing({ total: 1, accepted: 1, canSign: true, unchecked: ['a'] }),
+  });
+  const asked = questions.askSignOff({ close } as unknown as ReviewActions, state);
+  expect(dialog.openQuestion()?.body).toContain('No example checked these:\n- Point a');
+  expect(dialog.openQuestion()?.body).toContain('Nothing is released or sent.');
+  dialog.cancelAnswer();
+  await asked;
+  expect(close).not.toHaveBeenCalled();
+});
+
+it('says what running means before it runs from the command list', async () => {
   const asked = questions.askRun(7);
-  expect(dialog.openQuestion()?.body).toContain('That is not a sandbox.');
+  expect(dialog.openQuestion()?.body).toContain('it is not fully closed off');
   dialog.cancelAnswer();
   expect(await asked).toBe(false);
 });
 
-it('asks what the person wanted before the AI reads the change', async () => {
+it('asks what the person asked for before the AI reads the change', async () => {
   const edit = vi.fn();
   const review = { ...stateOf(undefined).review, intent: '' };
-  const asked = questions.checkChange({ edit } as unknown as ReviewActions, review, undefined);
-  expect(dialog.openQuestion()?.title).toBe('What did you want?');
+  const asked = questions.readChange({ edit } as unknown as ReviewActions, review, undefined);
+  expect(dialog.openQuestion()?.title).toBe('What did you ask for?');
   dialog.cancelAnswer();
   await asked;
   expect(edit).not.toHaveBeenCalled();

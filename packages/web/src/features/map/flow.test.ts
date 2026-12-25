@@ -66,16 +66,16 @@ describe('flow', () => {
     expect(lineWidth(1)).toBe(1.25);
     expect(lineWidth(100000)).toBe(3);
   });
-  it('points out boxes with only the lines between them, and says which one failed', () => {
+  it('points out boxes with only the lines between them', () => {
     const lines = [line('a', 'b'), line('b', 'c'), line('a', 'c')];
-    const marks = [{ signs: {}, highlight: ['a', 'b'], failed: ['b'] }];
+    const marks = [{ signs: {}, highlight: ['a', 'b'] }];
     const automatic = { a: { x: 0, y: 0 }, b: { x: 400, y: 0 }, c: { x: 800, y: 0 } };
     const shown = { boxes: view.boxes, lines };
     const nodes = toNodes({ view: shown, automatic, saved: {}, marks, selection: null });
-    expect(nodes.map(({ data }) => [data.lit, data.failed, data.dim])).toEqual([
-      [true, false, false],
-      [true, true, false],
-      [false, false, true],
+    expect(nodes.map(({ data }) => [data.lit, data.dim])).toEqual([
+      [true, false],
+      [true, false],
+      [false, true],
     ]);
     const layout = { positions: automatic, routes: {}, frames: {} };
     const edges = toEdges({ view: shown, selection: null, marks, nodes, layout });

@@ -7,29 +7,27 @@ import {
 } from '@p32/core';
 import { z } from 'zod';
 import { pool, type Project } from '../project.ts';
-import { itemsOf, ownWords, type Ask } from './answer.ts';
+import { isIn, itemsOf, ownWords, type Ask } from './answer.ts';
 import { changeText } from './context.ts';
 import { batches, findPath } from './files.ts';
-import { GROUPS_SCHEMA, POINTS_SCHEMA, SYSTEM } from './prompts.ts';
-
-/** More than this nobody reads. */
-export const MAX_POINTS = 7;
+import { POINTS_SCHEMA, SYSTEM } from './prompts.ts';
 
 const DraftItem = z.object({
   text: z.string(),
   kind: z.enum(['asked', 'extra']),
   files: z.array(z.string()),
   worry: z.string(),
+  // A point is never lost over a missing mark.
+  serious: z.boolean().default(false),
+  breaks: z.string().default(''),
 });
-const GroupItem = z.object({ text: z.string(), numbers: z.array(z.number()) });
 
-/** What a change does, as at most `room` points. `kept` are points that stay as they are. */
+/** What a change does, one point for each behaviour. `kept` are points that stay as they are. */
 export async function draftPoints(
   project: Project,
   review: Review,
   files: FileChange[],
   kept: ChangePoint[],
-  room: number,
   ask: Ask,
 ): Promise<PointDraft[]> {
   const paths = files.map((file) => file.path);
@@ -57,7 +55,19 @@ export async function draftPoints(
         const found = item.files.flatMap((given) => findPath(paths, given) ?? []);
         const text = ownWords(item.text);
         if (!text || found.length === 0) return [];
-        return [{ text, kind: item.kind, files: [...new Set(found)], worry: ownWords(item.worry) }];
+        const worry = ownWords(item.worry);
+        // Only a sentence the person really wrote can be broken.
+        const breaks = isIn(review.intent, item.breaks) ? ownWords(item.breaks) : '';
+        return [
+          {
+            text,
+            kind: item.kind,
+            files: [...new Set(found)],
+            worry,
+            ...(worry && item.serious && { serious: true }),
+            ...(worry && breaks && { breaks }),
+          },
+        ];
       },
     );
   }
@@ -69,11 +79,11 @@ export async function draftPoints(
   const rest = settlePoints([...kept, ...asPoints], files).find((point) => point.kind === 'rest');
   if (rest) {
     const left = files.filter((file) => rest.files.includes(file.path));
-    // Once, and only the first part of them. What is still left is shown as left.
-    drafts = joinSame([...drafts, ...(await draft(batches(left)[0] ?? [], drafts, true))]);
+    // Once for each of them. What is still in no point after that is shown as such.
+    const more = await pool(batches(left), 2, (batch) => draft(batch, drafts, true));
+    drafts = joinSame([...drafts, ...more.flat()]);
   }
-  if (drafts.length > room) drafts = await group(drafts, room, ask);
-  return drafts.slice(0, room).map((item) => {
+  return drafts.map((item) => {
     const partlyRead = item.files.filter((path) => partly.has(path));
     return partlyRead.length > 0 ? { ...item, partlyRead } : item;
   });
@@ -84,33 +94,21 @@ function joinSame(drafts: PointDraft[]): PointDraft[] {
   const byText = new Map<string, PointDraft>();
   for (const item of drafts) {
     const same = byText.get(item.text.toLowerCase());
-    byText.set(item.text.toLowerCase(), same ? join([same, item], same.text) : item);
+    byText.set(item.text.toLowerCase(), same ? join(same, item) : item);
   }
   return [...byText.values()];
 }
 
-function join(drafts: PointDraft[], text: string): PointDraft {
+function join(one: PointDraft, other: PointDraft): PointDraft {
+  const both = [one, other];
+  const breaks = one.breaks ?? other.breaks;
   return {
-    text,
+    text: one.text,
     // Nothing that nobody asked for may hide in a point that was asked for.
-    kind: drafts.some((item) => item.kind === 'extra') ? 'extra' : 'asked',
-    files: [...new Set(drafts.flatMap((item) => item.files))],
-    worry: [...new Set(drafts.map((item) => item.worry).filter(Boolean))].join(' '),
+    kind: both.some((item) => item.kind === 'extra') ? 'extra' : 'asked',
+    files: [...new Set(both.flatMap((item) => item.files))],
+    worry: [...new Set(both.map((item) => item.worry).filter(Boolean))].join(' '),
+    ...(both.some((item) => item.serious) && { serious: true }),
+    ...(breaks && { breaks }),
   };
-}
-
-/** The AI only says which drafts belong together. Which files they are about is known already. */
-async function group(drafts: PointDraft[], most: number, ask: Ask): Promise<PointDraft[]> {
-  const listed = drafts.map((item, i) => `${i + 1}. (${item.kind}) ${item.text}`);
-  const prompt = `# Points\n${listed.join('\n')}\n\nMake at most ${most} groups.`;
-  const answer = await ask(SYSTEM.groups, prompt, GROUPS_SCHEMA);
-  const left = new Map(drafts.map((item, i) => [i + 1, item]));
-  const joined = itemsOf(answer, 'groups', GroupItem).flatMap(({ text, numbers }) => {
-    const members = [...new Set(numbers)].flatMap((n) => left.get(n) ?? []);
-    for (const n of numbers) left.delete(n);
-    const [first, ...others] = members;
-    if (!first) return [];
-    return others.length === 0 ? [first] : [join(members, ownWords(text) || first.text)];
-  });
-  return [...joined, ...left.values()];
 }
